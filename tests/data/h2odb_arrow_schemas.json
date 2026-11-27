@@ -1,0 +1,26 @@
+{
+ "trips": [
+  ["vendor_id", "int64", true],
+  ["pickup_datetime", "timestamp[us]", true],
+  ["dropoff_datetime", "timestamp[us]", true],
+  ["passenger_count", "int64", true],
+  ["trip_distance", "decimal128(8, 2)", true],
+  ["pickup_longitude", "decimal128(18, 14)", true],
+  ["pickup_latitude", "decimal128(18, 14)", true],
+  ["rate_code_id", "int64", true],
+  ["store_and_fwd_flag", "string", true],
+  ["dropoff_longitude", "decimal128(18, 14)", true],
+  ["dropoff_latitude", "decimal128(18, 14)", true],
+  ["payment_type", "int64", true],
+  ["fare_amount", "decimal128(8, 2)", true],
+  ["extra", "decimal128(8, 2)", true],
+  ["mta_tax", "decimal128(8, 2)", true],
+  ["tip_amount", "decimal128(8, 2)", true],
+  ["tolls_amount", "decimal128(8, 2)", true],
+  ["improvement_surcharge", "decimal128(8, 2)", true],
+  ["total_amount", "decimal128(8, 2)", true],
+  ["pickup_location_id", "int64", true],
+  ["dropoff_location_id", "int64", true],
+  ["congestion_surcharge", "decimal128(8, 2)", true]
+ ]
+}
