@@ -8,7 +8,7 @@ use arrow::record_batch::RecordBatch;
 
 use super::delimited::TextFormat;
 use super::rng::{Draw, Stream};
-use super::{BLOCK_ROWS, Generator, Table, block_len};
+use super::{Generator, Table, block_len_in};
 use crate::generate::{KeyRange, key};
 use crate::schema::{self, Column, Int, Text, Vector};
 
@@ -16,6 +16,7 @@ const BENCHMARK: &str = "vector_search";
 const VECTORS_PER_SCALE: u64 = 1_000_000;
 const QUERY_VECTORS: u64 = 100;
 const DIMENSIONS: usize = 128;
+const BLOCK_ROWS: u64 = 32_768;
 const CATEGORIES: u64 = 10;
 
 const COLUMNS: [(&str, &[Column]); 2] = [
@@ -155,8 +156,12 @@ impl Table for Vectors {
         self.rows
     }
 
+    fn block_rows(&self) -> u64 {
+        BLOCK_ROWS
+    }
+
     fn block(&self, index: u64) -> RecordBatch {
-        let rows = block_len(self.rows, index);
+        let rows = block_len_in(self.rows, index, BLOCK_ROWS);
         let first = index * BLOCK_ROWS + 1;
         let mut draw = Stream::new(BENCHMARK, "vectors", "embedding", self.seed).block(index);
         let ids: Vec<i64> = (first..first + rows as u64).map(|id| id as i64).collect();
@@ -195,8 +200,12 @@ impl Table for Queries {
         QUERY_VECTORS
     }
 
+    fn block_rows(&self) -> u64 {
+        BLOCK_ROWS
+    }
+
     fn block(&self, index: u64) -> RecordBatch {
-        let rows = block_len(QUERY_VECTORS, index);
+        let rows = block_len_in(QUERY_VECTORS, index, BLOCK_ROWS);
         let mut draw =
             Stream::new(BENCHMARK, "vector_queries", "embedding", self.seed).block(index);
         let first = (index * BLOCK_ROWS + 1) as i64;
