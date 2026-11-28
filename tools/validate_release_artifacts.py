@@ -25,7 +25,7 @@ def validate(artifacts: Path, tag: str, notice: Path, stage: Path) -> None:
     expected = WHEELS | {"sdist"}
     if {p.name for p in artifacts.iterdir()} != expected:
         raise ValueError("artifact set does not match the eight wheels and sdist")
-    license_bytes = notice.read_bytes()
+    license_bytes = notice.read_bytes().replace(b"\r\n", b"\n")
     distributions = []
     for name in sorted(expected):
         directory = artifacts / name
@@ -51,7 +51,7 @@ def validate(artifacts: Path, tag: str, notice: Path, stage: Path) -> None:
         fields = BytesParser().parsebytes(metadata)
         if fields.get("Name") != "benchbox-datagen" or fields.get("Version") != version:
             raise ValueError(f"distribution metadata does not match tag: {path.name}")
-        if license_content != license_bytes:
+        if license_content.replace(b"\r\n", b"\n") != license_bytes:
             raise ValueError(f"TPC notice differs or is missing: {path.name}")
         distributions.append(path)
     if len({path.name for path in distributions}) != len(distributions):

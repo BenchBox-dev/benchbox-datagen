@@ -61,3 +61,25 @@ def test_changed_notice_is_rejected(tmp_path):
     notice.write_bytes(b"different notice")
     with pytest.raises(ValueError):
         release.validate(root, "v0.1.0", notice, tmp_path / "stage")
+
+
+def test_crlf_wheel_notice_is_accepted_and_staged_unchanged(tmp_path):
+    root, notice = artifacts(tmp_path)
+    wheel = next((root / "wheel-windows-x86_64").iterdir())
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("benchbox_datagen-0.1.0.dist-info/METADATA", b"Name: benchbox-datagen\nVersion: 0.1.0\n\n")
+        archive.writestr("benchbox_datagen-0.1.0.dist-info/licenses/THIRD_PARTY_LICENSES", b"TPC notice\r\n")
+    original = wheel.read_bytes()
+    stage = tmp_path / "stage"
+    release.validate(root, "v0.1.0", notice, stage)
+    assert (stage / wheel.name).read_bytes() == original
+
+
+def test_crlf_wheel_with_wrong_text_is_rejected(tmp_path):
+    root, notice = artifacts(tmp_path)
+    wheel = next((root / "wheel-windows-x86_64").iterdir())
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("benchbox_datagen-0.1.0.dist-info/METADATA", b"Name: benchbox-datagen\nVersion: 0.1.0\n\n")
+        archive.writestr("benchbox_datagen-0.1.0.dist-info/licenses/THIRD_PARTY_LICENSES", b"Other notice\r\n")
+    with pytest.raises(ValueError):
+        release.validate(root, "v0.1.0", notice, tmp_path / "stage")
