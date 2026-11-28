@@ -98,6 +98,10 @@ impl Generator for WideFixture {
         vec![key("wide_default", "id", 1, 1)]
     }
 
+    fn bounded_output(&self, table: &str) -> bool {
+        matches!(table, "wide_small" | "narrow_small")
+    }
+
     fn text_format(&self, _table: &str) -> TextFormat {
         TextFormat::csv(b',', true)
     }
@@ -253,6 +257,25 @@ mod tests {
         assert!(large >= 8 * small, "{large} vs {small}");
         assert!(default >= 30_000 * (8 + DIMENSIONS as usize * 4));
         assert!(default >= 3 * large, "{default} vs {large}");
+    }
+
+    #[test]
+    fn bounded_output_is_deterministic_for_each_shape() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        for format in [Format::Tbl, Format::Parquet] {
+            for parts in [1, 3] {
+                let one = tempfile::tempdir().unwrap();
+                let many = tempfile::tempdir().unwrap();
+                let names = write(one.path(), format, 1, parts, 0.01);
+                write(many.path(), format, 4, parts, 0.01);
+                for name in names.iter().filter(|name| name.starts_with("wide_small.")) {
+                    assert_eq!(
+                        fs::read(one.path().join(name)).unwrap(),
+                        fs::read(many.path().join(name)).unwrap()
+                    );
+                }
+            }
+        }
     }
 
     #[test]
