@@ -3,6 +3,7 @@ pub(crate) mod delimited;
 pub(crate) mod rng;
 mod ssb;
 mod tpch_skew;
+mod tsbs_devops;
 #[cfg(test)]
 mod wide_fixture;
 
@@ -51,6 +52,10 @@ pub(crate) trait Generator: Sync {
     fn open(&self, table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table>;
     fn key_ranges(&self, scale_factor: f64) -> Vec<KeyRange>;
 
+    fn valid_scale(&self, _scale_factor: f64) -> bool {
+        true
+    }
+
     fn splittable(&self, _table: &str) -> bool {
         true
     }
@@ -78,6 +83,7 @@ pub(crate) trait Generator: Sync {
 const REGISTRY: &[&dyn Generator] = &[
     &ssb::Ssb,
     &tpch_skew::TpchSkew,
+    &tsbs_devops::TsbsDevops,
     #[cfg(test)]
     &wide_fixture::WideFixture,
 ];
