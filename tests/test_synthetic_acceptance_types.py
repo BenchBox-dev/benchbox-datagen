@@ -117,6 +117,37 @@ def test_legacy_csv_and_library_parquet_give_identical_statistics(fixture):
     assert findings
     assert {finding["verdict"] for finding in findings} == {"ok"}
 
+def test_metric_exclusion_does_not_hide_other_statistics(fixture):
+    config, legacy_dir, library_dir = fixture
+    con = duckdb.connect()
+    legacy_tables = acceptance.table_stats(con, acceptance.legacy_sources(legacy_dir), legacy=True)
+    library_tables = acceptance.table_stats(con, acceptance.parquet_sources(library_dir))
+    legacy = {"runs": [{"tables": legacy_tables}]}
+    library_tables["t"]["columns"]["s"]["mean"] = 999
+    acceptance.CONFIG = dataclasses.replace(
+        config, conditional_metric_exclusions=lambda legacy, library: {("t", "s", "value_set"): "reason"}
+    )
+    findings = acceptance.compare_stats(legacy, {"tables": library_tables})
+    verdicts = {(f["column"], f["metric"]): f["verdict"] for f in findings}
+    assert verdicts[("s", "value_set")] == "excluded"
+    assert verdicts[("s", "mean")] == "FAIL"
+
+
+def test_tsbs_exclusion_is_limited_to_ten_hosts_and_disagreeing_sets():
+    from synthetic_configs.tsbs_devops import conditional_metric_exclusions
+
+    names = ["team", "service", "service_version", "service_environment"]
+    def run(rows, changed=False):
+        columns = {name: {"values": ["different" if changed else "same"]} for name in names}
+        return {"tables": {"tags": {"rows": rows, "columns": columns}}}
+
+    legacy = {"runs": [run(10), run(10, True), run(10), run(10), run(10)]}
+    assert set(conditional_metric_exclusions(legacy, run(10))) == {
+        ("tags", name, "value_set") for name in names
+    }
+    assert conditional_metric_exclusions(legacy, run(11)) == {}
+    assert conditional_metric_exclusions({"runs": [run(10)] * 5}, run(10)) == {}
+
 
 def test_statistics_are_defined_for_every_kind(fixture):
     config, legacy_dir, _ = fixture
