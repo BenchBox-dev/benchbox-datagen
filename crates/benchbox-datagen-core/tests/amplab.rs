@@ -45,7 +45,7 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "tbl",
         "0.1",
         "documents",
-        "334fe5de1d6beb9d746e6ce4852530f3a891476eb474ef85c8bac1f7f8d92a1a",
+        "bb983f07a7f6175822bcf132f6e68cb332f74dd2e3263a2d6182ad2d78e48697",
     ),
     (
         "tbl",
@@ -81,7 +81,7 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.1",
         "documents",
-        "63bebea1c992217153a1094beb2c8f890a925580115a981da040b50d15e88f45",
+        "bca93c9bcd62099931ef128bf48125e554ed7d7763d2be975596a005f8efd342",
     ),
     (
         "parquet",

@@ -8,10 +8,11 @@ use arrow::record_batch::RecordBatch;
 
 use super::calendar::days_from_civil;
 use super::rng::{Draw, Stream};
-use super::{BLOCK_ROWS, Generator, Table, block_len};
+use super::{BLOCK_ROWS, Generator, Table, block_len, block_len_in};
 use crate::generate::KeyRange;
 use crate::schema::{self, Column, Date, DecimalTrimmed, Int, Text};
 
+const DOCUMENT_BLOCK_ROWS: u64 = 6_000;
 const BENCHMARK: &str = "amplab";
 const RANKINGS_PER_SCALE: u64 = 250_000;
 const USERVISITS_PER_SCALE: u64 = 2_500_000;
@@ -306,10 +307,14 @@ impl Table for Documents {
         self.rows
     }
 
+    fn block_rows(&self) -> u64 {
+        DOCUMENT_BLOCK_ROWS
+    }
+
     fn block(&self, index: u64) -> RecordBatch {
-        let rows = block_len(self.rows, index);
+        let rows = block_len_in(self.rows, index, DOCUMENT_BLOCK_ROWS);
         let mut draw = Stream::new(BENCHMARK, "documents", "fields", self.seed).block(index);
-        let first = (index * BLOCK_ROWS) as i64 + 1;
+        let first = (index * DOCUMENT_BLOCK_ROWS) as i64 + 1;
         let mut urls = StringBuilder::new();
         let mut contents = StringBuilder::new();
         let mut scratch = String::new();
