@@ -255,7 +255,7 @@ stream changed.
 `category` is `category_{id % 10 + 1:02d}` and `doc_id` is `doc_{id}`, exactly as
 in the legacy generator; only the embeddings are random. Each vector is 128
 independent standard normal draws divided by the Euclidean norm of the row (unit
-length), drawn per 65,536-row block from the `embedding` stream of its table.
+length), drawn per block of 32,768 rows (`Table::block_rows`, 16 MiB of floats per block) from the `embedding` stream of its table.
 The normals come from the Marsaglia polar method; its logarithm is
 `libm::log`, so nothing depends on the platform's floating-point library. The
 dimension is fixed at 128 (the legacy `dimensions` constructor option is not a
