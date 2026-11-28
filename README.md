@@ -527,10 +527,24 @@ this table):
 
 The root `Cargo.toml` pins `tpcdsgen` and `tpcdsgen-arrow` to that commit through
 `[patch.crates-io]`; the library uses the patch for TPC-DS scale factors below 1.
+Building the sdist needs network access to fetch this SHA-pinned Git patch when
+it is not already cached.
 Rule for removal: when a released upstream `tpcdsgen` contains the change, bump the exact
 version requirement, delete the `[patch.crates-io]` entries, regenerate `Cargo.lock` and
 `THIRD_PARTY_LICENSES`, and re-run the TPC-DS parity matrix. A carried patch stays at or below
 about 200 changed lines, is pinned by commit SHA and is never merged into a divergent fork.
+
+## Publishing Python distributions
+
+Before the first release, the owner must create the `pypi` GitHub environment
+(and configure any desired protection rules), and register a pending Trusted
+Publisher on PyPI for project `benchbox-datagen`: owner `BenchBox-dev`,
+repository `benchbox-datagen`, workflow filename `wheels.yml`, environment
+`pypi`. No PyPI API token is used. Once configured, a `vX.Y.Z` tag push runs
+the wheel and sdist tests before publishing those same artifacts. The publish
+job also checks the tag, package metadata, complete artifact set, and the
+included `THIRD_PARTY_LICENSES` notice. Prerelease tags such as `vX.Y.Zrc1`
+also publish to PyPI; configure the environment accordingly before tagging.
 
 ## Licence
 
