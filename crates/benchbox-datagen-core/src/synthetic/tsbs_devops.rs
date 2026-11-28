@@ -197,6 +197,10 @@ impl Generator for TsbsDevops {
         Vec::new()
     }
 
+    fn valid_scale(&self, scale_factor: f64) -> bool {
+        host_count(scale_factor) <= (u64::MAX - BLOCK_ROWS) / (2 * TIMESTAMPS)
+    }
+
     fn text_format(&self, _table: &str) -> TextFormat {
         TextFormat::csv(b',', true)
     }
@@ -258,21 +262,20 @@ fn diurnal_factor(step: u64) -> f64 {
     }
 }
 
-fn series_spans(first: u64, rows: usize) -> Vec<(u64, u64, u64)> {
+fn series_spans(first: u64, rows: usize) -> impl Iterator<Item = (u64, u64, u64)> {
     let end = first + rows as u64;
-    let mut spans = Vec::new();
     let mut row = first;
-    while row < end {
+    std::iter::from_fn(move || {
+        if row >= end {
+            return None;
+        }
         let series = row / TIMESTAMPS;
-        let stop = ((series + 1) * TIMESTAMPS).min(end);
-        spans.push((
-            series,
-            row - series * TIMESTAMPS,
-            stop - series * TIMESTAMPS,
-        ));
+        let start = series * TIMESTAMPS;
+        let stop = (start + TIMESTAMPS).min(end);
+        let span = (series, row - start, stop - start);
         row = stop;
-    }
-    spans
+        Some(span)
+    })
 }
 
 #[derive(Debug)]

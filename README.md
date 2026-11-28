@@ -279,10 +279,14 @@ Parquet), so the Parquet values and the delimited text agree. `tools/synthetic_a
 `tools/synthetic_configs/tsbs_devops.py`) produces the legacy-versus-library
 comparison, the key checks and the 18-query DuckDB/DataFusion agreement that
 gate the frozen goldens in `crates/benchbox-datagen-core/tests/tsbs_devops.rs`.
-Acceptance rules are those of SSB. The config's only exclusion is conditional:
-at the 10-host scales a `tags` column whose value set differs between the five
-legacy seeds themselves is excluded, because no generator can satisfy the
-value-set rule there.
+Only the `value_set` metric for `tags.team`, `tags.service`,
+`tags.service_version`, and `tags.service_environment` is excluded when there
+are exactly 10 hosts and the five legacy sets differ; every other statistic
+remains gated. Native generation supports the legacy default duration, interval,
+and start time only; the legacy `num_hosts`, `duration_days`,
+`interval_seconds`, and `start_time` overrides cannot be expressed.
+The maximum scale factor is constrained by `floor(100 * SF)` hosts and the
+largest table's `34,560 * hosts` rows, with room for a final block boundary.
 
 ## Adding a synthetic generator
 

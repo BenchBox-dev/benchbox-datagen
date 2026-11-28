@@ -6,8 +6,7 @@ from synthetic_configs.base import SyntheticConfig
 TIMESTAMPS = 2 * 24 * 60 * 60 // 10
 MIN_HOSTS = 10
 TAGS_VALUE_SET_REASON = (
-    "tags holds one random row per host and the five legacy seeds disagree with each other on this column's "
-    "value set, so the value-set rule (and the metrics that follow from it) cannot hold for any generator"
+    "five legacy seeds disagree on the value set of this 10-host column"
 )
 QUERY_SEED = 42
 QUERY_HOSTS = 10
@@ -29,12 +28,16 @@ def expected_rows(scale_factor: float) -> dict[str, int]:
     }
 
 
-def conditional_exclusions(legacy: dict, library_run: dict) -> dict[tuple[str, str], str]:
+def conditional_metric_exclusions(legacy: dict, library_run: dict) -> dict[tuple[str, str, str], str]:
+    if len(legacy["runs"]) != 5 or library_run["tables"]["tags"]["rows"] != 10 or any(
+        run["tables"]["tags"]["rows"] != 10 for run in legacy["runs"]
+    ):
+        return {}
     excluded = {}
-    for name in library_run["tables"]["tags"]["columns"]:
+    for name in ("team", "service", "service_version", "service_environment"):
         value_sets = {json.dumps(run["tables"]["tags"]["columns"][name].get("values")) for run in legacy["runs"]}
         if len(value_sets) > 1:
-            excluded[("tags", name)] = TAGS_VALUE_SET_REASON
+            excluded[("tags", name, "value_set")] = TAGS_VALUE_SET_REASON
     return excluded
 
 
@@ -87,5 +90,5 @@ CONFIG = SyntheticConfig(
     legacy_suffix="csv",
     legacy_delimiter=",",
     legacy_header=True,
-    conditional_exclusions=conditional_exclusions,
+    conditional_metric_exclusions=conditional_metric_exclusions,
 )

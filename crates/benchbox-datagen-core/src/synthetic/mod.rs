@@ -51,6 +51,10 @@ pub(crate) trait Generator: Sync {
     fn open(&self, table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table>;
     fn key_ranges(&self, scale_factor: f64) -> Vec<KeyRange>;
 
+    fn valid_scale(&self, _scale_factor: f64) -> bool {
+        true
+    }
+
     fn splittable(&self, _table: &str) -> bool {
         true
     }

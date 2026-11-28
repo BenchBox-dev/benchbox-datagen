@@ -241,6 +241,11 @@ pub(crate) fn validate_scale_factor(benchmark: Benchmark, scale_factor: f64) -> 
     if !scale_factor.is_finite() || scale_factor <= 0.0 {
         return Err(Error::InvalidScaleFactor(scale_factor));
     }
+    if let Benchmark::Synthetic(id) = benchmark
+        && !id.generator().valid_scale(scale_factor)
+    {
+        return Err(Error::InvalidScaleFactor(scale_factor));
+    }
     if benchmark == Benchmark::Tpcds && scale_factor >= 1.0 && scale_factor.fract() != 0.0 {
         return Err(Error::NonIntegerScaleFactor(scale_factor));
     }

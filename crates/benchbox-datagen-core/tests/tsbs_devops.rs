@@ -216,6 +216,34 @@ fn strings(batch: &arrow::record_batch::RecordBatch, column: &str) -> Vec<String
 }
 
 #[test]
+fn oversized_scales_are_rejected_by_metadata_and_write_paths() {
+    let max_hosts = (u64::MAX - 65_536) / 34_560;
+    let mut scale = max_hosts as f64 / 100.0;
+    while (scale * 100.0) as u64 > max_hosts {
+        scale = scale.next_down();
+    }
+    while (scale.next_up() * 100.0) as u64 <= max_hosts {
+        scale = scale.next_up();
+    }
+    assert!(row_counts(tsbs(), scale).is_ok());
+    let invalid = scale.next_up();
+    assert!(matches!(
+        row_counts(tsbs(), invalid),
+        Err(Error::InvalidScaleFactor(_))
+    ));
+    assert!(matches!(
+        key_ranges(tsbs(), invalid),
+        Err(Error::InvalidScaleFactor(_))
+    ));
+    let dir = tempfile::tempdir().unwrap();
+    assert!(matches!(
+        write_benchmark(&request(dir.path(), Format::Tbl, Some(1), 1, invalid, None)),
+        Err(Error::InvalidScaleFactor(_))
+    ));
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
 fn row_counts_follow_the_host_and_timestamp_rules_at_every_gate_scale() {
     let expected = [
         (0.01, [10, 172_800, 172_800, 345_600, 345_600]),
