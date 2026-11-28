@@ -87,8 +87,10 @@ CONFIG = SyntheticConfig(
     primary_keys={table: ["id"] for table in TABLES},
     foreign_keys=[
         ("title", "kind_id", "kind_type", "id"),
+        ("title", "episode_of_id", "title", "id"),
         ("cast_info", "person_id", "name", "id"),
         ("cast_info", "movie_id", "title", "id"),
+        ("cast_info", "person_role_id", "char_name", "id"),
         ("cast_info", "role_id", "role_type", "id"),
         ("movie_companies", "movie_id", "title", "id"),
         ("movie_companies", "company_id", "company_name", "id"),
@@ -108,6 +110,7 @@ CONFIG = SyntheticConfig(
         ("complete_cast", "status_id", "comp_cast_type", "id"),
         ("aka_name", "person_id", "name", "id"),
         ("aka_title", "movie_id", "title", "id"),
+        ("aka_title", "episode_of_id", "title", "id"),
         ("aka_title", "kind_id", "kind_type", "id"),
     ],
     expected_rows=expected_rows,
