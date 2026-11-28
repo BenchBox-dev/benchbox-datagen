@@ -276,6 +276,11 @@ one Python config file and one schema file; nothing else is edited.
    output only through what `block(index)` derives from the index (for example
    per-block random streams), so changing it on an existing table changes its
    data unless the table derives values from the row number.
+   For a wide table whose measured default-thread peak exceeds its budget,
+   override `Generator::bounded_output(table)` for that table. This streams one
+   block at a time and serializes parts; Parquet uses a single incremental encoder
+   with the same row-group size and writer properties. Existing tables should not
+   opt in without validating their output identity and memory budgets.
 
    **Row counts and key ranges are closed-form functions of the scale
    factor, not of the seed**: `row_count`, `key_ranges` and `table_scales` take
