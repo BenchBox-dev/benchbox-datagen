@@ -181,6 +181,10 @@ impl Generator for Amplab {
         }
     }
 
+    fn bounded_output(&self, _table: &str) -> bool {
+        true
+    }
+
     fn key_ranges(&self, _scale_factor: f64) -> Vec<KeyRange> {
         Vec::new()
     }

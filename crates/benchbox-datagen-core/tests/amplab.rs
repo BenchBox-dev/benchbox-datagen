@@ -81,13 +81,13 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.1",
         "documents",
-        "bca93c9bcd62099931ef128bf48125e554ed7d7763d2be975596a005f8efd342",
+        "69e3e834948d63630192cfb87ae43a6c68637f2118a7a2628735d87088a0d8da",
     ),
     (
         "parquet",
         "0.1",
         "uservisits",
-        "8a0423d032f6ae2f9bc77e56b64256ee617d1e20472f09882c2ef9f4726324fc",
+        "7174ab10e30760cc9a62664b4522bd984b38f0e5301dbcd8eeb7621e7ef64aca",
     ),
 ];
 
