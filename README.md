@@ -272,11 +272,9 @@ Value domains follow BenchBox's legacy `random`-based generator
 | `pickup_location_id`, `dropoff_location_id` | uniform 1-263 |
 
 Timestamps are whole seconds, so the delimited form is `YYYY-MM-DD HH:MM:SS` like the
-legacy `strftime`. The shared decimal text form writes every `decimal128` with its full
-scale (`3.50`, `-73.91234500000000`) where the legacy `csv` writer wrote Python floats
-(`3.5`, `-73.912345`); the values are equal and the Parquet output is unaffected.
+legacy `strftime`. Every decimal column is `Kind::DecimalTrimmed`, so the delimited form is the Python float text the legacy `csv` writer produced (`3.5`, `-73.912345`); the Parquet output stores exact decimals.
 
-`tools/synthetic_acceptance.py h2odb ...` (config in `tools/synthetic_configs/h2odb.py`)
+tools/synthetic_acceptance.py h2odb ...` (config in `tools/synthetic_configs/h2odb.py`)
 produces the legacy-versus-library comparison for the ten queries and gates the frozen
 goldens in `crates/benchbox-datagen-core/tests/h2odb.rs`. The legacy table has no key, so
 the duplicate check uses the natural key (`pickup_datetime` with the four coordinates).
