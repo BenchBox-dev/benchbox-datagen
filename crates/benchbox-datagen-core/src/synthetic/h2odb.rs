@@ -11,7 +11,7 @@ use super::calendar::days_from_civil;
 use super::rng::{Stream, Weighted};
 use super::{Generator, Table, block_len};
 use crate::generate::KeyRange;
-use crate::schema::{self, Column, Decimal128, Int, Text, Timestamp};
+use crate::schema::{self, Column, DecimalTrimmed, Int, Text, Timestamp};
 
 const BENCHMARK: &str = "h2odb";
 const TRIPS_PER_SCALE: u64 = 10_000_000;
@@ -53,24 +53,24 @@ const COLUMNS: [(&str, &[Column]); 1] = [(
         ("pickup_datetime", Timestamp, true),
         ("dropoff_datetime", Timestamp, true),
         ("passenger_count", Int, true),
-        ("trip_distance", Decimal128(8, 2), true),
-        ("pickup_longitude", Decimal128(18, 14), true),
-        ("pickup_latitude", Decimal128(18, 14), true),
+        ("trip_distance", DecimalTrimmed(8, 2), true),
+        ("pickup_longitude", DecimalTrimmed(18, 14), true),
+        ("pickup_latitude", DecimalTrimmed(18, 14), true),
         ("rate_code_id", Int, true),
         ("store_and_fwd_flag", Text, true),
-        ("dropoff_longitude", Decimal128(18, 14), true),
-        ("dropoff_latitude", Decimal128(18, 14), true),
+        ("dropoff_longitude", DecimalTrimmed(18, 14), true),
+        ("dropoff_latitude", DecimalTrimmed(18, 14), true),
         ("payment_type", Int, true),
-        ("fare_amount", Decimal128(8, 2), true),
-        ("extra", Decimal128(8, 2), true),
-        ("mta_tax", Decimal128(8, 2), true),
-        ("tip_amount", Decimal128(8, 2), true),
-        ("tolls_amount", Decimal128(8, 2), true),
-        ("improvement_surcharge", Decimal128(8, 2), true),
-        ("total_amount", Decimal128(8, 2), true),
+        ("fare_amount", DecimalTrimmed(8, 2), true),
+        ("extra", DecimalTrimmed(8, 2), true),
+        ("mta_tax", DecimalTrimmed(8, 2), true),
+        ("tip_amount", DecimalTrimmed(8, 2), true),
+        ("tolls_amount", DecimalTrimmed(8, 2), true),
+        ("improvement_surcharge", DecimalTrimmed(8, 2), true),
+        ("total_amount", DecimalTrimmed(8, 2), true),
         ("pickup_location_id", Int, true),
         ("dropoff_location_id", Int, true),
-        ("congestion_surcharge", Decimal128(8, 2), true),
+        ("congestion_surcharge", DecimalTrimmed(8, 2), true),
     ],
 )];
 

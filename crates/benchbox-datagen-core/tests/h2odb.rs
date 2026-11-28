@@ -18,22 +18,22 @@ const GOLDENS: &[(&str, &str, &str)] = &[
     (
         "tbl",
         "0.01",
-        "d4636b9468a247506b118271e577b342167f8fbacd2bf6adea42a88e641b9029",
+        "25f1195697a15b6c66c3237dc1b22c63dfad6b3905555a46245147f7590764ee",
     ),
     (
         "tbl",
         "0.1",
-        "a0246ca47c2fd572daef626677b7ea5863a0ae90e00064ff99bdd08c27a3e827",
+        "2bf544c65283d1c93f59f4e0050c7ceade4f262d52134145ea34ffb4b87d7175",
     ),
     (
         "parquet",
         "0.01",
-        "4618055a51f0e2d96b6be402c0d34bf0abf08e037714c79a4503960a371e48ab",
+        "940a8a85c5100a478310e6ce66d19bdc54c9e7bb97df9e55f68e15ae5409fe75",
     ),
     (
         "parquet",
         "0.1",
-        "de596e319846158ec3fb744bf504ff10c745c045e715744f206fc0e6bb261a95",
+        "677bb0356cc4b885d5fc262314d0a8b7fa036585656c66bb78dac4122e938585",
     ),
 ];
 
@@ -265,8 +265,8 @@ fn delimited_output_matches_the_legacy_text_forms() {
             assert_eq!(&stamp[10..11], " ");
         }
         assert!(matches!(fields[8], "Y" | "N"));
-        assert_eq!(fields[14], "0.50");
-        assert_eq!(fields[17], "0.30");
+        assert_eq!(fields[14], "0.5");
+        assert_eq!(fields[17], "0.3");
     }
 }
 

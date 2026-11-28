@@ -262,7 +262,7 @@ Value domains follow BenchBox's legacy `random`-based generator
 | coordinates | uniform on the 6-decimal grid inside the NYC box (longitude -74.2591 to -73.7004, latitude 40.4774 to 40.9176), stored in `decimal128(18, 14)` |
 | `trip_distance` | `69 * sqrt(dlat^2 + dlon^2)` rounded to cents, clamped to 0.10-50.00 (the integer coordinate differences go through one correctly rounded `f64::sqrt`) |
 | `fare_amount` | `2.50 + 2.50 * trip_distance` in cents |
-| `extra` | uniform 0.00, 0.50, 1.00 |
+| `extra` | uniform 0.0, 0.5, 1.0 |
 | `tip_amount` | `fare * U(0.10, 0.25)` in cents when `payment_type = 1`, otherwise 0.00 |
 | `tolls_amount` | 0.00 / 5.54 / 8.50 with weights 90, 7, 3 |
 | `congestion_surcharge` | 0.00 / 2.50 with weights 70, 30 |
