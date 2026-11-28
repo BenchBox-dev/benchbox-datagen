@@ -289,7 +289,10 @@ Known legacy properties kept as they are: `person_info.info_type_id` draws from
 `1..113` while `info_type` has 24 rows, so about 79% of its rows reference no
 `info_type` row; `cast_info.person_role_id` is null in 30% of rows; many columns
 (`imdb_index`, `imdb_id`, `*_pcode_*`, `md5sum`, ...) are always null. The acceptance
-config therefore declares no foreign key for `person_info.info_type_id` (owner-approved: it would fail the orphan check by construction); the nullable keys `title.episode_of_id`, `aka_title.episode_of_id` and `cast_info.person_role_id` are declared and checked on their non-null values.
+config omits the `person_info.info_type_id` foreign key because legacy produces
+orphans; an owner decision on this exception is pending. The nullable keys
+`title.episode_of_id`, `aka_title.episode_of_id` and `cast_info.person_role_id`
+are declared and checked on their non-null values.
 Every benchmark query is an ungrouped `MIN(...)` aggregate, so it returns exactly one
 row even when no data matches; row counts cannot show an empty result for this
 benchmark, and the one-row result is all `NULL` in that case.

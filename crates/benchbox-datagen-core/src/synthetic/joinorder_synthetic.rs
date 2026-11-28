@@ -608,9 +608,25 @@ impl Generator for JoinorderSynthetic {
                 1,
                 golden_bound(sizes.keywords, rows("movie_keyword")),
             ),
-            key("movie_link", "movie_id", 1, titles("movie_link")),
-            key("movie_link", "linked_movie_id", 1, titles("movie_link")),
-            key("movie_link", "link_type_id", 1, 18),
+            key(
+                "movie_link",
+                "movie_id",
+                if rows("movie_link") <= GOLDEN { sizes.golden_title(0) } else { 1 },
+                titles("movie_link"),
+            ),
+            key(
+                "movie_link",
+                "linked_movie_id",
+                if rows("movie_link") < GOLDEN {
+                    sizes.golden_title(1)
+                } else if rows("movie_link") == GOLDEN {
+                    sizes.golden_title(0)
+                } else {
+                    1
+                },
+                sizes.golden_title(rows("movie_link").min(GOLDEN - 1)),
+            ),
+            key("movie_link", "link_type_id", 1, if rows("movie_link") <= GOLDEN { 1 } else { 18 }),
             key("person_info", "person_id", 1, sizes.names as i64),
             key("person_info", "info_type_id", 1, 113),
             key("complete_cast", "movie_id", 1, titles("complete_cast")),
@@ -1232,5 +1248,30 @@ impl Joined {
             null_text(rows),
             null_text(rows),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arrow::array::Int64Array;
+
+    #[test]
+    fn movie_link_ranges_cover_planted_and_random_rows() {
+        for scale in [0.001, 0.01, 0.011] {
+            let generator = JoinorderSynthetic;
+            let table = generator.open("movie_link", scale, 42);
+            let batch = table.block(0);
+            let ranges = generator.key_ranges(scale);
+            for column in ["movie_id", "linked_movie_id", "link_type_id"] {
+                let range = ranges.iter().find(|r| r.table == "movie_link" && r.column == column).unwrap();
+                let values = batch.column_by_name(column).unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
+                assert!(values.values().iter().all(|value| (range.min..=range.max).contains(value)));
+                if table.rows() <= GOLDEN {
+                    assert_eq!(values.values().iter().copied().min(), Some(range.min));
+                    assert_eq!(values.values().iter().copied().max(), Some(range.max));
+                }
+            }
+        }
     }
 }
