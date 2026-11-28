@@ -8,11 +8,12 @@ use arrow::record_batch::RecordBatch;
 use super::calendar::days_from_civil;
 use super::delimited::TextFormat;
 use super::rng::{Draw, Stream};
-use super::{BLOCK_ROWS, Generator, Table, block_len};
+use super::{Generator, Table, block_len_in};
 use crate::generate::KeyRange;
 use crate::schema::{self, Column, Date, Int, Text, Timestamp};
 
 const BENCHMARK: &str = "clickbench";
+const HITS_BLOCK_ROWS: u64 = 16_384;
 const HITS_PER_SCALE: u64 = 1_000_000;
 const FIRST_DAY: (i64, i64, i64) = (2013, 7, 1);
 const EVENT_DAYS: i64 = 30;
@@ -330,9 +331,13 @@ impl Table for Hits {
         self.rows
     }
 
+    fn block_rows(&self) -> u64 {
+        HITS_BLOCK_ROWS
+    }
+
     fn block(&self, index: u64) -> RecordBatch {
-        debug_assert!(index * BLOCK_ROWS < self.rows);
-        let rows = block_len(self.rows, index);
+        debug_assert!(index * HITS_BLOCK_ROWS < self.rows);
+        let rows = block_len_in(self.rows, index, HITS_BLOCK_ROWS);
         let mut stream = self.stream.block(index);
         let draw = &mut stream;
         let first_day = days_from_civil(FIRST_DAY.0, FIRST_DAY.1, FIRST_DAY.2);

@@ -24,7 +24,7 @@ const GOLDENS: &[(&str, &str, &str)] = &[
     (
         "tbl",
         "0.1",
-        "4d8cb9abb74589dec427624069370fea0eb083c97a85dae1658e5e1db3bf6b4c",
+        "434f88df3863a307bcb385be337055f415127c8c3d2cf57db46885efe0578d55",
     ),
     (
         "parquet",
@@ -34,7 +34,7 @@ const GOLDENS: &[(&str, &str, &str)] = &[
     (
         "parquet",
         "0.1",
-        "2f913860ff641d1245794a34586b2459dbd787538e1220688000eca4f8dc1052",
+        "bcdbd6aca999a02c282a41aa3cb5ad580b4f8ef76808641beba0d34f4eefb219",
     ),
 ];
 
