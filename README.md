@@ -271,8 +271,9 @@ schema because the legacy schema declares them so, `NOT NULL` columns are not.
 | `aka_name` | `trunc(180,000 * SF)` |
 | `aka_title` | `trunc(80,000 * SF)` |
 
-Every `trunc` is at least 1. Row counts are closed-form in `SF` and never depend on
-the seed. The legacy scale options are 0.01, 0.1, 0.5, 1 and 2 with no upper bound.
+Row counts are closed-form in `SF` and never depend on the seed. The minimum
+supported scale is 0.01. The maximum is constrained by signed 64-bit row IDs,
+with room for the final block and planted rows.
 
 The four entity tables end with 60 planted golden rows (ids `trunc(base * SF) + 1`
 onward) that the benchmark queries target. As in legacy, the first 60 rows of
@@ -285,14 +286,13 @@ Probabilities that legacy draws as floats (`random() < 0.30`) are exact integer 
 drawn as an integer number of tenths with the same bucket weights (1.0 and 10.0 have
 half the weight of the others).
 
-Known legacy properties kept as they are: `person_info.info_type_id` draws from
-`1..113` while `info_type` has 24 rows, so about 79% of its rows reference no
-`info_type` row; `cast_info.person_role_id` is null in 30% of rows; many columns
-(`imdb_index`, `imdb_id`, `*_pcode_*`, `md5sum`, ...) are always null. The acceptance
-config omits the `person_info.info_type_id` foreign key because legacy produces
-orphans; an owner decision on this exception is pending. The nullable keys
-`title.episode_of_id`, `aka_title.episode_of_id` and `cast_info.person_role_id`
-are declared and checked on their non-null values.
+Legacy draws `person_info.info_type_id` from `1..113` although `info_type` has
+only 24 rows. The library repairs this foreign key by drawing uniformly from
+`1..24`. Acceptance compares this column against only legacy rows in that
+domain; all other columns are compared over their complete tables. All declared
+foreign keys, including nullable ones, are checked on their non-null values.
+`cast_info.person_role_id` is null in 30% of rows; many columns (`imdb_index`,
+`imdb_id`, `*_pcode_*`, `md5sum`, ...) are always null.
 Every benchmark query is an ungrouped `MIN(...)` aggregate, so it returns exactly one
 row even when no data matches; row counts cannot show an empty result for this
 benchmark, and the one-row result is all `NULL` in that case.
@@ -303,6 +303,7 @@ legacy seeds (the legacy generator is seeded by replacing its module-level
 `random` with a `random.Random(seed)`), the key checks and the 113-query
 DuckDB/DataFusion agreement that gate the frozen goldens in
 `crates/benchbox-datagen-core/tests/joinorder_synthetic.rs`.
+
 ### TSBS DevOps
 
 Tables, columns, types, value formulas and the comma-separated CSV layout (a

@@ -554,6 +554,18 @@ impl Generator for JoinorderSynthetic {
         SCHEMAS.get(table).cloned()
     }
 
+    fn valid_scale(&self, scale_factor: f64) -> bool {
+        let largest = 7_000_000.0 * scale_factor;
+        if !scale_factor.is_finite() || scale_factor < 0.01 || largest >= i64::MAX as f64 {
+            return false;
+        }
+        (largest as u64)
+            .checked_add(GOLDEN)
+            .and_then(|rows| rows.checked_add(BLOCK_ROWS))
+            .and_then(|rows| i64::try_from(rows).ok())
+            .is_some()
+    }
+
     fn row_count(&self, table: &str, scale_factor: f64) -> u64 {
         row_count(table, scale_factor)
     }
@@ -611,7 +623,11 @@ impl Generator for JoinorderSynthetic {
             key(
                 "movie_link",
                 "movie_id",
-                if rows("movie_link") <= GOLDEN { sizes.golden_title(0) } else { 1 },
+                if rows("movie_link") <= GOLDEN {
+                    sizes.golden_title(0)
+                } else {
+                    1
+                },
                 titles("movie_link"),
             ),
             key(
@@ -626,9 +642,14 @@ impl Generator for JoinorderSynthetic {
                 },
                 sizes.golden_title(rows("movie_link").min(GOLDEN - 1)),
             ),
-            key("movie_link", "link_type_id", 1, if rows("movie_link") <= GOLDEN { 1 } else { 18 }),
+            key(
+                "movie_link",
+                "link_type_id",
+                1,
+                if rows("movie_link") <= GOLDEN { 1 } else { 18 },
+            ),
             key("person_info", "person_id", 1, sizes.names as i64),
-            key("person_info", "info_type_id", 1, 113),
+            key("person_info", "info_type_id", 1, 24),
             key("complete_cast", "movie_id", 1, titles("complete_cast")),
             key("complete_cast", "subject_id", 1, 4),
             key("complete_cast", "status_id", 1, 4),
@@ -1149,7 +1170,7 @@ impl Joined {
             let draw = &mut block.draw;
             ids.push(row as i64 + 1);
             people.push(draw.range(1, self.sizes.names as i64));
-            types.push(draw.range(1, 113));
+            types.push(draw.range(1, 24));
             scratch.clear();
             write!(scratch, "Info text {}", (row + 1) % 1000).expect("string write");
             infos.append_value(&scratch);
@@ -1264,9 +1285,22 @@ mod tests {
             let batch = table.block(0);
             let ranges = generator.key_ranges(scale);
             for column in ["movie_id", "linked_movie_id", "link_type_id"] {
-                let range = ranges.iter().find(|r| r.table == "movie_link" && r.column == column).unwrap();
-                let values = batch.column_by_name(column).unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
-                assert!(values.values().iter().all(|value| (range.min..=range.max).contains(value)));
+                let range = ranges
+                    .iter()
+                    .find(|r| r.table == "movie_link" && r.column == column)
+                    .unwrap();
+                let values = batch
+                    .column_by_name(column)
+                    .unwrap()
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .unwrap();
+                assert!(
+                    values
+                        .values()
+                        .iter()
+                        .all(|value| (range.min..=range.max).contains(value))
+                );
                 if table.rows() <= GOLDEN {
                     assert_eq!(values.values().iter().copied().min(), Some(range.min));
                     assert_eq!(values.values().iter().copied().max(), Some(range.max));

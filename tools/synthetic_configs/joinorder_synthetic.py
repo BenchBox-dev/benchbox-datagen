@@ -1,7 +1,7 @@
 import random
 from pathlib import Path
 
-from synthetic_configs.base import SyntheticConfig, scaled
+from synthetic_configs.base import SharedDomain, SyntheticConfig, scaled
 
 TABLES = [
     "kind_type",
@@ -105,6 +105,7 @@ CONFIG = SyntheticConfig(
         ("movie_link", "linked_movie_id", "title", "id"),
         ("movie_link", "link_type_id", "link_type", "id"),
         ("person_info", "person_id", "name", "id"),
+        ("person_info", "info_type_id", "info_type", "id"),
         ("complete_cast", "movie_id", "title", "id"),
         ("complete_cast", "subject_id", "comp_cast_type", "id"),
         ("complete_cast", "status_id", "comp_cast_type", "id"),
@@ -122,6 +123,9 @@ CONFIG = SyntheticConfig(
         (1.0, "parquet"): (15.0, 512),
         (10.0, "tbl"): (150.0, 1024),
         (10.0, "parquet"): (150.0, 1024),
+    },
+    shared_domains={
+        "person_info": SharedDomain(columns=["info_type_id"], filter="info_type_id BETWEEN 1 AND 24")
     },
     legacy_suffix="csv",
     legacy_delimiter=",",

@@ -145,7 +145,7 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "tbl",
         "0.01",
         "person_info",
-        "2d277bc13ca1a649635ea0b193a55cca5d4291f378aa0a3effac1c8372b70636",
+        "e8440b043e748f7de7b083ef8cda42de5ca85a1e3c692e27b5fe9e376229a774",
     ),
     (
         "tbl",
@@ -271,7 +271,7 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "tbl",
         "0.1",
         "person_info",
-        "a4b55231c8e54ee6c421a1ea24f8fa0580c3feff38c736654d30dc430ae95ef7",
+        "3d21e27217b8530c0b9399b5649d035f73ab6761fd5a4ac3b13a3bc2ff8aaffd",
     ),
     (
         "tbl",
@@ -397,7 +397,7 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.01",
         "person_info",
-        "97fa4c5ca92242366df3706abd3148bf6f51a2e593fc7532967d0218225865a8",
+        "2920aca14524df2adfb19e34aef78548b05ef908eb837ff14c6db45277f89d3a",
     ),
     (
         "parquet",
@@ -523,7 +523,7 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.1",
         "person_info",
-        "892a3eefc0485c8dab8f373592286779c9a19f5c5fa9c3a1e8d494868f7535aa",
+        "68f4ab728e9ab58e07665619fef12d281c34ed115cb24f3e874cfc913403c239",
     ),
     (
         "parquet",
@@ -948,5 +948,23 @@ fn parquet_parts_hold_the_rows_of_the_single_file() {
             files.iter().map(|file| file.rows).sum::<u64>(),
             expected.num_rows() as u64
         );
+    }
+}
+
+#[test]
+fn scale_bounds_are_checked_before_metadata_and_output() {
+    for scale in [0.009, 2e12, f64::MAX, f64::INFINITY, f64::NAN] {
+        assert!(row_counts(joinorder(), scale).is_err());
+        assert!(key_ranges(joinorder(), scale).is_err());
+        assert!(benchbox_datagen_core::table_scales(joinorder(), scale).is_err());
+        assert!(record_batches(&table_request("person_info", scale, None)).is_err());
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            write_benchmark(&request(dir.path(), Format::Tbl, Some(1), 1, scale, None)).is_err()
+        );
+    }
+    for scale in [0.01, 1.0, 1e12] {
+        assert!(row_counts(joinorder(), scale).is_ok());
+        assert!(key_ranges(joinorder(), scale).is_ok());
     }
 }
