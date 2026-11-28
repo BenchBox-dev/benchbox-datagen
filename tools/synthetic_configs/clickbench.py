@@ -54,4 +54,5 @@ CONFIG = SyntheticConfig(
         (10.0, "parquet"): (150.0, 512),
     },
     legacy_suffix="csv",
+    legacy_nullstr="__NULL__",
 )
