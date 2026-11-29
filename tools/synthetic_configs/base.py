@@ -31,6 +31,7 @@ class SyntheticConfig:
     exclusions: dict[Column, str] = field(default_factory=dict)
     table_exclusions: dict[str, str] = field(default_factory=dict)
     conditional_exclusions: Callable[[dict, dict], dict[Column, str]] | None = None
+    conditional_metric_exclusions: Callable[[dict, dict], dict[tuple[str, str, str], str]] | None = None
     shared_domains: dict[str, SharedDomain] = field(default_factory=dict)
     row_digests: dict[str, str] = field(default_factory=dict)
     expected_query_rows: Callable[[float], dict[str, object]] | None = None
@@ -79,6 +80,12 @@ class SyntheticConfig:
                 excluded[(table, name)] = reason
         if self.conditional_exclusions:
             excluded.update(self.conditional_exclusions(legacy, library_run))
+        if any(not reason.strip() for reason in excluded.values()):
+            raise ValueError(f"{self.name}: every exclusion needs a written reason")
+        return excluded
+
+    def excluded_metrics(self, legacy: dict, library_run: dict) -> dict[tuple[str, str, str], str]:
+        excluded = self.conditional_metric_exclusions(legacy, library_run) if self.conditional_metric_exclusions else {}
         if any(not reason.strip() for reason in excluded.values()):
             raise ValueError(f"{self.name}: every exclusion needs a written reason")
         return excluded
