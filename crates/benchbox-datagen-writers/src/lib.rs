@@ -198,6 +198,45 @@ impl Drop for EncodePool {
     }
 }
 
+fn properties(compression: Compression) -> WriterProperties {
+    WriterProperties::builder()
+        .set_compression(compression.parquet())
+        .set_max_row_group_row_count(Some(ROW_GROUP_ROWS))
+        .set_created_by(format!(
+            "benchbox-datagen version {}",
+            env!("CARGO_PKG_VERSION")
+        ))
+        .set_key_value_metadata(Some(vec![KeyValue::new(
+            PARQUET_WRITER_KEY.to_owned(),
+            parquet_writer_identity(),
+        )]))
+        .build()
+}
+
+pub struct IncrementalParquetWriter<W: Write + Send> {
+    writer: ArrowWriter<W>,
+    rows: u64,
+}
+
+impl<W: Write + Send> IncrementalParquetWriter<W> {
+    pub fn new(sink: W, schema: SchemaRef, compression: Compression) -> Result<Self, Error> {
+        Ok(Self {
+            writer: ArrowWriter::try_new(sink, schema, Some(properties(compression)))?,
+            rows: 0,
+        })
+    }
+
+    pub fn write(&mut self, batch: &RecordBatch) -> Result<(), Error> {
+        self.writer.write(batch)?;
+        self.rows += batch.num_rows() as u64;
+        Ok(())
+    }
+
+    pub fn finish(self) -> Result<(W, u64), Error> {
+        Ok((self.writer.into_inner()?, self.rows))
+    }
+}
+
 pub struct ParquetTableWriter<W: Write + Send> {
     file: SerializedFileWriter<W>,
     factory: Arc<ArrowRowGroupWriterFactory>,
@@ -218,18 +257,7 @@ impl<W: Write + Send> ParquetTableWriter<W> {
         compression: Compression,
         threads: usize,
     ) -> Result<Self, Error> {
-        let properties = WriterProperties::builder()
-            .set_compression(compression.parquet())
-            .set_max_row_group_row_count(Some(ROW_GROUP_ROWS))
-            .set_created_by(format!(
-                "benchbox-datagen version {}",
-                env!("CARGO_PKG_VERSION")
-            ))
-            .set_key_value_metadata(Some(vec![KeyValue::new(
-                PARQUET_WRITER_KEY.to_owned(),
-                parquet_writer_identity(),
-            )]))
-            .build();
+        let properties = properties(compression);
         let (file, factory) = ArrowWriter::try_new(sink, schema.clone(), Some(properties))?
             .into_serialized_writer()?;
         let factory = Arc::new(factory);
@@ -425,6 +453,56 @@ mod tests {
             .find(|entry| entry.key == PARQUET_WRITER_KEY)
             .and_then(|entry| entry.value.clone());
         assert_eq!(writer, Some(parquet_writer_identity()));
+    }
+
+    #[test]
+    fn incremental_writer_preserves_layout_and_metadata() {
+        for compression in [
+            Compression::None,
+            Compression::Snappy,
+            Compression::Gzip,
+            Compression::Zstd,
+        ] {
+            let mut writer =
+                IncrementalParquetWriter::new(Vec::new(), schema(), compression).unwrap();
+            let total = ROW_GROUP_ROWS as i64 + 2120;
+            for start in (0..total).step_by(4000) {
+                writer
+                    .write(&batch(start..(start + 4000).min(total)))
+                    .unwrap();
+            }
+            let (bytes, rows) = writer.finish().unwrap();
+            assert_eq!(rows, total as u64);
+            let builder = ParquetRecordBatchReaderBuilder::try_new(Bytes::from(bytes)).unwrap();
+            let groups: Vec<_> = builder
+                .metadata()
+                .row_groups()
+                .iter()
+                .map(|group| group.num_rows() as usize)
+                .collect();
+            assert_eq!(groups, [ROW_GROUP_ROWS, 2120]);
+            assert_eq!(
+                builder
+                    .metadata()
+                    .file_metadata()
+                    .key_value_metadata()
+                    .unwrap()
+                    .iter()
+                    .find(|entry| entry.key == PARQUET_WRITER_KEY)
+                    .unwrap()
+                    .value
+                    .as_deref(),
+                Some(parquet_writer_identity().as_str())
+            );
+            assert_eq!(
+                builder
+                    .build()
+                    .unwrap()
+                    .map(|batch| batch.unwrap().num_rows())
+                    .sum::<usize>(),
+                total as usize
+            );
+        }
     }
 
     #[test]

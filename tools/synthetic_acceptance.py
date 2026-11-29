@@ -352,6 +352,7 @@ def rank_ok(q: float, legacy_values: list[float], cdf: list[list[float]], presen
 def compare_stats(legacy: dict, library_run: dict, rejudge: Rejudge | None = None) -> list[dict]:
     findings = []
     excluded = CONFIG.excluded_columns(legacy, library_run)
+    excluded_metrics = CONFIG.excluded_metrics(legacy, library_run)
     for table in CONFIG.row_digests:
         key = f"{table}_digest"
         digests = {run[key] for run in legacy["runs"]}
@@ -383,6 +384,11 @@ def compare_stats(legacy: dict, library_run: dict, rejudge: Rejudge | None = Non
             shared = CONFIG.shared_domains[table].columns if table in CONFIG.shared_domains else []
             metrics = ["distinct" if m == "distinct_ratio" and name in shared else m for m in METRICS]
             for metric in metrics:
+                reason = excluded_metrics.get((table, name, metric))
+                if reason is not None:
+                    findings.append({"table": table, "column": name, "metric": metric, "new": None,
+                                     "legacy": reason, "verdict": "excluded"})
+                    continue
                 legacy_values = [e[metric] for e in legacy_entries]
                 verdict = judge(entry[metric], legacy_values, metric)
                 if verdict == "FAIL" and metric in QUANTILE_METRICS and "cdf" in entry:
@@ -402,6 +408,7 @@ def compare_stats(legacy: dict, library_run: dict, rejudge: Rejudge | None = Non
                     }
                 )
             if "values" in entry:
+                reason = excluded_metrics.get((table, name, "value_set"))
                 same = all(e.get("values") == entry["values"] for e in legacy_entries)
                 findings.append(
                     {
@@ -409,8 +416,8 @@ def compare_stats(legacy: dict, library_run: dict, rejudge: Rejudge | None = Non
                         "column": name,
                         "metric": "value_set",
                         "new": entry["values"],
-                        "legacy": legacy_entries[0].get("values"),
-                        "verdict": "ok" if same else "FAIL",
+                        "legacy": reason if reason is not None else legacy_entries[0].get("values"),
+                        "verdict": "excluded" if reason is not None else ("ok" if same else "FAIL"),
                     }
                 )
     return findings
@@ -663,12 +670,12 @@ def cmd_report(args: argparse.Namespace) -> None:
             lines.append(f"| {sf_name(scale)} | {seed} | {c['ok']} | {c['pi']} | {c['rank']} | {c.get('mw', 0)} | {c['excluded']} | {c['FAIL']} |")
         for finding in compare["seeds"][str(first)]["details"]:
             if finding["verdict"] == "excluded":
-                excluded.setdefault((finding["table"], finding["column"]), finding["legacy"])
+                excluded.setdefault((finding["table"], finding["column"], finding["metric"]), finding["legacy"])
             else:
                 details.append((scale, finding))
-    lines += ["", "Excluded columns (domain necessarily changes with the specification row counts; all metrics of the column):", ""]
-    lines += ["| table.column | reason |", "|---|---|"]
-    lines += [f"| {table}.{column} | {reason} |" for (table, column), reason in sorted(excluded.items())]
+    lines += ["", "Excluded metrics (`*` means all metrics of the column):", ""]
+    lines += ["| table.column | metric | reason |", "|---|---|---|"]
+    lines += [f"| {table}.{column} | {metric} | {reason} |" for (table, column, metric), reason in sorted(excluded.items())]
     lines += ["", "Metrics for library seed 42 that are not inside the legacy min-max range:", ""]
     lines += ["| SF | table.column | metric | library | legacy (5 seeds) | verdict |", "|---|---|---|---|---|---|"]
     for scale, f in details:
