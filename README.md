@@ -445,6 +445,10 @@ output by SHA-256, and `tools/bench_budgets.py` measures the wall-time and
 peak-RSS budgets from the design ADR (`--driver` measures a compiled driver
 binary instead of the Python module).
 
+## TPC-H query generation
+
+`generate_query("tpch", ...)` is a Rust port of `qgen` covering queries 1–22 plus `15a`, `-d` default parameters, seed selection, and `:s` stream numbering. TPC-H templates and `dists.dss` stay in BenchBox and are passed at call time. `qgen -p` stream permutation is intentionally unsupported (BenchBox computes TPC-H stream order in Python) and raises `ValueError` when `permutation` is passed. Seed `0` on Q7 and Q12 raises `ValueError` instead of hanging.
+
 ## TPC-DS query generation
 
 `generate_query("tpcds", ...)` and `generate_tpcds_streams(...)` are a Rust port of `dsqgen`. They interpret
