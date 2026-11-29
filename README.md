@@ -430,7 +430,7 @@ one Python config file and one schema file; nothing else is edited.
 | `benchbox-datagen-py` | The `benchbox_datagen._native` PyO3 module |
 
 Wheels are built for CPython 3.11+ (`abi3`) on macOS arm64 and x86_64, Linux
-glibc and musl (x86_64 and aarch64), and Windows x86_64.
+glibc and musl (x86_64 and aarch64), and Windows x86_64 and arm64.
 
 ## Development
 
@@ -529,32 +529,35 @@ Accepted scale factors and behaviours that follow `dsdgen`:
 - The generator returns errors, never panics, for out-of-range indexing or division by zero in
   scale-dependent tables.
 
-Generated and TPC-derived files (each is covered by the TPC legal notice in
+Generated and TPC-derived files (each source file is covered by the TPC legal notice in
 `THIRD_PARTY_LICENSES`, which `python tools/third_party_licenses.py --check` keeps in step with
-this table):
+this table; see [Licence](#licence) and BenchBox's `docs/tpc-licensing-analysis.md`):
 
-| File | Source |
-| :--- | :--- |
-| `crates/benchbox-datagen-core/src/tpcds_update/columns.rs` | Generated, then formatted with `rustfmt --edition 2024`, by `python tools/gen_tpcds_columns.py <TPC-DS 4.0.0 kit>/tools/column_list.txt <out.rs>` from `column_list.txt` (the column list `mkheader` turns into dsdgen's `columns.h`: column name, table and random streams per row, numbered in file order; SHA-256 `37ffe20de438ec5cf24d3cfcfb7c141603956d715d656751688e5fce6a3867ed`). Regenerating reproduces the committed file byte for byte; do not edit by hand |
-| `crates/benchbox-datagen-core/src/tpcds_update/dims.rs` | TPC-DS 4.0.0 `scaling.dst` row-count weights (`row_spec`, `source_table_rows`), the zip-to-GMT offset table (`GMT_OFFSETS`) and dimension source-table generators ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/tpcds_update/scd.rs` | Slowly-changing dimension source-table generators ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/tpcds_update/orders.rs` | Purchase, catalog order and web order source-table generators ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/tpcds_update/plan.rs` | Update-date selection and per-day row scaling ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/tpcds_update/calendar.rs` | Calendar and date routines ported from `dsdgen`, reading `calendar.dst` |
-| `crates/benchbox-datagen-core/src/tpcds_update/ctx.rs` | Join-key and catalog-page routines ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/tpcds_update/rng.rs` | Random-stream seeding by column number ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/tpcds_update/out.rs` | Field formatting of `dsdgen`'s row printers |
-| `crates/benchbox-datagen-core/src/tpcds_update/mod.rs` | Refresh-set file layout and delete files ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/dsqgen/lexer.rs` | The `dsqgen` keyword table (`keywords.c` `KeyWords[]`, all 37 entries in order) and the template tokenizer, ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/dsqgen/parser.rs` | The query template grammar (`qgen.y`), ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/dsqgen/eval.rs` | Template expression evaluation (`EvalRandomExpr` and its helpers in `eval.c`), ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/dsqgen/rng.rs` | The random-number stream, `genrand_key`, `genrand_integer` and `makeKeyPermutation` (`genrand.c`, `permute.c`), ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/dsqgen/idx.rs` | The reader for the `tpcds.idx` distribution index format (`dist.c`), ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/dsqgen/date.rs` | Date parsing, Julian-day and calendar routines (`date.c`), ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/dsqgen/mod.rs` | `dsqgen` stream generation, template ordering and seeding (`qgen_main.c`), ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/qgen.rs` | `qgen` query parameter generation and the TPC-H query defaults, ported from the TPC-H kit |
-| `tests/data/tpcds_refresh_sha256.json` | SHA-256 of the files written by the bundled `dsdgen -update` at scale factors 0.0001, 0.01 (sets 1 and 127), 1 (sets 1 to 7, plus `-rngseed 20260709`), 10 and 100 |
-| `tests/data/tpch_refresh_sf0.01_sha256.json` | SHA-256 of the files written by the bundled `dbgen -U` |
+| File | Source | Inclusion basis |
+| :--- | :--- | :--- |
+| `crates/benchbox-datagen-core/src/tpcds_update/columns.rs` | Generated, then formatted with `rustfmt --edition 2024`, by `python tools/gen_tpcds_columns.py <TPC-DS 4.0.0 kit>/tools/column_list.txt <out.rs>` from `column_list.txt` (the column list `mkheader` turns into dsdgen's `columns.h`: column name, table and random streams per row, numbered in file order; SHA-256 `37ffe20de438ec5cf24d3cfcfb7c141603956d715d656751688e5fce6a3867ed`). Regenerating reproduces the committed file byte for byte; do not edit by hand | Static column-index and RNG-stream table needed for byte-identical TPC-DS refresh seeding; included in this repository under the recorded distribution decision below with the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/dims.rs` | TPC-DS 4.0.0 `scaling.dst` row-count weights (`row_spec`, `source_table_rows`), the zip-to-GMT offset table (`GMT_OFFSETS`) and dimension source-table generators ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/scd.rs` | Slowly-changing dimension source-table generators ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/orders.rs` | Purchase, catalog order and web order source-table generators ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/plan.rs` | Update-date selection and per-day row scaling ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/calendar.rs` | Calendar and date routines ported from `dsdgen`, reading `calendar.dst` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/ctx.rs` | Join-key and catalog-page routines ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/rng.rs` | Random-stream seeding by column number ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/out.rs` | Field formatting of `dsdgen`'s row printers | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/mod.rs` | Refresh-set file layout and delete files ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/lexer.rs` | The `dsqgen` keyword table (`keywords.c` `KeyWords[]`, all 37 entries in order) and the template tokenizer, ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/parser.rs` | The query template grammar (`qgen.y`), ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/eval.rs` | Template expression evaluation (`EvalRandomExpr` and its helpers in `eval.c`), ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/rng.rs` | The random-number stream, `genrand_key`, `genrand_integer` and `makeKeyPermutation` (`genrand.c`, `permute.c`), ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/idx.rs` | The reader for the `tpcds.idx` distribution index format (`dist.c`), ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/date.rs` | Date parsing, Julian-day and calendar routines (`date.c`), ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/mod.rs` | `dsqgen` stream generation, template ordering and seeding (`qgen_main.c`), ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/qgen.rs` | `qgen` query parameter generation and the TPC-H query defaults, ported from the TPC-H kit | Rust port of `qgen` operating on caller-supplied templates and `dists.dss`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `tests/data/tpcds_dsdgen_sha256.json` | SHA-256 of the files written by the bundled `dsdgen` at scale factors 0.01, 0.1 and 1 | Parity-gate digests only; contains no TPC source or generated data text |
+| `tests/data/tpch_dbgen_sha256.json` | SHA-256 of the files written by the bundled `dbgen` at scale factors 0.01 and 0.1 | Parity-gate digests only; contains no TPC source or generated data text |
+| `tests/data/tpcds_rowcount_gate.json` | Row-count and active-location gate values observed from the patched `dsdgen`/`dsqgen` | Parity-gate scalar counts only; contains no TPC source or generated data text |
+| `tests/data/tpcds_refresh_sha256.json` | SHA-256 of the files written by the bundled `dsdgen -update` at scale factors 0.0001, 0.01 (sets 1 and 127), 1 (sets 1 to 7, plus `-rngseed 20260709`), 10 and 100 | Parity-gate digests only; contains no TPC source or generated data text |
+| `tests/data/tpch_refresh_sf0.01_sha256.json` | SHA-256 of the files written by the bundled `dbgen -U` | Parity-gate digests only; contains no TPC source or generated data text |
 
 ## Carried upstream patches
 
@@ -585,4 +588,20 @@ also publish to PyPI; configure the environment accordingly before tagging.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). The files derived from the TPC kits (`tpcds_update/*.rs`, `dsqgen/*.rs` and `qgen.rs`) ship under the TPC legal notice in `THIRD_PARTY_LICENSES`.
+MIT. See [LICENSE](LICENSE). The project's own code is MIT-licensed; the files derived from the
+TPC kits (`tpcds_update/*.rs`, including `crates/benchbox-datagen-core/src/tpcds_update/columns.rs`,
+`dsqgen/*.rs`, and `qgen.rs`, listed in the table under [TPC-DS refresh sets](#tpc-ds-refresh-sets))
+ship under the TPC legal notice in `THIRD_PARTY_LICENSES`.
+
+This reflects a recorded project distribution decision, not a legal conclusion (see BenchBox's
+`docs/tpc-licensing-analysis.md` for the TPC EULA v2.2 analysis):
+
+- `crates/benchbox-datagen-core/src/tpcds_update/columns.rs` and the other TPC-derived Rust modules
+  remain in this MIT repository with the verbatim TPC legal notice in `THIRD_PARTY_LICENSES`,
+  carried in all eight binary wheels and the source distribution. CI verifies the bundled
+  `THIRD_PARTY_LICENSES` notice on every built wheel and the sdist (`tools/verify_wheel_no_pyarrow.py`),
+  and the release workflow re-verifies the full artifact set before publishing
+  (`tools/validate_release_artifacts.py`).
+- TPC query templates (`.sql`, `.tpl`), `dists.dss`, and `tpcds.idx` are not committed to this
+  repository; they remain in BenchBox, are supplied by the caller at runtime, and are fetched from
+  a pinned BenchBox commit in CI.
