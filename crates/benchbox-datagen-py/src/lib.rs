@@ -336,7 +336,7 @@ fn distribution_bytes(source: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (benchmark, query, template_text, distributions_text, scale_factor, seed = None, stream = None, default_params = false, dialect_text = None, parameters = None))]
+#[pyo3(signature = (benchmark, query, template_text, distributions_text, scale_factor, seed = None, stream = None, default_params = false, dialect_text = None, parameters = None, permutation = None))]
 #[allow(clippy::too_many_arguments)]
 fn generate_query<'py>(
     py: Python<'py>,
@@ -350,9 +350,15 @@ fn generate_query<'py>(
     default_params: bool,
     dialect_text: Option<&str>,
     parameters: Option<Vec<(String, String)>>,
+    permutation: Option<u32>,
 ) -> PyResult<Bound<'py, PyAny>> {
     match benchmark {
         "tpch" => {
+            if permutation.is_some() {
+                return Err(PyValueError::new_err(
+                    "qgen -p stream permutation is not supported; BenchBox computes TPC-H stream order in Python",
+                ));
+            }
             let distributions = distributions_text.extract::<String>()?;
             let generated = core_generate_query(&QueryRequest {
                 query,
@@ -369,6 +375,11 @@ fn generate_query<'py>(
                 .into_any())
         }
         "tpcds" => {
+            if permutation.is_some() {
+                return Err(PyValueError::new_err(
+                    "permutation is not supported for tpcds query generation",
+                ));
+            }
             if default_params {
                 return Err(PyValueError::new_err(
                     "default_params is not supported for tpcds query generation",

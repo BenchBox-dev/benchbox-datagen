@@ -1,9 +1,11 @@
+mod amplab;
 pub(crate) mod calendar;
 pub(crate) mod delimited;
 mod h2odb;
 pub(crate) mod rng;
 mod ssb;
 mod tsbs_devops;
+mod vector_search;
 #[cfg(test)]
 mod wide_fixture;
 
@@ -85,9 +87,11 @@ pub(crate) trait Generator: Sync {
 
 #[rustfmt::skip]
 const REGISTRY: &[&dyn Generator] = &[
+    &amplab::Amplab,
     &ssb::Ssb,
     &h2odb::H2odb,
     &tsbs_devops::TsbsDevops,
+    &vector_search::VectorSearch,
     #[cfg(test)]
     &wide_fixture::WideFixture,
 ];
