@@ -5,6 +5,7 @@ mod joinorder_synthetic;
 pub(crate) mod rng;
 mod ssb;
 mod tsbs_devops;
+mod vector_search;
 #[cfg(test)]
 mod wide_fixture;
 
@@ -90,6 +91,7 @@ const REGISTRY: &[&dyn Generator] = &[
     &ssb::Ssb,
     &joinorder_synthetic::JoinorderSynthetic,
     &tsbs_devops::TsbsDevops,
+    &vector_search::VectorSearch,
     #[cfg(test)]
     &wide_fixture::WideFixture,
 ];
