@@ -4,6 +4,7 @@ pub(crate) mod delimited;
 pub(crate) mod rng;
 mod ssb;
 mod tsbs_devops;
+mod vector_search;
 #[cfg(test)]
 mod wide_fixture;
 
@@ -88,6 +89,7 @@ const REGISTRY: &[&dyn Generator] = &[
     &amplab::Amplab,
     &ssb::Ssb,
     &tsbs_devops::TsbsDevops,
+    &vector_search::VectorSearch,
     #[cfg(test)]
     &wide_fixture::WideFixture,
 ];
