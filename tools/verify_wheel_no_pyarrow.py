@@ -16,7 +16,6 @@ import json
 import os
 from pathlib import Path
 import re
-import sys
 import tarfile
 import tempfile
 import time
@@ -25,6 +24,17 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 TPCH_QUERIES = [str(number) for number in range(1, 23)] + ["15a"]
 TPCDS_MULTI_PART = {"14", "23", "24", "39"}
+EXPECTED_TPCDS_WRAPS: frozenset[tuple[str, float]] = frozenset(
+    {
+        ("46", 1.0),
+        ("16", 10.0),
+        ("27", 10.0),
+        ("27a", 10.0),
+        ("34", 10.0),
+        ("36", 10.0),
+        ("73", 10.0),
+    }
+)
 TPCDS_REASON_OFFICIAL = "define REASON= dist(return_reasons, 1, 1);"
 TPCDS_REASON_OVERRIDE = 'define REASON= distmember(return_reasons, random(1, rowcount("reason"), uniform), 1);'
 
@@ -196,7 +206,11 @@ def verify_tpch_data(data_dir: Path) -> None:
             stats = benchbox_datagen.write_tables("tpch", 0.01, tmp, format="tbl", threads=threads)
             observed = {stat.table: sha256_file(stat.path) for stat in stats}
             if observed != expected:
-                mismatches = {k: (observed.get(k), expected.get(k)) for k in expected if observed.get(k) != expected[k]}
+                mismatches = {
+                    k: (observed.get(k), expected.get(k))
+                    for k in sorted(set(expected) | set(observed))
+                    if observed.get(k) != expected.get(k)
+                }
                 raise AssertionError(f"tpch SF 0.01 tbl mismatch (threads={threads}): {mismatches}")
 
     parquet_hashes: list[dict[str, str]] = []
@@ -220,7 +234,9 @@ def verify_tpcds_data(data_dir: Path) -> None:
                 observed = {stat.table: sha256_file(stat.path) for stat in stats}
                 if observed != expected:
                     mismatches = {
-                        k: (observed.get(k), expected.get(k)) for k in expected if observed.get(k) != expected[k]
+                        k: (observed.get(k), expected.get(k))
+                        for k in sorted(set(expected) | set(observed))
+                        if observed.get(k) != expected.get(k)
                     }
                     raise AssertionError(f"tpcds SF {scale_key} tbl mismatch (threads={threads}): {mismatches}")
 
@@ -316,6 +332,16 @@ def load_tpcds_template(templates_dir: Path, variants_dir: Path, query: str, sca
     return text
 
 
+def assert_expected_wrap(query_id: str, scale_factor: float, wrapped: bool, context: str) -> bool:
+    expected_wrap = (query_id, float(scale_factor)) in EXPECTED_TPCDS_WRAPS
+    if wrapped != expected_wrap:
+        raise AssertionError(
+            f"{context}: wrapped={wrapped} does not match expected_wrap={expected_wrap} "
+            f"for q={query_id} sf={scale_factor}"
+        )
+    return expected_wrap
+
+
 def verify_tpcds_queries(
     checkout: Path,
     single_limit: int,
@@ -355,12 +381,15 @@ def verify_tpcds_queries(
             seed=record["seed"],
             dialect_text=dialect,
         )
-        if not wrapped:
+        expected_wrap = assert_expected_wrap(
+            record["q"], record["sf"], wrapped, f"tpcds_single seed={record['seed']}"
+        )
+        if not expected_wrap:
             if sha256_text(text) != record["h"]:
                 raise AssertionError(f"tpcds_single digest mismatch: {record['q']} seed={record['seed']} sf={record['sf']}")
             if params != record["p"]:
                 raise AssertionError(f"tpcds_single params mismatch: {record['q']} seed={record['seed']} sf={record['sf']}")
-        single_checked += 1
+            single_checked += 1
 
     stream_template_checked = 0
     for record in iter_corpus_records(corpus, "tpcds_stream_template"):
@@ -376,7 +405,10 @@ def verify_tpcds_queries(
             stream=record["stream"],
             dialect_text=dialect,
         )
-        if not wrapped:
+        expected_wrap = assert_expected_wrap(
+            record["q"], 1.0, wrapped, f"tpcds_stream_template seed={record['seed']} stream={record['stream']}"
+        )
+        if not expected_wrap:
             if sha256_text(text) != record["h"]:
                 raise AssertionError(
                     f"tpcds_stream_template digest mismatch: q={record['q']} seed={record['seed']} stream={record['stream']}"
@@ -385,7 +417,7 @@ def verify_tpcds_queries(
                 raise AssertionError(
                     f"tpcds_stream_template params mismatch: q={record['q']} seed={record['seed']} stream={record['stream']}"
                 )
-        stream_template_checked += 1
+            stream_template_checked += 1
 
     stream_names = [
         line for line in (templates_dir / "templates.lst").read_text(encoding="utf-8").splitlines()
@@ -439,18 +471,21 @@ def verify_tpcds_queries(
                 order.extend((f"{query_id}a", f"{query_id}b"))
             else:
                 order.append(query_id)
-            if not wrapped:
+            expected_id, expected_params = expected_templates[position]
+            if expected_id != query_id:
+                raise AssertionError(
+                    f"tpcds_stream_all template mismatch stream={stream_index} pos={position}: "
+                    f"got {query_id}, want {expected_id}"
+                )
+            expected_wrap = assert_expected_wrap(
+                query_id, stream_sf, wrapped, f"tpcds_stream_all stream={stream_index}"
+            )
+            if not expected_wrap:
                 for offset, statement in enumerate(statements):
                     want = expected_hashes[cursor + offset]
                     if want is not None and sha256_text(statement) != want:
                         raise AssertionError(f"tpcds_stream_all digest mismatch stream={stream_index} q={query_id}")
                     stream_statements_checked += 1
-                expected_id, expected_params = expected_templates[position]
-                if expected_id != query_id:
-                    raise AssertionError(
-                        f"tpcds_stream_all template mismatch stream={stream_index} pos={position}: "
-                        f"got {query_id}, want {expected_id}"
-                    )
                 if isinstance(expected_params, dict) and dict(params) != expected_params:
                     raise AssertionError(f"tpcds_stream_all params mismatch stream={stream_index} q={query_id}")
             cursor += len(statements)
@@ -490,7 +525,12 @@ def verify_tpcds_queries(
                 raise AssertionError(f"tpcds_explicit alt-seed digest mismatch: q={record['q']}")
         explicit_checked += 1
 
-    if single_checked == 0 or stream_template_checked == 0 or explicit_checked == 0:
+    if (
+        single_checked == 0
+        or stream_template_checked == 0
+        or stream_statements_checked == 0
+        or explicit_checked == 0
+    ):
         raise AssertionError("TPC-DS corpus replay checked zero records")
     return {
         "single": single_checked,

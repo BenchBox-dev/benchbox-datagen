@@ -2,6 +2,7 @@ import ast
 import importlib.util
 import io
 from pathlib import Path
+import sys
 import tarfile
 import zipfile
 
@@ -101,8 +102,18 @@ def test_script_imports_only_stdlib_and_benchbox_datagen():
             imported.update(alias.name.split(".")[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split(".")[0])
-    disallowed = imported & {"pyarrow", "pytest", "duckdb", "numpy", "pandas"}
+    allowed = set(sys.stdlib_module_names) | {"benchbox_datagen"}
+    disallowed = imported - allowed
     assert not disallowed, f"non-stdlib dependencies found: {sorted(disallowed)}"
+
+
+def test_expected_wrap_rejects_unexpected_wrapped_and_missing_wrap():
+    assert verify.assert_expected_wrap("46", 1.0, True, "test") is True
+    assert verify.assert_expected_wrap("1", 1.0, False, "test") is False
+    with pytest.raises(AssertionError, match="wrapped=True does not match expected_wrap=False"):
+        verify.assert_expected_wrap("1", 1.0, True, "test")
+    with pytest.raises(AssertionError, match="wrapped=False does not match expected_wrap=True"):
+        verify.assert_expected_wrap("46", 1.0, False, "test")
 
 
 def test_split_tpcds_statements_matches_multi_part_delimiter_rules():
