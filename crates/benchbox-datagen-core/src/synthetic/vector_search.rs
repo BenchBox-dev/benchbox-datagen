@@ -76,8 +76,17 @@ impl Generator for VectorSearch {
         }
     }
 
+    fn valid_scale(&self, scale_factor: f64) -> bool {
+        let rows = VECTORS_PER_SCALE as f64 * scale_factor;
+        rows.is_finite() && (rows as u64) <= i64::MAX as u64 - BLOCK_ROWS
+    }
+
     fn splittable(&self, table: &str) -> bool {
         table != "vector_queries"
+    }
+
+    fn bounded_output(&self, table: &str) -> bool {
+        matches!(table, "vectors" | "vector_queries")
     }
 
     fn text_format(&self, _table: &str) -> TextFormat {
