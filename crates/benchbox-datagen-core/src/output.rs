@@ -340,7 +340,7 @@ impl TableJob<'_> {
 
     fn write_single(&self, table: &'static str) -> Result<FileStats, Error> {
         let path = file_path(self.dir, self.benchmark, table, None, self.format);
-        if self.bounded(table) {
+        if self.bounded(table) && self.format == Format::Parquet {
             let rows = self.stream_file(table, 1, 1, &path)?;
             return self.stats(table, path, rows);
         }
@@ -352,14 +352,18 @@ impl TableJob<'_> {
             self.seed,
         );
         let file = self.create(&path)?;
-        let window = self.buffered * 2;
+        let (workers, window) = if self.bounded(table) {
+            (self.buffered, self.buffered)
+        } else {
+            (self.workers, self.buffered * 2)
+        };
         let rows = match self.format {
             Format::Tbl => {
                 let mut file = file;
                 let mut rows = 0;
                 pipeline::ordered(
                     slices.len(),
-                    self.workers,
+                    workers,
                     window,
                     self.cancel,
                     || Error::Cancelled,
