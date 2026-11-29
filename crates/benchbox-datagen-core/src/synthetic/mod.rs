@@ -60,6 +60,10 @@ pub(crate) trait Generator: Sync {
         true
     }
 
+    fn bounded_output(&self, _table: &str) -> bool {
+        false
+    }
+
     fn text_format(&self, _table: &str) -> TextFormat {
         TextFormat::tbl()
     }

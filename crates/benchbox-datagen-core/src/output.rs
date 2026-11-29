@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use arrow::record_batch::RecordBatch;
-use benchbox_datagen_writers::{Compression, Error as WriterError, ParquetTableWriter};
+use benchbox_datagen_writers::{
+    Compression, Error as WriterError, IncrementalParquetWriter, ParquetTableWriter,
+};
 use parquet::errors::ParquetError;
 
 use crate::generate;
@@ -214,6 +216,10 @@ struct TableJob<'a> {
 }
 
 impl TableJob<'_> {
+    fn bounded(&self, table: &str) -> bool {
+        matches!(self.benchmark, Benchmark::Synthetic(id) if id.generator().bounded_output(table))
+    }
+
     fn create(&self, path: &Path) -> Result<File, Error> {
         let file = File::create(path).map_err(|e| io_error(path, e))?;
         self.created
@@ -229,10 +235,11 @@ impl TableJob<'_> {
         parts: i32,
         stats: &mut Vec<FileStats>,
     ) -> Result<(), Error> {
+        let workers = if self.bounded(table) { 1 } else { self.workers };
         pipeline::ordered(
             parts as usize,
-            self.workers,
-            self.workers,
+            workers,
+            workers,
             self.cancel,
             || Error::Cancelled,
             |index| {
@@ -259,6 +266,9 @@ impl TableJob<'_> {
     }
 
     fn stream_file(&self, table: &str, part: i32, parts: i32, path: &Path) -> Result<u64, Error> {
+        if self.cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
         let file = self.create(path)?;
         let slice = generate::part_slice(
             self.benchmark,
@@ -286,6 +296,26 @@ impl TableJob<'_> {
             }
             Format::Parquet => {
                 let reader = conformed(self.benchmark, table, self.scale_factor, &slice);
+                if self.bounded(table) {
+                    let sink = Cancellable {
+                        inner: BufWriter::new(file),
+                        cancel: self.cancel,
+                    };
+                    let mut writer =
+                        IncrementalParquetWriter::new(sink, reader.schema_ref(), self.compression)
+                            .map_err(|e| writer_error(path, e))?;
+                    for batch in reader {
+                        if self.cancel.load(Ordering::Relaxed) {
+                            return Err(Error::Cancelled);
+                        }
+                        writer
+                            .write(&batch.map_err(|e| encode_error(path, e))?)
+                            .map_err(|e| writer_error(path, e))?;
+                    }
+                    let (mut sink, rows) = writer.finish().map_err(|e| writer_error(path, e))?;
+                    sink.flush().map_err(|e| io_error(path, e))?;
+                    return Ok(rows);
+                }
                 let mut writer = ParquetTableWriter::new(
                     BufWriter::new(file),
                     reader.schema_ref(),
@@ -310,6 +340,10 @@ impl TableJob<'_> {
 
     fn write_single(&self, table: &'static str) -> Result<FileStats, Error> {
         let path = file_path(self.dir, self.benchmark, table, None, self.format);
+        if self.bounded(table) {
+            let rows = self.stream_file(table, 1, 1, &path)?;
+            return self.stats(table, path, rows);
+        }
         let slices = generate::plan(
             self.benchmark,
             table,
