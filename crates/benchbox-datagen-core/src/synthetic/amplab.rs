@@ -18,6 +18,9 @@ const RANKINGS_PER_SCALE: u64 = 250_000;
 const USERVISITS_PER_SCALE: u64 = 2_500_000;
 const DOCUMENTS_PER_SCALE: u64 = 125_000;
 const EXTRA_DESTINATIONS: i64 = 50_000;
+const MAX_USERVISITS: u64 = u64::MAX - BLOCK_ROWS;
+const MAX_RANKINGS: u64 = (i64::MAX - EXTRA_DESTINATIONS) as u64;
+const MAX_DOCUMENTS: u64 = (i64::MAX - 1) as u64;
 const VISIT_DAYS: i64 = 90;
 const MIN_RANK: i64 = 10;
 const MAX_RANK: i64 = 10_000;
@@ -188,6 +191,14 @@ impl Generator for Amplab {
     fn key_ranges(&self, _scale_factor: f64) -> Vec<KeyRange> {
         Vec::new()
     }
+
+    fn valid_scale(&self, scale_factor: f64) -> bool {
+        scale_factor.is_finite()
+            && scale_factor > 0.0
+            && row_count("uservisits", scale_factor) <= MAX_USERVISITS
+            && row_count("rankings", scale_factor) <= MAX_RANKINGS
+            && row_count("documents", scale_factor) <= MAX_DOCUMENTS
+    }
 }
 
 fn row_count(table: &str, scale_factor: f64) -> u64 {
@@ -200,40 +211,11 @@ fn row_count(table: &str, scale_factor: f64) -> u64 {
     (base as f64 * scale_factor) as u64
 }
 
-fn ln(x: f64) -> f64 {
-    let bits = x.to_bits();
-    let mut exponent = ((bits >> 52) & 0x7ff) as i64 - 1023;
-    let mut mantissa = f64::from_bits((bits & 0x000f_ffff_ffff_ffff) | (1023 << 52));
-    if mantissa > std::f64::consts::SQRT_2 {
-        mantissa *= 0.5;
-        exponent += 1;
-    }
-    let s = (mantissa - 1.0) / (mantissa + 1.0);
-    let s2 = s * s;
-    let (mut term, mut sum) = (s, 0.0);
-    for k in 0..30 {
-        sum += term / (2 * k + 1) as f64;
-        term *= s2;
-    }
-    exponent as f64 * std::f64::consts::LN_2 + 2.0 * sum
-}
-
-fn exp(y: f64) -> f64 {
-    let n = (y / std::f64::consts::LN_2).round();
-    let r = y - n * std::f64::consts::LN_2;
-    let (mut term, mut sum) = (1.0, 1.0);
-    for k in 1..30 {
-        term *= r / k as f64;
-        sum += term;
-    }
-    sum * f64::from_bits(((n as i64 + 1023) as u64) << 52)
-}
-
 fn rank_cdf() -> Vec<u64> {
     let scale = 18_446_744_073_709_551_616.0_f64;
     (MIN_RANK..MAX_RANK)
         .map(|rank| {
-            let tail = exp(PARETO_SHAPE * ln(MIN_RANK as f64 / (rank + 1) as f64));
+            let tail = libm::pow(MIN_RANK as f64 / (rank + 1) as f64, PARETO_SHAPE);
             ((1.0 - tail) * scale) as u64
         })
         .collect()
@@ -425,5 +407,82 @@ impl Table for Uservisits {
                 int(durations),
             ],
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use arrow::array::{Array, StringArray};
+
+    use super::*;
+
+    fn max_valid_scale() -> f64 {
+        let mut scale = MAX_USERVISITS as f64 / USERVISITS_PER_SCALE as f64;
+        while !Amplab.valid_scale(scale) {
+            scale = scale.next_down();
+        }
+        while Amplab.valid_scale(scale.next_up()) {
+            scale = scale.next_up();
+        }
+        scale
+    }
+
+    fn url_id(url: &str) -> i64 {
+        url.rsplit('/').next().unwrap().parse().unwrap()
+    }
+
+    #[test]
+    fn rank_cdf_is_monotonic_and_covers_all_interior_ranks() {
+        assert_eq!(RANK_CDF.len(), (MAX_RANK - MIN_RANK) as usize);
+        assert!(RANK_CDF.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert!(RANK_CDF[0] > 0);
+        assert!(*RANK_CDF.last().unwrap() < u64::MAX);
+    }
+
+    #[test]
+    fn final_block_at_max_valid_scale_has_positive_ids_without_overflow() {
+        let scale = max_valid_scale();
+        assert!(Amplab.valid_scale(scale));
+        assert!(!Amplab.valid_scale(scale.next_up()));
+        assert!(!Amplab.valid_scale(4e13));
+        assert!(!Amplab.valid_scale(f64::MAX));
+
+        let rankings_rows = row_count("rankings", scale);
+        for (table_name, url_column, expected_max_id) in [
+            ("rankings", "pageURL", rankings_rows as i64),
+            ("documents", "url", row_count("documents", scale) as i64),
+            (
+                "uservisits",
+                "destURL",
+                rankings_rows as i64 + EXTRA_DESTINATIONS,
+            ),
+        ] {
+            let table = Amplab.open(table_name, scale, 42);
+            let rows = table.rows();
+            let block_rows = table.block_rows();
+            let last_block = (rows - 1) / block_rows;
+            assert!(last_block.checked_mul(block_rows).is_some());
+            assert!((last_block * block_rows).checked_add(block_rows).is_some());
+            let batch = table.block(last_block);
+            let expected_len = (rows - last_block * block_rows) as usize;
+            assert_eq!(batch.num_rows(), expected_len, "{table_name}");
+            let urls = batch
+                .column_by_name(url_column)
+                .unwrap()
+                .as_any()
+                .downcast_ref::<StringArray>()
+                .unwrap();
+            assert_eq!(urls.null_count(), 0);
+            for value in urls.iter() {
+                let id = url_id(value.unwrap());
+                assert!(
+                    (1..=expected_max_id).contains(&id),
+                    "{table_name} id {id} out of 1..={expected_max_id}"
+                );
+            }
+            if table_name != "uservisits" {
+                assert_eq!(url_id(urls.value(urls.len() - 1)), expected_max_id);
+            }
+        }
     }
 }

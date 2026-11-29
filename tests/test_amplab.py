@@ -1,11 +1,17 @@
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
 import benchbox_datagen
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
+
+import bench_budgets
 
 DATA = Path(__file__).parent / "data"
 TABLES = ["rankings", "documents", "uservisits"]
@@ -52,3 +58,21 @@ def test_delimited_text_uses_legacy_layout(tmp_path):
     assert len(first) == 9
     assert first[1].startswith("http://")
     assert len(first[2]) == 10
+
+
+def test_oversized_scales_are_rejected(tmp_path):
+    for scale in (4e13, 1e20):
+        with pytest.raises(ValueError, match="scale factor"):
+            benchbox_datagen.row_counts("amplab", scale)
+        with pytest.raises(ValueError, match="scale factor"):
+            benchbox_datagen.generate_table("amplab", "uservisits", scale)
+        with pytest.raises(ValueError, match="scale factor"):
+            benchbox_datagen.write_tables("amplab", scale, tmp_path, format="tbl")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_budget_config_matches_revised_adr():
+    assert bench_budgets.BUDGETS[("amplab", 1.0, "tbl")] == (8.0, 512)
+    assert bench_budgets.BUDGETS[("amplab", 1.0, "parquet")] == (10.0, 512)
+    assert bench_budgets.BUDGETS[("amplab", 10.0, "tbl")] == (80.0, 1024)
+    assert bench_budgets.BUDGETS[("amplab", 10.0, "parquet")] == (100.0, 1024)

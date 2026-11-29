@@ -5,8 +5,8 @@ use std::path::Path;
 
 use arrow::array::{Array, Int64Array};
 use benchbox_datagen_core::{
-    Benchmark, Error, Format, OutputRequest, TableRequest, record_batches, row_counts,
-    table_schema, write_benchmark,
+    Benchmark, Error, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
+    table_scales, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
@@ -160,6 +160,69 @@ fn int_column(table: &str, scale_factor: f64, column: &str) -> Vec<i64> {
         values.extend(array.values().iter().copied());
     }
     values
+}
+
+#[test]
+fn oversized_scales_are_rejected_by_metadata_stream_and_write_paths() {
+    let max_uservisits = u64::MAX - 65_536;
+    let mut scale = max_uservisits as f64 / 2_500_000.0;
+    while (scale * 2_500_000.0) as u64 > max_uservisits {
+        scale = scale.next_down();
+    }
+    while (scale.next_up() * 2_500_000.0) as u64 <= max_uservisits {
+        scale = scale.next_up();
+    }
+    assert!(row_counts(amplab(), scale).is_ok());
+    assert!(table_scales(amplab(), scale).is_ok());
+    assert!(key_ranges(amplab(), scale).is_ok());
+    let first_batch = record_batches(&table_request("uservisits", scale, None))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    let dest_urls = first_batch
+        .column_by_name("destURL")
+        .unwrap()
+        .as_any()
+        .downcast_ref::<arrow::array::StringArray>()
+        .unwrap();
+    assert!(dest_urls.iter().all(|value| {
+        value
+            .unwrap()
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .parse::<i64>()
+            .unwrap()
+            > 0
+    }));
+
+    for invalid in [scale.next_up(), 4e13, f64::MAX] {
+        assert!(matches!(
+            row_counts(amplab(), invalid),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            table_scales(amplab(), invalid),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            key_ranges(amplab(), invalid),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        for table in TABLES {
+            assert!(matches!(
+                record_batches(&table_request(table, invalid, None)),
+                Err(Error::InvalidScaleFactor(_))
+            ));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            write_benchmark(&request(dir.path(), Format::Tbl, Some(1), 1, invalid, None)),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
 }
 
 #[test]
