@@ -1,3 +1,4 @@
+mod amplab;
 pub(crate) mod calendar;
 mod coffeeshop;
 pub(crate) mod delimited;
@@ -85,6 +86,7 @@ pub(crate) trait Generator: Sync {
 
 #[rustfmt::skip]
 const REGISTRY: &[&dyn Generator] = &[
+    &amplab::Amplab,
     &ssb::Ssb,
     &coffeeshop::Coffeeshop,
     &tsbs_devops::TsbsDevops,
