@@ -1,3 +1,4 @@
+mod amplab;
 pub(crate) mod calendar;
 mod clickbench;
 pub(crate) mod delimited;
@@ -85,6 +86,7 @@ pub(crate) trait Generator: Sync {
 
 #[rustfmt::skip]
 const REGISTRY: &[&dyn Generator] = &[
+    &amplab::Amplab,
     &clickbench::Clickbench,
     &ssb::Ssb,
     &tsbs_devops::TsbsDevops,

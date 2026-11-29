@@ -149,3 +149,8 @@ def test_malformed_distributions_are_value_errors():
     )
     with pytest.raises(ValueError, match="malformed"):
         benchbox_datagen.generate_query("tpch", "9", SYNTHETIC_TEMPLATE, broken, 1.0, seed=1)
+
+
+def test_qgen_stream_permutation_is_rejected():
+    with pytest.raises(ValueError, match="qgen -p stream permutation is not supported"):
+        synthetic("6", 1, permutation=1)
