@@ -52,6 +52,8 @@ def generate_query(
     seed: int | None = None,
     stream: int | None = None,
     default_params: bool = False,
+    *,
+    permutation: int | None = None,
 ) -> tuple[str, list[str]]: ...
 @overload
 def generate_query(
