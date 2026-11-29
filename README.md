@@ -24,7 +24,9 @@ pinned by exact version. This project does not fork them: fixes go upstream, and
 patch carried until upstream releases it is listed under
 [Carried upstream patches](#carried-upstream-patches).
 
-Today the library generates TPC-H (all eight tables, any scale factor), TPC-DS (the 24 benchmark tables at scale factors below 1 and at integer scale factors of 1 or more, in `CompatMode::C`, byte-identical to the bundled patched `dsdgen`), SSB (all five tables, any scale factor) and the `tsbs_devops` synthetic generator (all five tables, any scale factor) as
+Today the library generates TPC-H, TPC-DS, SSB, `joinorder_synthetic` and `tsbs_devops` as
+
+Today the library generates TPC-H (all eight tables, any scale factor), TPC-DS (the 24 benchmark tables at scale factors below 1 and at integer scale factors of 1 or more, in `CompatMode::C`, byte-identical to the bundled patched `dsdgen`), SSB (all five tables, any scale factor), `tsbs_devops` (all five tables, any scale factor), and `vector_search` (both tables, any scale factor) as
 Arrow record batches or as files, and reports exact per-table row counts. Output
 carries BenchBox's Arrow types (`int64`, `decimal128(15, 2)`, `date32`, `utf8`,
 `NOT NULL` columns non-nullable). Delimited output is byte-identical to the
@@ -289,6 +291,101 @@ not vary by scale). The legacy generator's TPC-H base data is `tpch`, so base co
 need no exclusion. The tests in `crates/benchbox-datagen-core/tests/tpch_skew.rs` freeze
 the golden hashes.
 
+### joinorder_synthetic
+
+Tables, columns, types, value domains and the planted golden entities follow
+BenchBox's legacy `JoinOrderGenerator` (`benchbox/core/joinorder_synthetic/generator.py`,
+`random.seed(42)`, schema in `benchbox/core/joinorder/schema_specs.yaml`); only the
+random stream changed. The data is uniformly random with no real IMDb content.
+Output is comma-delimited `.csv` with no header (`Generator::text_format` is
+`TextFormat::csv(b',', false)`; a null is an empty field), as the legacy files are,
+and Parquet. Every column is `int64` or `utf8`; `id` columns are nullable in the Arrow
+schema because the legacy schema declares them so, `NOT NULL` columns are not.
+
+| Table | Rows at scale factor `SF` |
+| :--- | :--- |
+| `kind_type`, `company_type`, `info_type`, `role_type`, `comp_cast_type`, `link_type` | 7, 4, 24, 12, 4, 18 (constant; the legacy `info_type` holds 24 rows although its row-count table says 113) |
+| `title` | `trunc(500,000 * SF) + 60` |
+| `name` | `trunc(800,000 * SF) + 60` |
+| `company_name` | `trunc(60,000 * SF) + 60` |
+| `keyword` | `trunc(24,000 * SF) + 60` |
+| `char_name` | `trunc(600,000 * SF)` |
+| `cast_info` | `trunc(7,000,000 * SF)` |
+| `movie_companies` | `trunc(520,000 * SF)` |
+| `movie_info` | `trunc(3,000,000 * SF)` |
+| `movie_info_idx` | `trunc(280,000 * SF)` |
+| `movie_keyword` | `trunc(1,000,000 * SF)` |
+| `movie_link` | `trunc(6,000 * SF)` |
+| `person_info` | `trunc(600,000 * SF)` |
+| `complete_cast` | `trunc(30,000 * SF)` |
+| `aka_name` | `trunc(180,000 * SF)` |
+| `aka_title` | `trunc(80,000 * SF)` |
+
+Row counts are closed-form in `SF` and never depend on the seed. The minimum
+supported scale is 0.01. The maximum is constrained by signed 64-bit row IDs,
+with room for the final block and planted rows.
+
+The four entity tables end with 60 planted golden rows (ids `trunc(base * SF) + 1`
+onward) that the benchmark queries target. As in legacy, the first 60 rows of
+`cast_info`, `movie_companies`, `movie_info`, `movie_keyword`, `movie_link`,
+`complete_cast` and `aka_name` are rewritten to point at them (a fixed function of
+the row index, so blocks stay independent); the random foreign keys of every other row
+draw uniformly from `1..trunc(base * SF)`, so the golden rows are never drawn by chance.
+Probabilities that legacy draws as floats (`random() < 0.30`) are exact integer ratios
+(`below(1000) < 300`). The `movie_info_idx` rating (`uniform(1, 10)` formatted `%.1f`) is
+drawn as an integer number of tenths with the same bucket weights (1.0 and 10.0 have
+half the weight of the others).
+
+Legacy draws `person_info.info_type_id` from `1..113` although `info_type` has
+only 24 rows. The library repairs this foreign key by drawing uniformly from
+`1..24`. Acceptance compares this column against only legacy rows in that
+domain; all other columns are compared over their complete tables. All declared
+foreign keys, including nullable ones, are checked on their non-null values.
+`cast_info.person_role_id` is null in 30% of rows; many columns (`imdb_index`,
+`imdb_id`, `*_pcode_*`, `md5sum`, ...) are always null.
+Every benchmark query is an ungrouped `MIN(...)` aggregate, so it returns exactly one
+row even when no data matches; row counts cannot show an empty result for this
+benchmark, and the one-row result is all `NULL` in that case.
+
+`tools/synthetic_acceptance.py joinorder_synthetic ...` (config in
+`tools/synthetic_configs/joinorder_synthetic.py`) produces the comparison with 5
+legacy seeds (the legacy generator is seeded by replacing its module-level
+`random` with a `random.Random(seed)`), the key checks and the 113-query
+DuckDB/DataFusion agreement that gate the frozen goldens in
+`crates/benchbox-datagen-core/tests/joinorder_synthetic.rs`.
+
+### AMPLab
+
+Tables, columns, types and value domains follow BenchBox's legacy
+`AMPLabDataGenerator` (the AMPLab big data benchmark: `rankings`, `documents`,
+`uservisits`, written as `|`-separated `.tbl` without header); only the random
+stream changed. Row counts are the legacy `int(base * SF)` for any scale factor
+(no minimum, so a scale factor below `1 / base` gives an empty table):
+
+| Table | Rows at scale factor `SF` |
+| :--- | :--- |
+| `rankings` | `250,000 * SF` |
+| `documents` | `125,000 * SF` |
+| `uservisits` | `2,500,000 * SF` |
+
+`pageURL` and `url` are `http://<domain>/<path>/<n>` with `n` the 1-based row
+number and a uniformly drawn domain (15) and path (6), so they are unique.
+`uservisits.destURL` uses the same form with `n` uniform in `1..rankings` (80%) or
+`rankings+1..rankings+50,000` (20%) and its own independent domain and path draws, so,
+as in legacy, it matches a `rankings.pageURL` only by coincidence of domain and path
+and the tables have no foreign key. `pageRank` is `floor(10 * Pareto(1.16))` capped
+at 10,000, sampled by inversion against a table built with the pinned pure-Rust
+`libm` crate (`libm::pow`). `adRevenue` is `0` (90%) or a uniform amount between 0.01 and
+5.00 rounded to cents (10%); `searchWord` is null for half the rows. `visitDate`
+is uniform over 2000-01-01 to 2000-03-31; delimited `adRevenue` is unpadded
+like legacy (`0.0`, `2.5`). The maximum scale factor leaves room for the final block
+boundary and signed URL and destination ID arithmetic.
+
+`tools/synthetic_acceptance.py amplab ...` (config in
+`tools/synthetic_configs/amplab.py`) produces the legacy-versus-library
+comparison and the query agreement that gate the frozen goldens in
+`crates/benchbox-datagen-core/tests/amplab.rs`; the rules are those of SSB.
+
 ### TSBS DevOps
 
 Tables, columns, types, value formulas and the comma-separated CSV layout (a
@@ -336,6 +433,37 @@ and start time only; the legacy `num_hosts`, `duration_days`,
 The maximum scale factor is constrained by `floor(100 * SF)` hosts and the
 largest table's `34,560 * hosts` rows, with room for a final block boundary.
 
+### vector_search
+
+Tables, columns, types and value domains follow BenchBox's legacy
+`VectorSearchDataGenerator` (`numpy.random.default_rng(42)`); only the random
+stream changed.
+
+| Table | Rows at scale factor `SF` | Columns |
+| :--- | :--- | :--- |
+| `vectors` | `max(1, floor(1,000,000 * SF))` | `id` (1 to N), `embedding` (`fixed_size_list<float>[128]`), `category` (`category_01` to `category_10`), `doc_id` (`doc_<id>`) |
+| `vector_queries` | 100 at every scale factor | `query_id` (1 to 100), `query_vector` (`fixed_size_list<float>[128]`) |
+
+`category` is `category_{id % 10 + 1:02d}` and `doc_id` is `doc_{id}`, exactly as
+in the legacy generator; only the embeddings are random. Each vector is 128
+independent standard normal draws divided by the Euclidean norm of the row (unit
+length), drawn per block of 32,768 rows (`Table::block_rows`, 16 MiB of floats per block) from the `embedding` stream of its table.
+The normals come from the Marsaglia polar method; its logarithm is
+`libm::log`, so nothing depends on the platform's floating-point library. The
+dimension is fixed at 128 (the legacy `dimensions` constructor option is not a
+scale and is not supported). Delimited output is the legacy file form: `|`
+delimiter, a header row, `.csv` extension, `[v1,v2,...]` vectors with each
+element at `%.6g`. `vector_queries` is a single small file and is never split
+into parts. The query vectors do not depend on the scale factor.
+
+`tools/synthetic_acceptance.py vector_search ...` (config in
+`tools/synthetic_configs/vector_search.py`) produces the legacy-versus-library
+comparison and the DuckDB/DataFusion agreement that gate the frozen goldens in
+`crates/benchbox-datagen-core/tests/vector_search.rs`. The config's queries are
+engine-neutral rewrites of the six BenchBox queries (cosine and L2 scores from
+`unnest` and `sum`, `id` only, because DuckDB reads Parquet vectors as lists and
+the two engines share no vector function and no bit-identical float score).
+
 ## Adding a synthetic generator
 
 A synthetic generator is one Rust module plus one registry entry (one line),
@@ -371,6 +499,11 @@ one Python config file and one schema file; nothing else is edited.
    output only through what `block(index)` derives from the index (for example
    per-block random streams), so changing it on an existing table changes its
    data unless the table derives values from the row number.
+   For a wide table whose measured default-thread peak exceeds its budget,
+   override `Generator::bounded_output(table)` for that table. This streams one
+   block at a time and serializes parts; Parquet uses a single incremental encoder
+   with the same row-group size and writer properties. Existing tables should not
+   opt in without validating their output identity and memory budgets.
 
    **Row counts and key ranges are closed-form functions of the scale
    factor, not of the seed**: `row_count`, `key_ranges` and `table_scales` take
@@ -441,7 +574,7 @@ one Python config file and one schema file; nothing else is edited.
 | `benchbox-datagen-py` | The `benchbox_datagen._native` PyO3 module |
 
 Wheels are built for CPython 3.11+ (`abi3`) on macOS arm64 and x86_64, Linux
-glibc and musl (x86_64 and aarch64), and Windows x86_64.
+glibc and musl (x86_64 and aarch64), and Windows x86_64 and arm64.
 
 ## Development
 
@@ -455,6 +588,10 @@ maturin develop --release && pytest tests
 output by SHA-256, and `tools/bench_budgets.py` measures the wall-time and
 peak-RSS budgets from the design ADR (`--driver` measures a compiled driver
 binary instead of the Python module).
+
+## TPC-H query generation
+
+`generate_query("tpch", ...)` is a Rust port of `qgen` covering queries 1–22 plus `15a`, `-d` default parameters, seed selection, and `:s` stream numbering. TPC-H templates and `dists.dss` stay in BenchBox and are passed at call time. `qgen -p` stream permutation is intentionally unsupported (BenchBox computes TPC-H stream order in Python) and raises `ValueError` when `permutation` is passed. Seed `0` on Q7 and Q12 raises `ValueError` instead of hanging.
 
 ## TPC-DS query generation
 
@@ -540,32 +677,35 @@ Accepted scale factors and behaviours that follow `dsdgen`:
 - The generator returns errors, never panics, for out-of-range indexing or division by zero in
   scale-dependent tables.
 
-Generated and TPC-derived files (each is covered by the TPC legal notice in
+Generated and TPC-derived files (each source file is covered by the TPC legal notice in
 `THIRD_PARTY_LICENSES`, which `python tools/third_party_licenses.py --check` keeps in step with
-this table):
+this table; see [Licence](#licence) and BenchBox's `docs/tpc-licensing-analysis.md`):
 
-| File | Source |
-| :--- | :--- |
-| `crates/benchbox-datagen-core/src/tpcds_update/columns.rs` | Generated, then formatted with `rustfmt --edition 2024`, by `python tools/gen_tpcds_columns.py <TPC-DS 4.0.0 kit>/tools/column_list.txt <out.rs>` from `column_list.txt` (the column list `mkheader` turns into dsdgen's `columns.h`: column name, table and random streams per row, numbered in file order; SHA-256 `37ffe20de438ec5cf24d3cfcfb7c141603956d715d656751688e5fce6a3867ed`). Regenerating reproduces the committed file byte for byte; do not edit by hand |
-| `crates/benchbox-datagen-core/src/tpcds_update/dims.rs` | TPC-DS 4.0.0 `scaling.dst` row-count weights (`row_spec`, `source_table_rows`), the zip-to-GMT offset table (`GMT_OFFSETS`) and dimension source-table generators ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/tpcds_update/scd.rs` | Slowly-changing dimension source-table generators ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/tpcds_update/orders.rs` | Purchase, catalog order and web order source-table generators ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/tpcds_update/plan.rs` | Update-date selection and per-day row scaling ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/tpcds_update/calendar.rs` | Calendar and date routines ported from `dsdgen`, reading `calendar.dst` |
-| `crates/benchbox-datagen-core/src/tpcds_update/ctx.rs` | Join-key and catalog-page routines ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/tpcds_update/rng.rs` | Random-stream seeding by column number ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/tpcds_update/out.rs` | Field formatting of `dsdgen`'s row printers |
-| `crates/benchbox-datagen-core/src/tpcds_update/mod.rs` | Refresh-set file layout and delete files ported from `dsdgen` |
-| `crates/benchbox-datagen-core/src/dsqgen/lexer.rs` | The `dsqgen` keyword table (`keywords.c` `KeyWords[]`, all 37 entries in order) and the template tokenizer, ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/dsqgen/parser.rs` | The query template grammar (`qgen.y`), ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/dsqgen/eval.rs` | Template expression evaluation (`EvalRandomExpr` and its helpers in `eval.c`), ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/dsqgen/rng.rs` | The random-number stream, `genrand_key`, `genrand_integer` and `makeKeyPermutation` (`genrand.c`, `permute.c`), ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/dsqgen/idx.rs` | The reader for the `tpcds.idx` distribution index format (`dist.c`), ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/dsqgen/date.rs` | Date parsing, Julian-day and calendar routines (`date.c`), ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/dsqgen/mod.rs` | `dsqgen` stream generation, template ordering and seeding (`qgen_main.c`), ported from the TPC-DS 4.0.0 kit |
-| `crates/benchbox-datagen-core/src/qgen.rs` | `qgen` query parameter generation and the TPC-H query defaults, ported from the TPC-H kit |
-| `tests/data/tpcds_refresh_sha256.json` | SHA-256 of the files written by the bundled `dsdgen -update` at scale factors 0.0001, 0.01 (sets 1 and 127), 1 (sets 1 to 7, plus `-rngseed 20260709`), 10 and 100 |
-| `tests/data/tpch_refresh_sf0.01_sha256.json` | SHA-256 of the files written by the bundled `dbgen -U` |
+| File | Source | Inclusion basis |
+| :--- | :--- | :--- |
+| `crates/benchbox-datagen-core/src/tpcds_update/columns.rs` | Generated, then formatted with `rustfmt --edition 2024`, by `python tools/gen_tpcds_columns.py <TPC-DS 4.0.0 kit>/tools/column_list.txt <out.rs>` from `column_list.txt` (the column list `mkheader` turns into dsdgen's `columns.h`: column name, table and random streams per row, numbered in file order; SHA-256 `37ffe20de438ec5cf24d3cfcfb7c141603956d715d656751688e5fce6a3867ed`). Regenerating reproduces the committed file byte for byte; do not edit by hand | Static column-index and RNG-stream table needed for byte-identical TPC-DS refresh seeding; included in this repository under the recorded distribution decision below with the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/dims.rs` | TPC-DS 4.0.0 `scaling.dst` row-count weights (`row_spec`, `source_table_rows`), the zip-to-GMT offset table (`GMT_OFFSETS`) and dimension source-table generators ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/scd.rs` | Slowly-changing dimension source-table generators ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/orders.rs` | Purchase, catalog order and web order source-table generators ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/plan.rs` | Update-date selection and per-day row scaling ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/calendar.rs` | Calendar and date routines ported from `dsdgen`, reading `calendar.dst` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/ctx.rs` | Join-key and catalog-page routines ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/rng.rs` | Random-stream seeding by column number ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/out.rs` | Field formatting of `dsdgen`'s row printers | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/tpcds_update/mod.rs` | Refresh-set file layout and delete files ported from `dsdgen` | Rust port of `dsdgen` refresh-set generation, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/lexer.rs` | The `dsqgen` keyword table (`keywords.c` `KeyWords[]`, all 37 entries in order) and the template tokenizer, ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/parser.rs` | The query template grammar (`qgen.y`), ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/eval.rs` | Template expression evaluation (`EvalRandomExpr` and its helpers in `eval.c`), ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/rng.rs` | The random-number stream, `genrand_key`, `genrand_integer` and `makeKeyPermutation` (`genrand.c`, `permute.c`), ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/idx.rs` | The reader for the `tpcds.idx` distribution index format (`dist.c`), ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/date.rs` | Date parsing, Julian-day and calendar routines (`date.c`), ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/dsqgen/mod.rs` | `dsqgen` stream generation, template ordering and seeding (`qgen_main.c`), ported from the TPC-DS 4.0.0 kit | Rust port of `dsqgen` operating on caller-supplied templates and `tpcds.idx`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `crates/benchbox-datagen-core/src/qgen.rs` | `qgen` query parameter generation and the TPC-H query defaults, ported from the TPC-H kit | Rust port of `qgen` operating on caller-supplied templates and `dists.dss`, covered by the TPC legal notice in `THIRD_PARTY_LICENSES` |
+| `tests/data/tpcds_dsdgen_sha256.json` | SHA-256 of the files written by the bundled `dsdgen` at scale factors 0.01, 0.1 and 1 | Parity-gate digests only; contains no TPC source or generated data text |
+| `tests/data/tpch_dbgen_sha256.json` | SHA-256 of the files written by the bundled `dbgen` at scale factors 0.01 and 0.1 | Parity-gate digests only; contains no TPC source or generated data text |
+| `tests/data/tpcds_rowcount_gate.json` | Row-count and active-location gate values observed from the patched `dsdgen`/`dsqgen` | Parity-gate scalar counts only; contains no TPC source or generated data text |
+| `tests/data/tpcds_refresh_sha256.json` | SHA-256 of the files written by the bundled `dsdgen -update` at scale factors 0.0001, 0.01 (sets 1 and 127), 1 (sets 1 to 7, plus `-rngseed 20260709`), 10 and 100 | Parity-gate digests only; contains no TPC source or generated data text |
+| `tests/data/tpch_refresh_sf0.01_sha256.json` | SHA-256 of the files written by the bundled `dbgen -U` | Parity-gate digests only; contains no TPC source or generated data text |
 
 ## Carried upstream patches
 
@@ -575,11 +715,41 @@ this table):
 
 The root `Cargo.toml` pins `tpcdsgen` and `tpcdsgen-arrow` to that commit through
 `[patch.crates-io]`; the library uses the patch for TPC-DS scale factors below 1.
+Building the sdist needs network access to fetch this SHA-pinned Git patch when
+it is not already cached.
 Rule for removal: when a released upstream `tpcdsgen` contains the change, bump the exact
 version requirement, delete the `[patch.crates-io]` entries, regenerate `Cargo.lock` and
 `THIRD_PARTY_LICENSES`, and re-run the TPC-DS parity matrix. A carried patch stays at or below
 about 200 changed lines, is pinned by commit SHA and is never merged into a divergent fork.
 
+## Publishing Python distributions
+
+Before the first release, the owner must create the `pypi` GitHub environment
+(and configure any desired protection rules), and register a pending Trusted
+Publisher on PyPI for project `benchbox-datagen`: owner `BenchBox-dev`,
+repository `benchbox-datagen`, workflow filename `wheels.yml`, environment
+`pypi`. No PyPI API token is used. Once configured, a `vX.Y.Z` tag push runs
+the wheel and sdist tests before publishing those same artifacts. The publish
+job also checks the tag, package metadata, complete artifact set, and the
+included `THIRD_PARTY_LICENSES` notice. Prerelease tags such as `vX.Y.Zrc1`
+also publish to PyPI; configure the environment accordingly before tagging.
+
 ## Licence
 
-MIT. See [LICENSE](LICENSE). The files derived from the TPC kits (`tpcds_update/*.rs`, `dsqgen/*.rs` and `qgen.rs`) ship under the TPC legal notice in `THIRD_PARTY_LICENSES`.
+MIT. See [LICENSE](LICENSE). The project's own code is MIT-licensed; the files derived from the
+TPC kits (`tpcds_update/*.rs`, including `crates/benchbox-datagen-core/src/tpcds_update/columns.rs`,
+`dsqgen/*.rs`, and `qgen.rs`, listed in the table under [TPC-DS refresh sets](#tpc-ds-refresh-sets))
+ship under the TPC legal notice in `THIRD_PARTY_LICENSES`.
+
+This reflects a recorded project distribution decision, not a legal conclusion (see BenchBox's
+`docs/tpc-licensing-analysis.md` for the TPC EULA v2.2 analysis):
+
+- `crates/benchbox-datagen-core/src/tpcds_update/columns.rs` and the other TPC-derived Rust modules
+  remain in this MIT repository with the verbatim TPC legal notice in `THIRD_PARTY_LICENSES`,
+  carried in all eight binary wheels and the source distribution. CI verifies the bundled
+  `THIRD_PARTY_LICENSES` notice on every built wheel and the sdist (`tools/verify_wheel_no_pyarrow.py`),
+  and the release workflow re-verifies the full artifact set before publishing
+  (`tools/validate_release_artifacts.py`).
+- TPC query templates (`.sql`, `.tpl`), `dists.dss`, and `tpcds.idx` are not committed to this
+  repository; they remain in BenchBox, are supplied by the caller at runtime, and are fetched from
+  a pinned BenchBox commit in CI.

@@ -1,9 +1,12 @@
+mod amplab;
 pub(crate) mod calendar;
 pub(crate) mod delimited;
+mod joinorder_synthetic;
 pub(crate) mod rng;
 mod ssb;
 mod tpch_skew;
 mod tsbs_devops;
+mod vector_search;
 #[cfg(test)]
 mod wide_fixture;
 
@@ -60,6 +63,10 @@ pub(crate) trait Generator: Sync {
         true
     }
 
+    fn bounded_output(&self, _table: &str) -> bool {
+        false
+    }
+
     fn text_format(&self, _table: &str) -> TextFormat {
         TextFormat::tbl()
     }
@@ -81,9 +88,12 @@ pub(crate) trait Generator: Sync {
 
 #[rustfmt::skip]
 const REGISTRY: &[&dyn Generator] = &[
+    &amplab::Amplab,
+    &joinorder_synthetic::JoinorderSynthetic,
     &ssb::Ssb,
     &tpch_skew::TpchSkew,
     &tsbs_devops::TsbsDevops,
+    &vector_search::VectorSearch,
     #[cfg(test)]
     &wide_fixture::WideFixture,
 ];
