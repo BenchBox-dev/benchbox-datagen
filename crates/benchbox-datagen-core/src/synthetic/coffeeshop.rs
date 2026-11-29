@@ -495,6 +495,8 @@ fn place(orders: u64) -> Placement {
     }
 }
 
+const MAX_ORDERS: u64 = 1_u64 << 53;
+
 pub(super) struct Coffeeshop;
 
 impl Generator for Coffeeshop {
@@ -521,6 +523,14 @@ impl Generator for Coffeeshop {
             "order_lines" => Arc::new(OrderLines::new(scale_factor)),
             other => unreachable!("table {other:?} was validated by the caller"),
         }
+    }
+
+    fn valid_scale(&self, scale_factor: f64) -> bool {
+        let scaled = ORDERS_PER_SCALE * scale_factor;
+        scale_factor.is_finite()
+            && scale_factor > 0.0
+            && scaled.is_finite()
+            && scaled.round_ties_even() <= MAX_ORDERS as f64
     }
 
     fn splittable(&self, table: &str) -> bool {
@@ -735,7 +745,8 @@ impl Table for OrderLines {
             let product_index = members[(rank % members.len() as u64) as usize];
             let product = &seeds.products[product_index];
             let quantity = patterns.quantities[(line % ORDER_PERIOD as u64) as usize];
-            let multiplier = patterns.multipliers[(line % 50) as usize];
+            let multiplier =
+                patterns.multipliers[(line % patterns.multipliers.len() as u64) as usize];
             let unit = seeds.unit_cents[product_index][multiplier];
             for (column, value) in ints.iter_mut().zip([
                 order as i64 + 1,
@@ -782,5 +793,42 @@ impl Table for OrderLines {
                 text(regions),
             ],
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn max_valid_scale() -> f64 {
+        let mut scale = MAX_ORDERS as f64 / ORDERS_PER_SCALE;
+        while !Coffeeshop.valid_scale(scale) {
+            scale = scale.next_down();
+        }
+        scale
+    }
+
+    #[test]
+    fn valid_scale_rejects_overflowing_scales_and_accepts_max_boundary() {
+        let max = max_valid_scale();
+        assert!(Coffeeshop.valid_scale(max));
+        assert!(!Coffeeshop.valid_scale(max.next_up()));
+        assert!(!Coffeeshop.valid_scale(4e11));
+        assert!(!Coffeeshop.valid_scale(1e13));
+        assert!(!Coffeeshop.valid_scale(f64::MAX));
+        assert!(!Coffeeshop.valid_scale(f64::INFINITY));
+        assert!(!Coffeeshop.valid_scale(0.0));
+        assert!(!Coffeeshop.valid_scale(-1.0));
+
+        let table = OrderLines::new(max);
+        let last_block = table.rows().div_ceil(table.block_rows()) - 1;
+        let batch = table.block(last_block);
+        let order_ids = batch
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .expect("order_id is int64");
+        assert!(!order_ids.is_empty());
+        assert!(order_ids.values().iter().all(|&id| id > 0));
     }
 }
