@@ -2,6 +2,7 @@ pub(crate) mod calendar;
 pub(crate) mod delimited;
 pub(crate) mod rng;
 mod ssb;
+mod tsbs_devops;
 mod vector_search;
 #[cfg(test)]
 mod wide_fixture;
@@ -51,8 +52,16 @@ pub(crate) trait Generator: Sync {
     fn open(&self, table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table>;
     fn key_ranges(&self, scale_factor: f64) -> Vec<KeyRange>;
 
+    fn valid_scale(&self, _scale_factor: f64) -> bool {
+        true
+    }
+
     fn splittable(&self, _table: &str) -> bool {
         true
+    }
+
+    fn bounded_output(&self, _table: &str) -> bool {
+        false
     }
 
     fn text_format(&self, _table: &str) -> TextFormat {
@@ -77,6 +86,7 @@ pub(crate) trait Generator: Sync {
 #[rustfmt::skip]
 const REGISTRY: &[&dyn Generator] = &[
     &ssb::Ssb,
+    &tsbs_devops::TsbsDevops,
     &vector_search::VectorSearch,
     #[cfg(test)]
     &wide_fixture::WideFixture,
