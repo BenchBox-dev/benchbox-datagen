@@ -20,15 +20,15 @@ def legacy_generate(scale_factor: float, seed: int, out: Path) -> None:
 
 
 def queries() -> dict[str, str]:
-    from benchbox.core.clickbench.queries import ClickBenchQueryManager
+    from benchbox.core.clickbench.benchmark import ClickBenchBenchmark
     from benchbox.core.clickbench.schema import TABLES
 
     names = sorted((column["name"] for column in TABLES["hits"]["columns"]), key=len, reverse=True)
     token = re.compile(r"'(?:[^']|'')*'|\b(" + "|".join(names) + r")\b")
-    manager = ClickBenchQueryManager()
+    translated = ClickBenchBenchmark(scale_factor=0.01).get_queries(dialect="datafusion")
     return {
-        query_id: token.sub(lambda m: f'"{m.group(1)}"' if m.group(1) else m.group(0), manager.get_query(query_id))
-        for query_id in manager.get_all_queries()
+        query_id: token.sub(lambda m: f'"{m.group(1)}"' if m.group(1) else m.group(0), sql)
+        for query_id, sql in translated.items()
     }
 
 
@@ -48,10 +48,10 @@ CONFIG = SyntheticConfig(
     legacy_generate=legacy_generate,
     benchbox_schema=benchbox_schema,
     budgets={
-        (1.0, "tbl"): (15.0, 512),
-        (1.0, "parquet"): (15.0, 512),
-        (10.0, "tbl"): (150.0, 512),
-        (10.0, "parquet"): (150.0, 512),
+        (1.0, "tbl"): (5.0, 512),
+        (1.0, "parquet"): (6.0, 512),
+        (10.0, "tbl"): (50.0, 1024),
+        (10.0, "parquet"): (60.0, 1024),
     },
     legacy_suffix="csv",
     legacy_nullstr="__NULL__",

@@ -254,6 +254,15 @@ impl Generator for Clickbench {
         Vec::new()
     }
 
+    fn valid_scale(&self, scale_factor: f64) -> bool {
+        let rows = HITS_PER_SCALE as f64 * scale_factor;
+        rows.is_finite() && (rows as u64) <= u64::MAX - super::BLOCK_ROWS
+    }
+
+    fn bounded_output(&self, _table: &str) -> bool {
+        true
+    }
+
     fn text_format(&self, _table: &str) -> TextFormat {
         TextFormat::csv(b'|', false)
     }
