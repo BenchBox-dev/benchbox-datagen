@@ -1,6 +1,7 @@
 mod amplab;
 pub(crate) mod calendar;
 pub(crate) mod delimited;
+mod joinorder_synthetic;
 pub(crate) mod rng;
 mod ssb;
 mod tsbs_devops;
@@ -88,6 +89,7 @@ pub(crate) trait Generator: Sync {
 const REGISTRY: &[&dyn Generator] = &[
     &amplab::Amplab,
     &ssb::Ssb,
+    &joinorder_synthetic::JoinorderSynthetic,
     &tsbs_devops::TsbsDevops,
     &vector_search::VectorSearch,
     #[cfg(test)]
