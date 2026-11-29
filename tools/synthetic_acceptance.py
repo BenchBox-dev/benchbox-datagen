@@ -70,19 +70,28 @@ def is_text(table: str, column: str) -> bool:
     return kind_of(table, column) == "string"
 
 
-def column_measure(table: str, column: str) -> str:
+def mean_measure(table: str, column: str) -> str:
     duck_type = tbl_type(kind_of(table, column))
     if duck_type == "VARCHAR":
         return f"length({column})"
     if duck_type == "DATE":
-        return f"epoch_us({column}::TIMESTAMP)::DOUBLE"
+        return f"epoch_us({column}::TIMESTAMP)"
     if duck_type == "TIMESTAMP":
-        return f"epoch_us({column})::DOUBLE"
+        return f"epoch_us({column})"
     if duck_type == "BOOLEAN":
-        return f"{column}::INTEGER::DOUBLE"
+        return f"{column}::INTEGER"
     if duck_type.startswith("FLOAT["):
         return f"list_aggregate({column}::FLOAT[], 'stddev_pop')::DOUBLE"
+    if duck_type in ("INTEGER", "BIGINT") or duck_type.startswith("DECIMAL("):
+        return column
     return f"{column}::DOUBLE"
+
+
+def column_measure(table: str, column: str) -> str:
+    expr = mean_measure(table, column)
+    if tbl_type(kind_of(table, column)) == "VARCHAR" or expr.endswith("::DOUBLE"):
+        return expr
+    return f"{expr}::DOUBLE"
 
 
 def column_stats(
@@ -114,7 +123,7 @@ def _batch_stats(con: duckdb.DuckDBPyConnection, source: str, table: str, schema
         selects += [
             f"count({name})",
             f"count(DISTINCT {name})",
-            f"avg({measure})",
+            f"avg({mean_measure(table, name)})",
             f"quantile_disc({measure}, {QUANTILES})",
         ]
     row = con.execute(f"SELECT count(*), {', '.join(selects)} FROM {source}").fetchone()
