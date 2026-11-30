@@ -28,6 +28,7 @@ class SyntheticConfig:
     legacy_generate: Callable[[float, int, Path], None]
     benchbox_schema: Callable[[], dict]
     budgets: dict[tuple[float, str], tuple[float, int]] = field(default_factory=dict)
+    scale_queries: Callable[[float], dict[str, str]] | None = None
     exclusions: dict[Column, str] = field(default_factory=dict)
     table_exclusions: dict[str, str] = field(default_factory=dict)
     conditional_exclusions: Callable[[dict, dict], dict[Column, str]] | None = None
@@ -68,7 +69,9 @@ class SyntheticConfig:
     def schemas(self) -> dict[str, list[list]]:
         return json.loads(self.schema_file.read_text())
 
-    def query_texts(self) -> dict[str, str]:
+    def query_texts(self, scale_factor: float = 1.0) -> dict[str, str]:
+        if self.scale_queries:
+            return self.scale_queries(scale_factor)
         if callable(self.queries):
             return self.queries()
         return json.loads(self.queries.read_text())

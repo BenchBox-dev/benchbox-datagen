@@ -46,6 +46,10 @@ pub enum Error {
     InvalidScaleFactor(f64),
     #[error("tpcds scale factors of 1 or more must be whole numbers, got {0}")]
     NonIntegerScaleFactor(f64),
+    #[error(
+        "tpch partsupp and lineitem link each part to four suppliers, which needs at least four suppliers (10000 x scale factor); scale factor {scale_factor} gives {suppliers}"
+    )]
+    TooFewSuppliers { scale_factor: f64, suppliers: u64 },
     #[error("part must be between 1 and parts ({parts}), got {part}")]
     InvalidPart { part: i32, parts: i32 },
     #[error("parts must be at least 1, got {0}")]
@@ -238,6 +242,11 @@ pub fn key_ranges(benchmark: Benchmark, scale_factor: f64) -> Result<Vec<KeyRang
 }
 
 pub(crate) fn validate_scale_factor(benchmark: Benchmark, scale_factor: f64) -> Result<(), Error> {
+    validate_scale_range(benchmark, scale_factor)?;
+    validate_supplier_links(benchmark, None, scale_factor)
+}
+
+fn validate_scale_range(benchmark: Benchmark, scale_factor: f64) -> Result<(), Error> {
     if !scale_factor.is_finite() || scale_factor <= 0.0 {
         return Err(Error::InvalidScaleFactor(scale_factor));
     }
@@ -248,6 +257,25 @@ pub(crate) fn validate_scale_factor(benchmark: Benchmark, scale_factor: f64) -> 
     }
     if benchmark == Benchmark::Tpcds && scale_factor >= 1.0 && scale_factor.fract() != 0.0 {
         return Err(Error::NonIntegerScaleFactor(scale_factor));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_supplier_links(
+    benchmark: Benchmark,
+    table: Option<&str>,
+    scale_factor: f64,
+) -> Result<(), Error> {
+    let linked = benchmark == Benchmark::Tpch || benchmark.name() == "tpch_skew";
+    if !linked || table.is_some_and(|table| !matches!(table, "partsupp" | "lineitem")) {
+        return Ok(());
+    }
+    let suppliers = tpch::supplier_count(scale_factor);
+    if suppliers < 4 {
+        return Err(Error::TooFewSuppliers {
+            scale_factor,
+            suppliers,
+        });
     }
     Ok(())
 }
@@ -314,7 +342,7 @@ pub fn record_batches(request: &TableRequest) -> Result<BatchReader, Error> {
         parts,
         seed,
     } = request;
-    validate_scale_factor(*benchmark, *scale_factor)?;
+    validate_scale_range(*benchmark, *scale_factor)?;
     if *parts < 1 || *part < 1 || part > parts {
         return Err(Error::InvalidPart {
             part: *part,
@@ -322,6 +350,7 @@ pub fn record_batches(request: &TableRequest) -> Result<BatchReader, Error> {
         });
     }
     let table = benchmark.table(table)?;
+    validate_supplier_links(*benchmark, Some(table), *scale_factor)?;
     let seed = benchmark.resolve_seed(*seed)?;
     let slice = generate::part_slice(*benchmark, table, *scale_factor, *part, *parts, seed);
     Ok(Box::new(conformed(
