@@ -349,3 +349,44 @@ def test_missing_extended_seeds_stop_the_comparison(fixture):
     rejudge = acceptance.Rejudge(legacy, library)
     with pytest.raises(SystemExit, match="extended seeds"):
         acceptance.compare_stats({"runs": legacy[:5]}, rejudge_run(42, 105.0), rejudge)
+
+
+def test_fixed_precision_means_do_not_depend_on_row_order_or_threads(fixture, tmp_path):
+    config, _, _ = fixture
+    schema_path = tmp_path / "fixed_schema.json"
+    schema_path.write_text(
+        json.dumps(
+            {
+                "t": [
+                    ["id", "int64", False],
+                    ["day", "date32[day]", False],
+                    ["price", "decimal128(8, 2)", False],
+                ]
+            }
+        )
+    )
+    acceptance.CONFIG = dataclasses.replace(config, schema_path=schema_path)
+    assert acceptance.mean_measure("t", "id") == "id"
+    assert acceptance.mean_measure("t", "day") == "epoch_us(day::TIMESTAMP)"
+    assert acceptance.mean_measure("t", "price") == "price"
+    assert acceptance.column_measure("t", "price") == "price::DOUBLE"
+
+    rows = 300_000
+    con_a = duckdb.connect(config={"threads": 1})
+    con_b = duckdb.connect(config={"threads": 4})
+    src_asc = (
+        f"(SELECT i::BIGINT AS id, DATE '2023-01-01' + ((i % 731)::INTEGER) AS day, "
+        f"(CASE i % 3 WHEN 0 THEN 4.37 WHEN 1 THEN 5.99 ELSE 2.49 END)::DECIMAL(8, 2) AS price "
+        f"FROM range({rows}) t(i) ORDER BY i ASC)"
+    )
+    src_desc = (
+        f"(SELECT i::BIGINT AS id, DATE '2023-01-01' + ((i % 731)::INTEGER) AS day, "
+        f"(CASE i % 3 WHEN 0 THEN 4.37 WHEN 1 THEN 5.99 ELSE 2.49 END)::DECIMAL(8, 2) AS price "
+        f"FROM range({rows}) t(i) ORDER BY i DESC)"
+    )
+    asc = acceptance.table_stats(con_a, {"t": src_asc})
+    desc = acceptance.table_stats(con_b, {"t": src_desc})
+    for column in ("id", "day", "price"):
+        assert asc["t"]["columns"][column]["mean"] == desc["t"]["columns"][column]["mean"]
+    findings = acceptance.compare_stats({"runs": [{"tables": asc}] * 5}, {"tables": desc})
+    assert {finding["verdict"] for finding in findings} == {"ok"}
