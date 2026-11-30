@@ -6,6 +6,7 @@ pub(crate) mod delimited;
 mod joinorder_synthetic;
 pub(crate) mod rng;
 mod ssb;
+mod tpch_skew;
 mod tsbs_devops;
 mod vector_search;
 #[cfg(test)]
@@ -94,6 +95,7 @@ const REGISTRY: &[&dyn Generator] = &[
     &coffeeshop::Coffeeshop,
     &joinorder_synthetic::JoinorderSynthetic,
     &ssb::Ssb,
+    &tpch_skew::TpchSkew,
     &tsbs_devops::TsbsDevops,
     &vector_search::VectorSearch,
     #[cfg(test)]
