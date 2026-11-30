@@ -1,5 +1,6 @@
 mod amplab;
 pub(crate) mod calendar;
+mod clickbench;
 mod coffeeshop;
 pub(crate) mod delimited;
 mod joinorder_synthetic;
@@ -90,6 +91,7 @@ pub(crate) trait Generator: Sync {
 #[rustfmt::skip]
 const REGISTRY: &[&dyn Generator] = &[
     &amplab::Amplab,
+    &clickbench::Clickbench,
     &coffeeshop::Coffeeshop,
     &joinorder_synthetic::JoinorderSynthetic,
     &ssb::Ssb,
