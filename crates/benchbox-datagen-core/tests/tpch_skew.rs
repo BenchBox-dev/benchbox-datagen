@@ -7,12 +7,133 @@ use arrow::array::{Array, Int64Array, StringArray};
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_core::{
     Benchmark, Error, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
-    table_schema, write_benchmark,
+    table_scales, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
 fn tpch_skew() -> Benchmark {
     "tpch_skew".parse().unwrap()
+}
+
+#[test]
+fn scales_with_fewer_than_four_suppliers_are_rejected_for_the_linked_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    for benchmark in [Benchmark::Tpch, tpch_skew()] {
+        for scale in [0.00001, 0.0003] {
+            for table in ["partsupp", "lineitem"] {
+                let request = TableRequest {
+                    benchmark,
+                    ..table_request(table, scale, None)
+                };
+                assert!(matches!(
+                    record_batches(&request),
+                    Err(Error::TooFewSuppliers { .. })
+                ));
+            }
+            assert!(matches!(
+                row_counts(benchmark, scale),
+                Err(Error::TooFewSuppliers { .. })
+            ));
+            assert!(matches!(
+                key_ranges(benchmark, scale),
+                Err(Error::TooFewSuppliers { .. })
+            ));
+            assert!(matches!(
+                table_scales(benchmark, scale),
+                Err(Error::TooFewSuppliers { .. })
+            ));
+            let mut out_req = request(dir.path(), Format::Tbl, Some(1), 1, scale, None);
+            out_req.benchmark = benchmark;
+            assert!(matches!(
+                write_benchmark(&out_req),
+                Err(Error::TooFewSuppliers { .. })
+            ));
+            for table in ["nation", "region", "part", "supplier", "customer", "orders"] {
+                let request = TableRequest {
+                    benchmark,
+                    ..table_request(table, scale, None)
+                };
+                let batches = record_batches(&request)
+                    .unwrap_or_else(|e| panic!("{table} at {scale}: {e}"))
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap_or_else(|e| panic!("drain {table} at {scale}: {e}"));
+                assert!(
+                    !batches.is_empty()
+                        || matches!(table, "part" | "supplier" | "customer" | "orders")
+                );
+            }
+        }
+        for scale in [0.0004, 0.01, 0.1] {
+            assert!(row_counts(benchmark, scale).is_ok());
+        }
+    }
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn scale_bounds_are_checked_before_metadata_and_output() {
+    let dir = tempfile::tempdir().unwrap();
+    for scale in [0.0, -1.0, f64::NAN, f64::INFINITY, 2.5e10, 2.5e13, f64::MAX] {
+        assert!(matches!(
+            row_counts(tpch_skew(), scale),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            key_ranges(tpch_skew(), scale),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            table_scales(tpch_skew(), scale),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            record_batches(&table_request("orders", scale, None)),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            write_benchmark(&request(dir.path(), Format::Tbl, Some(1), 1, scale, None)),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+    }
+    assert!(row_counts(tpch_skew(), 10.0).is_ok());
+    assert!(key_ranges(tpch_skew(), 1_000_000.0).is_ok());
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+fn supplier_pairs(batch: &RecordBatch, part: &str, supplier: &str) -> Vec<(i64, i64)> {
+    let parts: &Int64Array = column(batch, part);
+    let suppliers: &Int64Array = column(batch, supplier);
+    parts
+        .iter()
+        .flatten()
+        .zip(suppliers.iter().flatten())
+        .collect()
+}
+
+#[test]
+fn repaired_supplier_links_have_four_distinct_suppliers_at_affected_scales() {
+    for scale in [0.0004, 0.0005, 0.0102, 0.0105, 0.0150, 0.0228, 0.02409] {
+        let suppliers = (10_000.0 * scale) as i64;
+        let partsupp = read(&tpch_request("partsupp", scale));
+        let links = supplier_pairs(&partsupp, "ps_partkey", "ps_suppkey");
+        let distinct: std::collections::HashSet<_> = links.iter().copied().collect();
+        assert_eq!(
+            distinct.len(),
+            links.len(),
+            "duplicate partsupp key at {scale}"
+        );
+        assert!(
+            links
+                .iter()
+                .all(|(_, supplier)| (1..=suppliers).contains(supplier))
+        );
+        let lineitem = read(&tpch_request("lineitem", scale));
+        for pair in supplier_pairs(&lineitem, "l_partkey", "l_suppkey") {
+            assert!(distinct.contains(&pair), "lineitem {pair:?} at {scale}");
+        }
+        let skewed = read(&table_request("partsupp", scale, None));
+        assert_eq!(skewed, partsupp);
+    }
 }
 
 const TABLES: [&str; 8] = [
@@ -36,7 +157,7 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "tbl",
         "0.01",
         "part",
-        "43ec93812b684b7e96206db938aa54c04a677a09fb51939def52e10c111583d5",
+        "97a56348fcad4889410225424c2d52ded07af1a371988b8423031bf44cbd6a4b",
     ),
     (
         "tbl",
@@ -54,19 +175,19 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "tbl",
         "0.01",
         "customer",
-        "3c7fb06e5255778fe4511cfc24dc416478a1afc37b40a487892b58aa03ec6f7a",
+        "fa1414b8ebc358fd1660ae803c2b1b0c4ab84558131162cd8ffd8f3c685335de",
     ),
     (
         "tbl",
         "0.01",
         "orders",
-        "654a1c747399ec13798e3eb561a11e390a2bd777a8ac8d6d611e66075cdd465b",
+        "81986594fe808d46dd48e85783669798487693ad16253d2f2bf0dec318be7e5d",
     ),
     (
         "tbl",
         "0.01",
         "lineitem",
-        "12a22c69181f213e712d79bf0cdc29a29531ebcd2f0a6f75c6cfd5475b59c608",
+        "7f5e5ad36c165246d5165f90fe7964c0b63332c40377bc1e83b9f2e29e318ddf",
     ),
     (
         "tbl",
@@ -84,7 +205,7 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "tbl",
         "0.1",
         "part",
-        "32a53a633aeb8215fcaa64e990c376e8b07b1e575f7fcc81c810b354f6a258cb",
+        "90ab2c422e4b4f6ab91091603c03845f3adcd0ce6ca07e394933a254627892d7",
     ),
     (
         "tbl",
@@ -102,19 +223,19 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "tbl",
         "0.1",
         "customer",
-        "d94b4ab625123701005f33e8836ed8f58a6dbb9539f804a101c13da0c09d44d2",
+        "8b3a792172b8ac4c0e9f0f4ee8b3b4908215cf3a7ed1656dc734ffaec556a03c",
     ),
     (
         "tbl",
         "0.1",
         "orders",
-        "bfe1976f0a7833df7bf87fcf3a312ff6d41bc76463f8f6ab0bf451e7d2252293",
+        "2921025604a59143205000014295af450e9a6907ebafc0b2ded94eedcf89c8fb",
     ),
     (
         "tbl",
         "0.1",
         "lineitem",
-        "adb28e381fc6bc9e62d2b5f6dd651bdba192c748f966735a851679573cb4b0b9",
+        "67f599a45689c1784a75ea02f6c01e87b312aa915e54fba3c40f8bd1a3505f9f",
     ),
     (
         "parquet",
@@ -132,7 +253,7 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.01",
         "part",
-        "a6967a3c9d2b1337f1b311f6575a9ba338d7775932312ec1b8e31d881bffcbfa",
+        "a518dfb02d9f1c6360c44797983a671d50723a105b69b60eb629959cf6b4d9c2",
     ),
     (
         "parquet",
@@ -150,19 +271,19 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.01",
         "customer",
-        "d322370a8ada8c0da5c86fd2fb43a816405f14ce4e02a813fd262e6be1b29ec1",
+        "146e8d3d6916674347bccbbbf68de5adaa14ad90f489b5ee4b95466920f1aa9f",
     ),
     (
         "parquet",
         "0.01",
         "orders",
-        "8dc7ffbe6f1a7921e2ee09ce3b87c231b3e04ea6dac75610169d34389c0f48ae",
+        "7de621e8099ed97ee515b6fcc7cbdeffee78e1a7a37adde9a5a6504a17e6f1f8",
     ),
     (
         "parquet",
         "0.01",
         "lineitem",
-        "5e96f2e92b14bb1e9097e1bcb81a7bbfcc85d43056ce750dad644af982807dc4",
+        "10229b595650c4ffd1799f5afee55bf9ab9265a8b9dcb2983627b569572ebf31",
     ),
     (
         "parquet",
@@ -180,7 +301,7 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.1",
         "part",
-        "cfd6451d87766e9285c626653cbfef43d36dc142fb6d00c97a2a0f4de07d363d",
+        "3a9d70cbd6e702a09c4def3343a70eb39f1d6853e93d270e237b5dce8476455b",
     ),
     (
         "parquet",
@@ -198,19 +319,19 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.1",
         "customer",
-        "afe20037645f3bc35d182f9c5c65fdc23b6992b553e466dd78815b04a9f9acce",
+        "d0ae8a7e17495b49f5042b31aebfb48e2ae22ec102eb6443a6f47d2fbff7575a",
     ),
     (
         "parquet",
         "0.1",
         "orders",
-        "f810a6ef52ab7cad60910b9b1b05756a561fb987f70b0f213977623e3f4c4b06",
+        "2b99963db7572362745483176b22f8e2bc8f5a7c19b20f9c29cbc916b4a4cf81",
     ),
     (
         "parquet",
         "0.1",
         "lineitem",
-        "6e0436c938cd672bc11854cf87187f3528349ab7946e7d3934a5953277951d63",
+        "5cafd78d151c009fb057e6526fd471a910b34901354809fd40f63b96849c545f",
     ),
 ];
 

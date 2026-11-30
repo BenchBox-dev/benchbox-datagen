@@ -33,10 +33,10 @@ def legacy_generate(scale_factor: float, seed: int, out: Path) -> None:
     generator.generate()
 
 
-def queries() -> dict[str, str]:
+def queries(scale_factor: float = 1.0) -> dict[str, str]:
     from benchbox.core.tpch_skew.benchmark import TPCHSkewBenchmark
 
-    texts = TPCHSkewBenchmark(scale_factor=1.0).get_queries()
+    texts = TPCHSkewBenchmark(scale_factor=scale_factor).get_queries()
     return {f"Q{query_id}": sql for query_id, sql in texts.items()}
 
 
@@ -72,6 +72,7 @@ CONFIG = SyntheticConfig(
     ],
     expected_rows=expected_rows,
     queries=queries,
+    scale_queries=queries,
     legacy_generate=legacy_generate,
     benchbox_schema=benchbox_schema,
     budget_class="tpch",

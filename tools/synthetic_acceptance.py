@@ -182,7 +182,7 @@ def run_legacy(scale_factor: float, seed: int, workdir: Path, queries_only: bool
         CONFIG.legacy_generate(scale_factor, seed, out)
         seconds = time.monotonic() - started
         if queries_only:
-            return {"seed": seed, "generate_seconds": seconds, "query_rows": query_row_counts(legacy_sources(out))}
+            return {"seed": seed, "generate_seconds": seconds, "query_rows": query_row_counts(legacy_sources(out), scale_factor)}
         stats = table_stats(
             duckdb.connect(config={"threads": 4, "memory_limit": CONFIG.stats_memory_limit}), legacy_sources(out), legacy=True
         )
@@ -192,7 +192,7 @@ def run_legacy(scale_factor: float, seed: int, workdir: Path, queries_only: bool
             "generate_seconds": seconds,
             "tables": stats,
             **row_digests(sources),
-            "query_rows": query_row_counts(sources),
+            "query_rows": query_row_counts(sources, scale_factor),
         }
     finally:
         shutil.rmtree(out, ignore_errors=True)
@@ -240,14 +240,14 @@ def cmd_library(args: argparse.Namespace) -> None:
         try:
             library_write(args.scale, seed, out)
             if args.queries_only:
-                runs.append({"seed": seed, "query_rows": query_row_counts(parquet_sources(out))})
+                runs.append({"seed": seed, "query_rows": query_row_counts(parquet_sources(out), args.scale)})
                 continue
             runs.append(
                 {
                     "seed": seed,
                     "tables": table_stats(duckdb.connect(), parquet_sources(out)),
                     **row_digests(parquet_sources(out)),
-                    "query_rows": query_row_counts(parquet_sources(out)),
+                    "query_rows": query_row_counts(parquet_sources(out), args.scale),
                 }
             )
         finally:
@@ -514,11 +514,11 @@ def cmd_compare(args: argparse.Namespace) -> None:
     sys.exit(1 if failed else 0)
 
 
-def query_row_counts(sources: dict[str, str]) -> dict[str, int]:
+def query_row_counts(sources: dict[str, str], scale_factor: float = 1.0) -> dict[str, int]:
     con = duckdb.connect()
     for table in tables():
         con.execute(f"CREATE VIEW {table} AS SELECT * FROM {sources[table]}")
-    return {query_id: len(con.execute(sql).fetchall()) for query_id, sql in CONFIG.query_texts().items()}
+    return {query_id: len(con.execute(sql).fetchall()) for query_id, sql in CONFIG.query_texts(scale_factor).items()}
 
 
 def duckdb_rows(directory: Path, sql: str, con: duckdb.DuckDBPyConnection) -> list[tuple]:
@@ -577,10 +577,10 @@ def verify_tables(scale_factor: float, directory: Path) -> dict:
     return result
 
 
-def run_queries(directory: Path) -> dict:
+def run_queries(directory: Path, scale_factor: float = 1.0) -> dict:
     import datafusion
 
-    queries = CONFIG.query_texts()
+    queries = CONFIG.query_texts(scale_factor)
     duck = duckdb.connect()
     for table in tables():
         duck.execute(f"CREATE VIEW {table} AS SELECT * FROM read_parquet('{directory / (table + '.parquet')}')")
@@ -620,7 +620,7 @@ def cmd_verify(args: argparse.Namespace) -> None:
         generate_seconds = time.monotonic() - started
         report = {"scale": args.scale, "seed": args.seed, "generate_seconds": generate_seconds}
         report.update(verify_tables(args.scale, out))
-        report["queries"] = run_queries(out)
+        report["queries"] = run_queries(out, args.scale)
         Path(args.out).write_text(json.dumps(report, indent=1))
         failed = (
             any(v["expected"] != v["actual"] for v in report["rows"].values())

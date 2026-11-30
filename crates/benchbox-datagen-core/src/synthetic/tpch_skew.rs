@@ -1,6 +1,4 @@
-use std::collections::HashMap;
-use std::f64::consts::{LN_2, SQRT_2};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use arrow::array::{Array, ArrayRef, Int64Array, StringArray};
 use arrow::compute::{cast, concat};
@@ -8,7 +6,7 @@ use arrow::datatypes::{DataType, SchemaRef};
 use arrow::record_batch::RecordBatch;
 use tpchgen::generators::OrderGenerator;
 
-use super::rng::Stream;
+use super::rng::{Draw, Stream};
 use super::{BLOCK_ROWS, Generator, Table, block_len};
 use crate::generate::{self, KeyRange, Slice, TableScale, key};
 use crate::{Benchmark, schema, tpch};
@@ -19,9 +17,6 @@ const PARTS_SCALE: u64 = 200_000;
 const SUPPLIERS_SCALE: u64 = 10_000;
 const CUSTOMERS_SCALE: u64 = 150_000;
 const NATIONS: i64 = 25;
-const MAX_EXP_ARGUMENT: f64 = 700.0;
-const LN_SERIES_TERMS: usize = 24;
-const EXP_SERIES_TERMS: usize = 28;
 
 const TABLES: [&str; 8] = [
     "nation", "region", "part", "supplier", "partsupp", "customer", "orders", "lineitem",
@@ -64,74 +59,61 @@ const TYPES: [&str; 20] = [
 const PRIORITIES: [&str; 5] = ["1-URGENT", "2-HIGH", "3-MEDIUM", "4-NOT SPECIFIED", "5-LOW"];
 const SHIP_MODES: [&str; 7] = ["REG AIR", "AIR", "RAIL", "SHIP", "TRUCK", "MAIL", "FOB"];
 
-fn ln(x: f64) -> f64 {
-    let bits = x.to_bits();
-    let mut exponent = ((bits >> 52) & 0x7ff) as i64 - 1023;
-    let mut mantissa = f64::from_bits((bits & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000);
-    if mantissa > SQRT_2 {
-        mantissa *= 0.5;
-        exponent += 1;
-    }
-    let t = (mantissa - 1.0) / (mantissa + 1.0);
-    let squared = t * t;
-    let (mut power, mut sum) = (t, 0.0);
-    for term in 0..LN_SERIES_TERMS {
-        sum += power / (2 * term + 1) as f64;
-        power *= squared;
-    }
-    2.0 * sum + exponent as f64 * LN_2
-}
-
-fn exp(x: f64) -> f64 {
-    debug_assert!(x.abs() < MAX_EXP_ARGUMENT);
-    let scale = (x / LN_2 + 0.5).floor();
-    let remainder = x - scale * LN_2;
-    let (mut term, mut sum) = (1.0, 1.0);
-    for n in 1..EXP_SERIES_TERMS {
-        term *= remainder / n as f64;
-        sum += term;
-    }
-    sum * f64::from_bits(((scale as i64 + 1023) as u64) << 52)
-}
-
-fn power(base: f64, exponent: f64) -> f64 {
-    if exponent == 1.0 {
-        base
-    } else {
-        exp(exponent * ln(base))
-    }
-}
-
 #[derive(Debug)]
 struct Zipf {
-    cdf: Vec<f64>,
+    count: u64,
+    exponent: f64,
+    low: f64,
+    span: f64,
     first: i64,
 }
 
 impl Zipf {
     fn new(skew: f64, first: i64, last: i64) -> Self {
-        let count = (last - first + 1).max(1) as usize;
+        let count = (last - first + 1).max(1) as u64;
         let exponent = skew * 2.0;
-        let mut cdf: Vec<f64> = (1..=count)
-            .map(|rank| power(rank as f64, exponent))
-            .collect();
-        let harmonic: f64 = cdf.iter().map(|value| 1.0 / value).sum();
-        let mut running = 0.0;
-        for value in &mut cdf {
-            running += 1.0 / (*value * harmonic);
-            *value = running;
+        let bound = count as f64 + 0.5;
+        let (low, high) = if exponent == 1.0 {
+            (libm::log(0.5), libm::log(bound))
+        } else {
+            let power = 1.0 - exponent;
+            (libm::pow(0.5, power), libm::pow(bound, power))
+        };
+        Self {
+            count,
+            exponent,
+            low,
+            span: high - low,
+            first,
         }
-        Self { cdf, first }
     }
 
-    fn sample(&self, unit: f64) -> i64 {
-        let count = self.cdf.len();
-        let rank = self
-            .cdf
-            .partition_point(|value| *value < unit)
-            .min(count - 1);
-        let scaled = rank as f64 / count as f64;
-        (scaled * count as f64 + self.first as f64).floor() as i64
+    fn sample_rank(&self, draw: &mut Draw) -> u64 {
+        loop {
+            let point = self.low + draw.unit_f64() * self.span;
+            let x = if self.exponent == 1.0 {
+                libm::exp(point)
+            } else {
+                libm::pow(point, 1.0 / (1.0 - self.exponent))
+            };
+            let rank = ((x + 0.5) as u64).clamp(1, self.count);
+            let ratio = x / (1.5 * rank as f64);
+            let acceptance = if self.exponent == 1.0 {
+                ratio
+            } else {
+                libm::pow(ratio, self.exponent)
+            };
+            if draw.unit_f64() < acceptance {
+                return rank - 1;
+            }
+        }
+    }
+
+    fn sample(&self, draw: &mut Draw) -> i64 {
+        let rank = self.sample_rank(draw);
+        let count = self.count as f64;
+        let value = ((rank as f64 / count) * count + self.first as f64) as i64;
+        value.min(self.first + (self.count - 1) as i64)
     }
 }
 
@@ -166,10 +148,10 @@ impl Skew {
         let mut draw = stream.block(block);
         match &self.replacement {
             Replacement::Keys(zipf) => Arc::new(Int64Array::from_iter_values(
-                (0..rows).map(|_| zipf.sample(draw.unit_f64())),
+                (0..rows).map(|_| zipf.sample(&mut draw)),
             )),
             Replacement::Words(zipf, words) => Arc::new(StringArray::from_iter_values(
-                (0..rows).map(|_| words[zipf.sample(draw.unit_f64()) as usize]),
+                (0..rows).map(|_| words[zipf.sample(&mut draw) as usize]),
             )),
         }
     }
@@ -202,26 +184,37 @@ fn skews(table: &str, scale_factor: f64) -> Vec<Skew> {
     }
 }
 
+const MAX_LINEITEM_PARTS: u64 = 65_536;
+const MAX_PART_DOMAIN: u64 = 1 << 52;
+
 #[derive(Debug)]
-struct Layout {
-    parts: i32,
-    bounds: Vec<u64>,
+enum Layout {
+    Uniform { parts: i32, stride: u64, rows: u64 },
+    Lineitem { parts: i32, bounds: Vec<u64> },
 }
 
 impl Layout {
     fn build(table: &str, scale_factor: f64) -> Self {
         if matches!(table, "nation" | "region") {
-            return Self {
+            let rows = tpch::row_count(table, scale_factor);
+            return Self::Uniform {
                 parts: 1,
-                bounds: vec![0, tpch::row_count(table, scale_factor)],
+                stride: rows.max(1),
+                rows,
             };
         }
         let (driver, _) = tpch::chunk_driver_rows(table, scale_factor);
-        let parts = (driver / CHUNK_DRIVER_UNITS).clamp(1, i32::MAX as u64);
-        let per_part = driver / parts;
-        let mut bounds = Vec::with_capacity(parts as usize + 1);
         match table {
             "lineitem" => {
+                if driver == 0 {
+                    return Self::Lineitem {
+                        parts: 1,
+                        bounds: vec![0, 0],
+                    };
+                }
+                let parts = (driver / CHUNK_DRIVER_UNITS).clamp(1, MAX_LINEITEM_PARTS);
+                let per_part = driver / parts;
+                let mut bounds = Vec::with_capacity(parts as usize + 1);
                 let mut line_count = OrderGenerator::create_line_count_random();
                 let mut lines = 0_u64;
                 for order in 0..driver {
@@ -232,45 +225,86 @@ impl Layout {
                     line_count.row_finished();
                 }
                 bounds.push(lines);
+                Self::Lineitem {
+                    parts: parts as i32,
+                    bounds,
+                }
             }
             _ => {
+                let rows = tpch::row_count(table, scale_factor);
+                let parts = (driver / CHUNK_DRIVER_UNITS).clamp(1, i32::MAX as u64);
+                let per_part = driver / parts;
                 let rows_per_unit = if table == "partsupp" { 4 } else { 1 };
-                bounds.extend((0..parts).map(|part| part * per_part * rows_per_unit));
-                bounds.push(tpch::row_count(table, scale_factor));
+                let stride = per_part * rows_per_unit;
+                if stride == 0 {
+                    Self::Uniform {
+                        parts: 1,
+                        stride: rows.max(1),
+                        rows,
+                    }
+                } else {
+                    Self::Uniform {
+                        parts: parts as i32,
+                        stride,
+                        rows,
+                    }
+                }
             }
         }
-        Self {
-            parts: parts as i32,
-            bounds,
+    }
+
+    fn parts(&self) -> i32 {
+        match self {
+            Self::Uniform { parts, .. } | Self::Lineitem { parts, .. } => *parts,
         }
     }
 
     fn rows(&self) -> u64 {
-        *self.bounds.last().expect("bounds are never empty")
+        match self {
+            Self::Uniform { rows, .. } => *rows,
+            Self::Lineitem { bounds, .. } => *bounds.last().expect("bounds are never empty"),
+        }
     }
 
     fn chunk_of(&self, row: u64) -> usize {
-        self.bounds.partition_point(|bound| *bound <= row) - 1
+        match self {
+            Self::Uniform { parts, stride, .. } => (row / *stride).min(*parts as u64 - 1) as usize,
+            Self::Lineitem { bounds, .. } => bounds.partition_point(|bound| *bound <= row) - 1,
+        }
+    }
+
+    fn chunk_start(&self, chunk: usize) -> u64 {
+        match self {
+            Self::Uniform { stride, .. } => chunk as u64 * *stride,
+            Self::Lineitem { bounds, .. } => bounds[chunk],
+        }
     }
 }
 
-type LayoutKey = (&'static str, u64);
+type CachedLineitemLayout = Option<(u64, Weak<Layout>)>;
 
-static LAYOUTS: LazyLock<Mutex<HashMap<LayoutKey, Arc<Layout>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static LINEITEM_LAYOUT: LazyLock<Mutex<CachedLineitemLayout>> = LazyLock::new(|| Mutex::new(None));
+
+fn cached_lineitem_layout(scale_factor: f64) -> Option<Arc<Layout>> {
+    let key = scale_factor.to_bits();
+    let cached = LINEITEM_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
+    cached
+        .as_ref()
+        .filter(|(stored_key, _)| *stored_key == key)
+        .and_then(|(_, weak)| weak.upgrade())
+}
 
 fn layout(table: &'static str, scale_factor: f64) -> Arc<Layout> {
-    let key = (table, scale_factor.to_bits());
-    if let Some(layout) = LAYOUTS.lock().expect("layout cache").get(&key) {
-        return layout.clone();
+    if table != "lineitem" {
+        return Arc::new(Layout::build(table, scale_factor));
     }
-    let built = Arc::new(Layout::build(table, scale_factor));
-    LAYOUTS
-        .lock()
-        .expect("layout cache")
-        .entry(key)
-        .or_insert(built)
-        .clone()
+    if let Some(existing) = cached_lineitem_layout(scale_factor) {
+        return existing;
+    }
+    let built = Arc::new(Layout::build("lineitem", scale_factor));
+    let mut cached = LINEITEM_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
+    *cached = Some((scale_factor.to_bits(), Arc::downgrade(&built)));
+    built
 }
 
 #[derive(Debug)]
@@ -317,9 +351,9 @@ impl SkewedTable {
         for chunk in first..=last {
             let slice = Slice::Tpch {
                 part: chunk as i32 + 1,
-                parts: self.layout.parts,
+                parts: self.layout.parts(),
             };
-            let mut row = self.layout.bounds[chunk];
+            let mut row = self.layout.chunk_start(chunk);
             for batch in generate::batches(Benchmark::Tpch, self.table, self.scale_factor, &slice) {
                 let batch = batch.expect("TPC-H batches are generated in memory");
                 let rows = batch.num_rows() as u64;
@@ -412,9 +446,18 @@ impl Generator for TpchSkew {
         schema::tpch(table)
     }
 
+    fn valid_scale(&self, scale_factor: f64) -> bool {
+        if !scale_factor.is_finite() || scale_factor <= 0.0 {
+            return false;
+        }
+        let parts = PARTS_SCALE as f64 * scale_factor;
+        parts.is_finite() && parts <= MAX_PART_DOMAIN as f64
+    }
+
     fn row_count(&self, table: &str, scale_factor: f64) -> u64 {
         match table_name(table) {
-            "lineitem" => layout("lineitem", scale_factor).rows(),
+            "lineitem" => cached_lineitem_layout(scale_factor)
+                .map_or_else(|| tpch::row_count("lineitem", scale_factor), |l| l.rows()),
             other => tpch::row_count(other, scale_factor),
         }
     }
@@ -478,27 +521,75 @@ mod tests {
     use super::*;
 
     #[test]
-    fn logarithm_and_exponential_agree_with_closed_forms() {
-        for rank in [1.0_f64, 2.0, 3.0, 10.0, 25.0, 1.0e4, 1.0e6] {
-            let reference = rank.ln();
-            assert!((ln(rank) - reference).abs() <= 1e-14 * reference.max(1.0));
-            for exponent in [0.6, 0.8, 1.0] {
-                let expected = rank.powf(exponent);
-                assert!((power(rank, exponent) - expected).abs() <= 1e-13 * expected);
+    fn zipf_matches_exact_probabilities_in_small_domains() {
+        const DRAWS: u64 = 2_000_000;
+        for skew in [0.3, 0.4, 0.5] {
+            for (count, first) in [(1_i64, 0_i64), (2, 0), (5, 1), (20, 0), (50, 7)] {
+                let zipf = Zipf::new(skew, first, first + count - 1);
+                let mut draw = Stream::new("tpch_skew", "test", "zipf", 42).block(0);
+                let mut observed = vec![0_u64; count as usize];
+                for _ in 0..DRAWS {
+                    observed[zipf.sample_rank(&mut draw) as usize] += 1;
+                }
+                let weights: Vec<f64> = (1..=count)
+                    .map(|rank| 1.0 / libm::pow(rank as f64, skew * 2.0))
+                    .collect();
+                let total: f64 = weights.iter().sum();
+                let (mut chi_square, mut variation) = (0.0, 0.0);
+                for (index, weight) in weights.iter().enumerate() {
+                    let expected = weight / total;
+                    let actual = observed[index] as f64 / DRAWS as f64;
+                    chi_square += (actual - expected).powi(2) / expected * DRAWS as f64;
+                    variation += (actual - expected).abs() / 2.0;
+                }
+                let degrees = (count - 1) as f64;
+                assert!(
+                    chi_square <= degrees + 5.0 * (2.0 * degrees).sqrt() + 10.0,
+                    "skew {skew} count {count}: chi-square {chi_square}"
+                );
+                assert!(
+                    variation < 0.004,
+                    "skew {skew} count {count}: total variation {variation}"
+                );
             }
         }
-        assert!((exp(0.0) - 1.0).abs() < 1e-15);
-        assert!((exp(-1.0) - (-1.0_f64).exp()).abs() < 1e-15);
     }
 
     #[test]
-    fn zipf_cdf_is_monotone_and_ends_at_one() {
-        for (skew, last) in [(0.5, 24), (0.4, 4), (0.3, 19), (0.4, 10_000)] {
-            let zipf = Zipf::new(skew, 0, last);
-            assert!(zipf.cdf.windows(2).all(|pair| pair[0] < pair[1]));
-            assert!((zipf.cdf.last().unwrap() - 1.0).abs() < 1e-9);
-            assert_eq!(zipf.sample(0.0), 0);
-            assert!(zipf.sample(0.999_999_999_999) <= last);
+    fn skewed_supplier_keys_preserve_legacy_rank_projection() {
+        let skew = Skew::keys("l_suppkey", 0.4, 1, 10_000);
+        let stream = Stream::new("tpch_skew", "lineitem", "l_suppkey", 42);
+        let column = skew.column(&stream, 0, 65_536);
+        let keys = column
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap()
+            .values();
+        assert!(keys.contains(&3) && keys.contains(&5));
+        assert!(!keys.contains(&4));
+    }
+
+    #[test]
+    fn zipf_samples_are_a_pure_function_of_the_stream() {
+        let zipf = Zipf::new(0.4, 1, 1_000_000);
+        let draw = |seed| {
+            let mut draw = Stream::new("tpch_skew", "test", "pure", seed).block(3);
+            (0..64).map(|_| zipf.sample(&mut draw)).collect::<Vec<_>>()
+        };
+        assert_eq!(draw(42), draw(42));
+        assert_ne!(draw(42), draw(43));
+    }
+
+    #[test]
+    fn zipf_handles_single_and_large_domains_without_allocation() {
+        let mut draw = Stream::new("tpch_skew", "test", "large", 42).block(0);
+        for count in [1, 1_000_000_000_000_i64] {
+            for skew in [0.3, 0.4, 0.5] {
+                let zipf = Zipf::new(skew, 1, count);
+                for _ in 0..1_000 {
+                    assert!((1..=count).contains(&zipf.sample(&mut draw)));
+                }
+            }
         }
     }
 
@@ -507,8 +598,12 @@ mod tests {
         for scale_factor in [0.01, 0.1] {
             for table in TABLES {
                 let built = Layout::build(table, scale_factor);
-                assert_eq!(built.bounds.len(), built.parts as usize + 1);
-                assert!(built.bounds.windows(2).all(|pair| pair[0] < pair[1]));
+                let parts = built.parts() as usize;
+                assert!(parts >= 1);
+                for chunk in 1..parts {
+                    assert!(built.chunk_start(chunk - 1) < built.chunk_start(chunk));
+                }
+                assert!(built.chunk_start(parts - 1) < built.rows());
                 assert_eq!(
                     built.rows(),
                     tpch::row_count(table, scale_factor),
@@ -516,5 +611,8 @@ mod tests {
                 );
             }
         }
+        let orders_huge = Layout::build("orders", 1_000_000.0);
+        assert!(matches!(orders_huge, Layout::Uniform { .. }));
+        assert_eq!(orders_huge.rows(), tpch::row_count("orders", 1_000_000.0));
     }
 }

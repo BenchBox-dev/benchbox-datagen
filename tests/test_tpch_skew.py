@@ -78,3 +78,21 @@ def test_the_skew_concentrates_on_the_first_keys():
 def test_tpch_skew_refresh_sets_are_not_available(tmp_path):
     with pytest.raises(ValueError, match="no refresh sets"):
         benchbox_datagen.write_refresh("tpch_skew", 0.01, tmp_path)
+
+
+def test_too_few_suppliers_and_oversized_scales_are_rejected(tmp_path):
+    for benchmark in ("tpch", "tpch_skew"):
+        with pytest.raises(ValueError, match="four suppliers"):
+            benchbox_datagen.row_counts(benchmark, 0.0003)
+        with pytest.raises(ValueError, match="four suppliers"):
+            benchbox_datagen.generate_table(benchmark, "partsupp", 0.0003)
+        with pytest.raises(ValueError, match="four suppliers"):
+            benchbox_datagen.write_tables(benchmark, 0.0003, tmp_path, format="tbl")
+    for scale in (2.5e10, 1e20):
+        with pytest.raises(ValueError, match="scale factor"):
+            benchbox_datagen.row_counts("tpch_skew", scale)
+        with pytest.raises(ValueError, match="scale factor"):
+            benchbox_datagen.generate_table("tpch_skew", "orders", scale)
+        with pytest.raises(ValueError, match="scale factor"):
+            benchbox_datagen.write_tables("tpch_skew", scale, tmp_path, format="tbl")
+    assert list(tmp_path.iterdir()) == []
