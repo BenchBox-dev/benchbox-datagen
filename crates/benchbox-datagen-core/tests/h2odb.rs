@@ -5,8 +5,8 @@ use std::path::Path;
 use arrow::array::{Array, Decimal128Array, Int64Array, StringArray, TimestampMicrosecondArray};
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_core::{
-    Benchmark, Format, OutputRequest, TableRequest, record_batches, row_counts, table_schema,
-    write_benchmark,
+    Benchmark, Error, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
+    table_scales, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
@@ -18,22 +18,22 @@ const GOLDENS: &[(&str, &str, &str)] = &[
     (
         "tbl",
         "0.01",
-        "25f1195697a15b6c66c3237dc1b22c63dfad6b3905555a46245147f7590764ee",
+        "b7b87c6d432f312682ab4894c90f144dd9df2a1706d6f1d54cab8ea35a191964",
     ),
     (
         "tbl",
         "0.1",
-        "2bf544c65283d1c93f59f4e0050c7ceade4f262d52134145ea34ffb4b87d7175",
+        "dfc69518bb3e8d71ab7cf2bfe0a7b6b0a90b7538121c6d80cbfd1505bff02c50",
     ),
     (
         "parquet",
         "0.01",
-        "940a8a85c5100a478310e6ce66d19bdc54c9e7bb97df9e55f68e15ae5409fe75",
+        "da8fdfecdb6f95a1b6cd4a185133d3e2d99d78d89cc29f938d5ac89800b24f3c",
     ),
     (
         "parquet",
         "0.1",
-        "677bb0356cc4b885d5fc262314d0a8b7fa036585656c66bb78dac4122e938585",
+        "0ba84a7de62c1b49306b4b33752150d002e77b698d1e4702bc4cecb032cda7f2",
     ),
 ];
 
@@ -187,7 +187,8 @@ fn rows_follow_the_legacy_domains_and_money_arithmetic() {
         let distance = money("trip_distance").value(row);
         assert!((10..=5_000).contains(&distance));
         let fare = money("fare_amount").value(row);
-        assert!(fare >= 250);
+        let expected_fare = 250 + ((distance as f64 * 2.5).round_ties_even() as i128);
+        assert_eq!(fare, expected_fare);
         assert!([0, 50, 100].contains(&money("extra").value(row)));
         assert_eq!(money("mta_tax").value(row), 50);
         assert_eq!(money("improvement_surcharge").value(row), 30);
@@ -373,4 +374,51 @@ fn parquet_parts_hold_the_rows_of_the_single_file() {
         stats.iter().map(|file| file.rows).sum::<u64>(),
         expected.num_rows() as u64
     );
+}
+
+#[test]
+fn scale_bounds_are_checked_before_metadata_and_output() {
+    let mut max_scale = ((1_u64 << 53) as f64) / 10_000_000.0;
+    while row_counts(h2odb(), max_scale).is_err() {
+        max_scale = max_scale.next_down();
+    }
+    while row_counts(h2odb(), max_scale.next_up()).is_ok() {
+        max_scale = max_scale.next_up();
+    }
+    assert!(row_counts(h2odb(), max_scale).is_ok());
+    assert!(table_scales(h2odb(), max_scale).is_ok());
+    assert!(key_ranges(h2odb(), max_scale).is_ok());
+
+    let dir = tempfile::tempdir().unwrap();
+    for scale in [
+        0.0,
+        -1.0,
+        f64::NAN,
+        f64::INFINITY,
+        max_scale.next_up(),
+        1.0e10,
+        f64::MAX,
+    ] {
+        assert!(matches!(
+            row_counts(h2odb(), scale),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            table_scales(h2odb(), scale),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            key_ranges(h2odb(), scale),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            record_batches(&table_request(scale, 1, 1, None)),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            write_benchmark(&request(dir.path(), Format::Tbl, Some(1), 1, scale, None)),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+    }
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
 }

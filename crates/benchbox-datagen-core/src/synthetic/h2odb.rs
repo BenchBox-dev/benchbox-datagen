@@ -15,6 +15,7 @@ use crate::schema::{self, Column, DecimalTrimmed, Int, Text, Timestamp};
 
 const BENCHMARK: &str = "h2odb";
 const TRIPS_PER_SCALE: u64 = 10_000_000;
+const MAX_TRIPS: u64 = 1 << 53;
 const FIRST_DATE: (i64, i64, i64) = (2015, 1, 1);
 const LAST_DATE: (i64, i64, i64) = (2019, 12, 31);
 const MIN_LONGITUDE: i64 = -74_259_100;
@@ -100,6 +101,18 @@ impl Generator for H2odb {
         Arc::new(Trips::new(trips(scale_factor), seed))
     }
 
+    fn valid_scale(&self, scale_factor: f64) -> bool {
+        if !scale_factor.is_finite() || scale_factor <= 0.0 {
+            return false;
+        }
+        let rows = TRIPS_PER_SCALE as f64 * scale_factor;
+        rows.is_finite() && rows <= MAX_TRIPS as f64
+    }
+
+    fn bounded_output(&self, _table: &str) -> bool {
+        true
+    }
+
     fn key_ranges(&self, _scale_factor: f64) -> Vec<KeyRange> {
         Vec::new()
     }
@@ -163,8 +176,8 @@ impl Trips {
     }
 }
 
-fn round_half_up(value: f64) -> i64 {
-    (value + 0.5).floor() as i64
+fn round_ties_even(value: f64) -> i64 {
+    value.round_ties_even() as i64
 }
 
 impl Table for Trips {
@@ -187,7 +200,7 @@ impl Table for Trips {
         let mut pickup_lon = Vec::with_capacity(rows);
         let mut pickup_lat = Vec::with_capacity(rows);
         let mut rate = Vec::with_capacity(rows);
-        let mut flags = StringBuilder::new();
+        let mut flags = StringBuilder::with_capacity(rows, rows);
         let mut dropoff_lon = Vec::with_capacity(rows);
         let mut dropoff_lat = Vec::with_capacity(rows);
         let mut payment = Vec::with_capacity(rows);
@@ -216,17 +229,17 @@ impl Table for Trips {
             let lat_b = draw.range(MIN_LATITUDE, MAX_LATITUDE);
             let (d_lat, d_lon) = ((lat_b - lat_a) as f64, (lon_b - lon_a) as f64);
             let miles_cents =
-                round_half_up((d_lat * d_lat + d_lon * d_lon).sqrt() * 69.0 / 10_000.0)
+                round_ties_even((d_lat * d_lat + d_lon * d_lon).sqrt() * 69.0 / 10_000.0)
                     .clamp(MIN_DISTANCE_CENTS, MAX_DISTANCE_CENTS);
             rate.push(draw.range(1, 6));
             flags.append_value(FLAGS[self.flags.sample(&mut draw)]);
             let pickup_id = draw.range(MIN_LOCATION, MAX_LOCATION);
             let dropoff_id = draw.range(MIN_LOCATION, MAX_LOCATION);
             let payment_type = draw.range(1, 4);
-            let fare_cents = BASE_FARE_CENTS + round_half_up(miles_cents as f64 * 2.5);
+            let fare_cents = BASE_FARE_CENTS + round_ties_even(miles_cents as f64 * 2.5);
             let extra_cents = *draw.pick(&EXTRAS_CENTS);
             let tip_cents = if payment_type == 1 {
-                round_half_up(fare_cents as f64 * draw.uniform_f64(0.10, 0.25))
+                round_ties_even(fare_cents as f64 * draw.uniform_f64(0.10, 0.25))
             } else {
                 0
             };

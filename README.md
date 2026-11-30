@@ -278,6 +278,9 @@ legacy `strftime`. Every decimal column is `Kind::DecimalTrimmed`, so the delimi
 produces the legacy-versus-library comparison for the ten queries and gates the frozen
 goldens in `crates/benchbox-datagen-core/tests/h2odb.rs`. The legacy table has no key, so
 the duplicate check uses the natural key (`pickup_datetime` with the four coordinates).
+`trips` uses `bounded_output = true` (streaming Parquet row groups incrementally and
+bounding delimited buffering) and rejects scale factors whose row count would exceed
+`2^53`.
 
 ### Coffeeshop
 
