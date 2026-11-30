@@ -24,7 +24,7 @@ pinned by exact version. This project does not fork them: fixes go upstream, and
 patch carried until upstream releases it is listed under
 [Carried upstream patches](#carried-upstream-patches).
 
-Today the library generates TPC-H (all eight tables, any scale factor), TPC-DS (the 24 benchmark tables at scale factors below 1 and at integer scale factors of 1 or more, in `CompatMode::C`, byte-identical to the bundled patched `dsdgen`), SSB (all five tables, any scale factor), `amplab` (all three tables, any scale factor), `clickbench` (the `hits` table, any scale factor), `tsbs_devops` (all five tables, any scale factor), and `vector_search` (both tables, any scale factor) as
+Today the library generates TPC-H (all eight tables, any scale factor), TPC-DS (the 24 benchmark tables at scale factors below 1 and at integer scale factors of 1 or more, in `CompatMode::C`, byte-identical to the bundled patched `dsdgen`), SSB (all five tables, any scale factor), `amplab` (all three tables, any scale factor), `clickbench` (the `hits` table, any scale factor), `coffeeshop` (all three tables, any scale factor), `joinorder_synthetic` (all 21 tables, any scale factor), `tsbs_devops` (all five tables, any scale factor), and `vector_search` (both tables, any scale factor) as
 Arrow record batches or as files, and reports exact per-table row counts. Output
 carries BenchBox's Arrow types (`int64`, `decimal128(15, 2)`, `date32`, `utf8`,
 `NOT NULL` columns non-nullable). Delimited output is byte-identical to the
@@ -273,6 +273,117 @@ because DataFusion lowercases unquoted identifiers and the Parquet columns are
 mixed case. `hits` uses 16,384-row blocks with `bounded_output = true` (streaming
 Parquet row groups incrementally and bounding delimited buffering) and rejects
 scale factors whose row count would exceed `u64::MAX - 16_384`.
+
+### Coffeeshop
+
+Tables, columns, types, patterns and seed data are those of BenchBox's legacy
+`CoffeeShopDataGenerator`, which has no random numbers at all: it spreads
+orders over days, regions and locations by largest-remainder apportionment and
+fills every other field from fixed repeating patterns. The library reproduces
+that arithmetic in closed form, so any row is a pure function of its row index
+and a block never needs the rows before it. The seed is accepted for API
+uniformity and has no effect, as in the legacy generator (all five legacy
+seeds give the same files). Delimited files are comma-separated CSV without a
+header, like legacy, with `decimal128(8, 2)` / `decimal128(10, 2)` prices
+written with two decimals; `order_time` is `utf8` (`HH:MM:SS`), the arrow type
+BenchBox's converter assigns to `TIME`.
+
+| Table | Rows at scale factor `SF` | Source |
+| :--- | :--- | :--- |
+| `dim_locations` | 1,000, all scale factors | vendored seed file `benchbox/data/coffeeshop/dim_locations.csv` (500 South, 250 Southeast, 250 West) |
+| `dim_products` | 26, all scale factors | vendored seed file `dim_products.csv` (13 products in two availability windows, 2022-01-01..2023-02-28 and 2023-03-01..2024-12-31) |
+| `order_lines` | `156 * floor(N / 100) + (lines of the first N mod 100 orders)` with `N = max(1, round(8,500,000 * SF))` | legacy `calculate_order_count` and the 100-order line-count cycle (60 x 1, 30 x 2, 5 x 3, 4 x 4, 1 x 5 lines) |
+
+`order_lines` is `13,260,000` rows at `SF 1` (8,500,000 orders). Order `k`
+(from 1) is placed on the day, region and location given by the legacy
+apportionment (month weights, a linear trend from 0.85 to 1.20, region weights
+1.25 / 1.10 / 0.90, equal location weights, Python 3.12 `sum` for the weight
+totals), carries `ORDER_LINE`, `TIME` and per-line `SUBCATEGORY`, `QUANTITY` and
+price-multiplier values from the legacy cycles indexed by order or line number,
+and takes its product from a per-window, per-subcategory rotation. Unit prices
+are `round(price * multiplier, 2)` computed in binary floating point exactly as
+in legacy; total price is `unit price * quantity` in cents. Because nothing is
+sampled, the library's `order_lines` is identical to the legacy file at every
+scale factor (see `delimited_output_equals_the_legacy_files_apart_from_line_endings`)
+apart from line endings: the legacy writer emits CRLF, the library `\n`.
+
+`tools/synthetic_acceptance.py coffeeshop ...` (config in
+`tools/synthetic_configs/coffeeshop.py`) produces the comparison that gates the
+frozen goldens in `crates/benchbox-datagen-core/tests/coffeeshop.rs`. The
+dimension files are embedded from `crates/benchbox-datagen-core/src/synthetic/coffeeshop_data/`.
+
+The acceptance queries are BenchBox's eleven queries with default parameters; TM1
+casts the stored `order_time` text with `CAST(ol.order_time AS TIME)` because the
+Arrow schema carries `TIME` as `utf8`. Dual-engine verification runs at scale
+factors 0.01, 0.1 and 1: at SF 10 DuckDB and DataFusion together exceed the 8 GiB
+heavy-work limit, so SF 10 is covered by the row-count tests and the wall-time and
+peak-RSS measurements. DuckDB and DataFusion return the same row count for every
+query; their values differ only where DataFusion divides decimals at scale 6 and
+where it divides integers (`SUM(quantity) / COUNT(DISTINCT order_id)` in SA3 and
+QC1).
+
+### joinorder_synthetic
+
+Tables, columns, types, value domains and the planted golden entities follow
+BenchBox's legacy `JoinOrderGenerator` (`benchbox/core/joinorder_synthetic/generator.py`,
+`random.seed(42)`, schema in `benchbox/core/joinorder/schema_specs.yaml`); only the
+random stream changed. The data is uniformly random with no real IMDb content.
+Output is comma-delimited `.csv` with no header (`Generator::text_format` is
+`TextFormat::csv(b',', false)`; a null is an empty field), as the legacy files are,
+and Parquet. Every column is `int64` or `utf8`; `id` columns are nullable in the Arrow
+schema because the legacy schema declares them so, `NOT NULL` columns are not.
+
+| Table | Rows at scale factor `SF` |
+| :--- | :--- |
+| `kind_type`, `company_type`, `info_type`, `role_type`, `comp_cast_type`, `link_type` | 7, 4, 24, 12, 4, 18 (constant; the legacy `info_type` holds 24 rows although its row-count table says 113) |
+| `title` | `trunc(500,000 * SF) + 60` |
+| `name` | `trunc(800,000 * SF) + 60` |
+| `company_name` | `trunc(60,000 * SF) + 60` |
+| `keyword` | `trunc(24,000 * SF) + 60` |
+| `char_name` | `trunc(600,000 * SF)` |
+| `cast_info` | `trunc(7,000,000 * SF)` |
+| `movie_companies` | `trunc(520,000 * SF)` |
+| `movie_info` | `trunc(3,000,000 * SF)` |
+| `movie_info_idx` | `trunc(280,000 * SF)` |
+| `movie_keyword` | `trunc(1,000,000 * SF)` |
+| `movie_link` | `trunc(6,000 * SF)` |
+| `person_info` | `trunc(600,000 * SF)` |
+| `complete_cast` | `trunc(30,000 * SF)` |
+| `aka_name` | `trunc(180,000 * SF)` |
+| `aka_title` | `trunc(80,000 * SF)` |
+
+Row counts are closed-form in `SF` and never depend on the seed. The minimum
+supported scale is 0.01. The maximum is constrained by signed 64-bit row IDs,
+with room for the final block and planted rows.
+
+The four entity tables end with 60 planted golden rows (ids `trunc(base * SF) + 1`
+onward) that the benchmark queries target. As in legacy, the first 60 rows of
+`cast_info`, `movie_companies`, `movie_info`, `movie_keyword`, `movie_link`,
+`complete_cast` and `aka_name` are rewritten to point at them (a fixed function of
+the row index, so blocks stay independent); the random foreign keys of every other row
+draw uniformly from `1..trunc(base * SF)`, so the golden rows are never drawn by chance.
+Probabilities that legacy draws as floats (`random() < 0.30`) are exact integer ratios
+(`below(1000) < 300`). The `movie_info_idx` rating (`uniform(1, 10)` formatted `%.1f`) is
+drawn as an integer number of tenths with the same bucket weights (1.0 and 10.0 have
+half the weight of the others).
+
+Legacy draws `person_info.info_type_id` from `1..113` although `info_type` has
+only 24 rows. The library repairs this foreign key by drawing uniformly from
+`1..24`. Acceptance compares this column against only legacy rows in that
+domain; all other columns are compared over their complete tables. All declared
+foreign keys, including nullable ones, are checked on their non-null values.
+`cast_info.person_role_id` is null in 30% of rows; many columns (`imdb_index`,
+`imdb_id`, `*_pcode_*`, `md5sum`, ...) are always null.
+Every benchmark query is an ungrouped `MIN(...)` aggregate, so it returns exactly one
+row even when no data matches; row counts cannot show an empty result for this
+benchmark, and the one-row result is all `NULL` in that case.
+
+`tools/synthetic_acceptance.py joinorder_synthetic ...` (config in
+`tools/synthetic_configs/joinorder_synthetic.py`) produces the comparison with 5
+legacy seeds (the legacy generator is seeded by replacing its module-level
+`random` with a `random.Random(seed)`), the key checks and the 113-query
+DuckDB/DataFusion agreement that gate the frozen goldens in
+`crates/benchbox-datagen-core/tests/joinorder_synthetic.rs`.
 
 ### AMPLab
 
