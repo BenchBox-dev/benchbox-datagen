@@ -353,7 +353,8 @@ impl TableJob<'_> {
         );
         let file = self.create(&path)?;
         let (workers, window) = if self.bounded(table) {
-            (self.buffered, self.buffered)
+            let bounded = self.buffered.min(2);
+            (bounded, bounded)
         } else {
             (self.workers, self.buffered * 2)
         };
