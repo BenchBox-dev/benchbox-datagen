@@ -24,11 +24,13 @@ pinned by exact version. This project does not fork them: fixes go upstream, and
 patch carried until upstream releases it is listed under
 [Carried upstream patches](#carried-upstream-patches).
 
-Today the library generates TPC-H (all eight tables, any scale factor), TPC-DS (the 24 benchmark tables at scale factors below 1 and at integer scale factors of 1 or more, in `CompatMode::C`, byte-identical to the bundled patched `dsdgen`), SSB (all five tables, any scale factor), `amplab` (all three tables, any scale factor), `coffeeshop` (all three tables, any scale factor), `h2odb` (the `trips` table, any scale factor), `joinorder_synthetic` (all 21 tables, any scale factor), `tsbs_devops` (all five tables, any scale factor), and `vector_search` (both tables, any scale factor) as
+Today the library generates TPC-H (all eight tables, any scale factor), TPC-DS (the 24 benchmark tables at scale factors below 1 and at integer scale factors of 1 or more, in `CompatMode::C`, byte-identical to the bundled patched `dsdgen`), SSB (all five tables, any scale factor), `amplab` (all three tables, any scale factor), `clickbench` (the `hits` table, any scale factor), `coffeeshop` (all three tables, any scale factor), `h2odb` (the `trips` table, any scale factor), `joinorder_synthetic` (all 21 tables, any scale factor), `tpch_skew` (all eight tables, any scale factor), `tsbs_devops` (all five tables, any scale factor), and `vector_search` (both tables, any scale factor) as
 Arrow record batches or as files, and reports exact per-table row counts. Output
 carries BenchBox's Arrow types (`int64`, `decimal128(15, 2)`, `date32`, `utf8`,
 `NOT NULL` columns non-nullable). Delimited output is byte-identical to the
-bundled `dbgen` / `dsdgen -TERMINATE n` output (no trailing `|`), for every table.
+bundled `dbgen` / `dsdgen -TERMINATE n` output (no trailing `|`), for every table
+(TPC-H `partsupp` and `lineitem` differ from `dbgen` only at the fractional scale factors
+listed under [Carried upstream patches](#carried-upstream-patches)).
 Below TPC-DS scale factor 1 the patched `dsdgen` scale model (`max(1, floor(SF 1 rows x SF))`,
 six static tables) supplies every table's row counts to `tpcdsgen` through a caller-supplied
 `Scaling`, so all 24 tables come from `tpcdsgen` at every scale factor.
@@ -93,7 +95,7 @@ table (`format` is `"parquet"` or `"tbl"`; Parquet compression is `"none"`,
 `"snappy"` (default), `"gzip"` or `"zstd"`; `.tbl` is uncompressed). With
 `parts > 1` each table except `nation` and `region` is split into
 `<table>.<format>.<part>` files (for example `lineitem.tbl.3`, the same shard naming BenchBox uses). `threads=None` uses every available CPU.
-`generate_table` takes the same `seed`. Seeded benchmarks (`ssb`) default to 42;
+`generate_table` takes the same `seed`. Seeded synthetic benchmarks (such as `ssb`, `clickbench`, and the other seeded generators) default to 42;
 passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
 
 ## Deterministic synthetic generators
@@ -281,6 +283,91 @@ the duplicate check uses the natural key (`pickup_datetime` with the four coordi
 `trips` uses `bounded_output = true` (streaming Parquet row groups incrementally and
 bounding delimited buffering) and rejects scale factors whose row count would exceed
 `2^53`.
+
+### ClickBench
+
+The synthetic `hits` table follows BenchBox's legacy `ClickBenchDataGenerator`
+(`benchbox/core/clickbench`): the same 105 columns in the same order, the same
+value domains and the same per-column distributions (uniform integers over the
+legacy ranges, uniform picks from the legacy value lists with the legacy empty-string
+padding, `EventTime`, `ClientEventTime` and `LocalEventTime` equal and
+uniform over 2013-07-01 00:00:00 to 2013-07-31 23:59:59, `EventDate` their date,
+`RegionID` repeated as `RefererRegionID` and `URLRegionID`, `URL` repeated as
+`OriginalURL`, the resolution pair repeated as the window size, `MobilePhone`
+equal to `IsMobile` and a phone model only on mobile rows); only the random stream
+changed. The BenchBox Arrow schema has `int64` for every `BIGINT`, `INTEGER` and
+`SMALLINT` column, `utf8` for `TEXT` and `VARCHAR`, `timestamp[us]` and `date32`,
+all non-nullable.
+
+| Table | Rows at scale factor `SF` | Source |
+| :--- | :--- | :--- |
+| `hits` | `max(1, floor(1,000,000 * SF))` | legacy `int(1_000_000 * scale_factor)` |
+
+Delimited output is `hits.csv`: `|`-separated, no header, an empty string written as
+`""` (legacy `quote_clickbench_field`), timestamps as `YYYY-MM-DD HH:MM:SS`, dates
+as `YYYY-MM-DD`. The legacy writer ends lines with CRLF; the shared synthetic text
+writer ends them with LF. `hits` has no foreign keys, so `key_ranges` is empty.
+Its legacy primary key `(CounterID, EventDate, UserID, EventTime, WatchID)` is
+unique with overwhelming probability rather than by construction, as in legacy.
+The ClickBench queries are translated from ClickHouse SQL through
+`ClickBenchBenchmark.get_queries(dialect="datafusion")` in
+`tools/synthetic_configs/clickbench.py` with every column name double-quoted,
+because DataFusion lowercases unquoted identifiers and the Parquet columns are
+mixed case. `hits` uses 16,384-row blocks with `bounded_output = true` (streaming
+Parquet row groups incrementally and bounding delimited buffering) and rejects
+scale factors whose row count would exceed `u64::MAX - 16_384`.
+
+### TPC-H skew
+
+`tpch_skew` is the TPC-H stream of this library with the skew pass of BenchBox's
+`TPCHSkewDataGenerator` applied while the rows are produced (no intermediate files).
+Tables, columns, types, delimiter (`|`, `.tbl`, no header) and row counts are those of
+`tpch`; every table has the TPC-H row count at every supported scale factor, and
+`key_ranges` and `table_scales` equal the `tpch` values. The pass implements the legacy
+default, the `moderate` preset (`skew_factor` 0.5, Zipfian, attribute and join skew on,
+temporal skew off), which is what `TPCHSkewBenchmark()` uses without arguments. The
+other presets (`none`, `light`, `heavy`, `extreme`, `realistic`) and custom
+`SkewConfiguration` objects are not available through the library (the generator takes
+only a scale factor and a seed).
+TPC-H scale factors work as in `tpch`: there is no scale cap, memory does not grow with the
+scale factor (see below), and `partsupp` and `lineitem` need at least four suppliers
+(`int(10,000 * SF) >= 4`; smaller scale factors return `Error::TooFewSuppliers` from both
+`tpch` and `tpch_skew`).
+
+| Table | Column | Replacement (legacy `_generate_skewed_values`) |
+| :--- | :--- | :--- |
+| `customer` | `c_nationkey` | Zipf, exponent 1.0, over 0-24 |
+| `customer` | `c_mktsegment` | Zipf, exponent 0.8, over the 5 segments |
+| `part` | `p_brand` | Zipf, exponent 1.0, over `Brand#11`-`Brand#55` |
+| `part` | `p_type` | Zipf, exponent 0.6, over the legacy list of 20 types |
+| `orders` | `o_custkey` | Zipf, exponent 1.0, over `1..int(150,000 * SF)` |
+| `orders` | `o_orderpriority` | Zipf, exponent 0.6, over the 5 priorities |
+| `lineitem` | `l_partkey` | Zipf, exponent 1.0, over `1..int(200,000 * SF)` |
+| `lineitem` | `l_suppkey` | Zipf, exponent 0.8, over `1..int(10,000 * SF)` |
+| `lineitem` | `l_shipmode` | Zipf, exponent 0.8, over the 7 ship modes |
+
+The Zipf exponent is twice the attribute's skew value, as in the legacy code. The
+sampled rank is exact, then projected to the value range using the legacy
+floating-point calculation. At some domain sizes this maps adjacent ranks to
+the same key, so replacing the projection with integer addition would increase
+the number of distinct keys.
+Every other column, and `nation`, `region`, `supplier` and `partsupp`, are the `tpch` stream
+unchanged (the four unchanged tables are byte-identical to `tpch` output).
+
+Each skewed column draws from its own block stream (`tpch_skew`, table, column name, seed,
+block); the replaced column of block `b` does not depend on any other block. The TPC-H rows
+under a block come from `tpcgen-rs` chunks of about 512 driver rows (orders for
+`lineitem`, parts for `partsupp`) that cover the block, so a block regenerates at most a
+chunk on each side; `lineitem` chunk offsets come from one pass over the order line counts
+(the same RNG that gives the exact `lineitem` row count). Zipf ranks are sampled in
+constant space using rejection sampling and pure-Rust `libm` functions.
+
+`tools/synthetic_acceptance.py tpch_skew ...` (config in
+`tools/synthetic_configs/tpch_skew.py`) compares against the legacy generator run with
+`SkewPreset.MODERATE` and seeds 42-46. The 22 TPC-H queries use BenchBox's default
+`qgen` texts at the actual scale factor. The legacy generator's TPC-H base data is `tpch`, so base columns
+need no exclusion. The tests in `crates/benchbox-datagen-core/tests/tpch_skew.rs` freeze
+the golden hashes.
 
 ### Coffeeshop
 
@@ -751,15 +838,31 @@ this table; see [Licence](#licence) and BenchBox's `docs/tpc-licensing-analysis.
 | Patch | Fork commit | Upstream PR |
 | :--- | :--- | :--- |
 | `tpcdsgen`: let callers supply the `Scaling` used by a `Session` (`Scaling::with_row_counts`, `SessionBuilder::with_scaling`; 73 changed lines) | [`b4b072b`](https://github.com/BenchBox-dev/tpcgen-rs/commit/b4b072b3f3ceb9f2979382beb96b3a27051b57b1) on `BenchBox-dev/tpcgen-rs` branch `v4.0.0-scaling-override` (upstream `v4.0.0` plus the PR commit and nothing else) | [datafusion-contrib/tpcgen-rs#677](https://github.com/datafusion-contrib/tpcgen-rs/pull/677) |
+| `tpchgen`: keep four distinct suppliers per part at fractional scale factors (`select_part_supplier`; 65 added and 6 removed lines including tests) | [`12a75b6`](https://github.com/BenchBox-dev/tpcgen-rs/commit/12a75b68cd25dc076e0dd9f0feb360795ef3eec0) on `BenchBox-dev/tpcgen-rs` branch `v4.0.0-supplier-bridge` (upstream `v4.0.0` plus the PR commit and nothing else) | [datafusion-contrib/tpcgen-rs#679](https://github.com/datafusion-contrib/tpcgen-rs/pull/679) |
 
-The root `Cargo.toml` pins `tpcdsgen` and `tpcdsgen-arrow` to that commit through
-`[patch.crates-io]`; the library uses the patch for TPC-DS scale factors below 1.
-Building the sdist needs network access to fetch this SHA-pinned Git patch when
-it is not already cached.
-Rule for removal: when a released upstream `tpcdsgen` contains the change, bump the exact
-version requirement, delete the `[patch.crates-io]` entries, regenerate `Cargo.lock` and
-`THIRD_PARTY_LICENSES`, and re-run the TPC-DS parity matrix. A carried patch stays at or below
-about 200 changed lines, is pinned by commit SHA and is never merged into a divergent fork.
+The root `Cargo.toml` pins `tpcdsgen`, `tpcdsgen-arrow` and `tpchgen` to those commits through
+`[patch.crates-io]`; the library uses the first patch for TPC-DS scale factors below 1.
+Building the sdist needs network access to fetch these SHA-pinned Git patches when
+they are not already cached.
+Rule for removal: when a released upstream `tpcdsgen` or `tpchgen` contains the change, bump
+the exact version requirement, delete the `[patch.crates-io]` entries, regenerate `Cargo.lock`
+and `THIRD_PARTY_LICENSES`, and re-run the TPC-DS parity matrix and the TPC-H goldens. A
+carried patch stays at or below about 200 changed lines, is pinned by commit SHA and is never
+merged into a divergent fork.
+
+The `tpchgen` patch changes `partsupp` and `lineitem` (`l_suppkey`) only where the upstream
+supplier step `int(S / 4) + (part - 1) / S` (`S = int(10,000 * SF)` suppliers) satisfies
+`k * step % S == 0` for some `k` in 1..=3; there two of a part's four supplier slots
+coincided and the table carried a duplicate `(ps_partkey, ps_suppkey)`. For those parts the
+nearest step (`+1`, `-1`, `+2`, ...) with four distinct suppliers is used. Every other part
+keeps its step, so every other scale factor stays byte-identical to unpatched `tpchgen` and
+to the bundled `dbgen`. At or above BenchBox's minimum scale factor 0.01 only `S` in
+102, 105, ..., 240 (every third value from 102 to 240, where 231, 234, 237, and 240 are
+affected when `int(200,000 * SF) > 20 * S`, i.e., scale factors 0.0102 up to `< 0.0241`
+with `int(10,000 * SF)` in that set) change; scale factors with `S < 100` are below that minimum.
+`tpch_skew` `partsupp` follows `tpch`; its `lineitem` draws `l_suppkey` independently.
+Results cached for the changed scale factors must be kept apart from results generated
+without the patch.
 
 ## Publishing Python distributions
 

@@ -87,6 +87,16 @@ def fixture(tmp_path):
     yield config, legacy, library
     acceptance.CONFIG = None
 
+def test_scale_specific_query_texts_are_used_by_both_engines(fixture):
+    config, _, library = fixture
+    config.scale_queries = lambda scale: {"Q": f"SELECT id FROM t WHERE id <= {int(scale)}"}
+    sources = acceptance.parquet_sources(library)
+    assert acceptance.query_row_counts(sources, 2.0) == {"Q": 2}
+    pytest.importorskip("datafusion")
+    result = acceptance.run_queries(library, 3.0)["Q"]
+    assert result["duckdb_rows"] == result["datafusion_rows"] == 3
+
+
 
 def test_every_arrow_kind_maps_to_a_duckdb_type(fixture):
     types = {name: acceptance.tbl_type(kind) for name, kind, _ in SCHEMA}

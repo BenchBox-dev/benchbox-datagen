@@ -16,6 +16,10 @@ use crate::BatchReader;
 const FLUSH_BYTES: usize = 1 << 20;
 const SUPPLIERS_PER_PART: u64 = 4;
 
+pub(crate) fn supplier_count(scale_factor: f64) -> u64 {
+    SupplierGenerator::calculate_row_count(scale_factor, 1, 1) as u64
+}
+
 pub(crate) fn batches(table: &str, scale_factor: f64, part: i32, parts: i32) -> BatchReader {
     match table {
         "nation" if part > 1 => Box::new(RecordBatchIterator::new([], NationArrow::schema_ref())),
