@@ -255,8 +255,11 @@ impl Generator for Clickbench {
     }
 
     fn valid_scale(&self, scale_factor: f64) -> bool {
+        if !scale_factor.is_finite() || scale_factor <= 0.0 {
+            return false;
+        }
         let rows = HITS_PER_SCALE as f64 * scale_factor;
-        rows.is_finite() && (rows as u64) <= u64::MAX - super::BLOCK_ROWS
+        rows.is_finite() && (rows as u64) <= u64::MAX - HITS_BLOCK_ROWS
     }
 
     fn bounded_output(&self, _table: &str) -> bool {
@@ -496,5 +499,33 @@ impl Table for Hits {
             ints(uniform(draw, rows, 0, 2_147_483_647)),
         ];
         RecordBatch::try_new(self.schema(), columns).expect("generated columns match the schema")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_scale_rejects_non_positive_and_overflow_scales() {
+        assert!(!Clickbench.valid_scale(0.0));
+        assert!(!Clickbench.valid_scale(-1.0));
+        assert!(!Clickbench.valid_scale(f64::NAN));
+        assert!(!Clickbench.valid_scale(f64::INFINITY));
+        assert!(!Clickbench.valid_scale(2.0e13));
+        assert!(!Clickbench.valid_scale(f64::MAX));
+
+        let mut max_scale = ((u64::MAX - HITS_BLOCK_ROWS) as f64) / HITS_PER_SCALE as f64;
+        while !Clickbench.valid_scale(max_scale) {
+            max_scale = max_scale.next_down();
+        }
+        assert!(Clickbench.valid_scale(max_scale));
+        assert!(!Clickbench.valid_scale(max_scale.next_up()));
+
+        let rows = row_count("hits", max_scale);
+        let last_block = (rows - 1) / HITS_BLOCK_ROWS;
+        let table = Clickbench.open("hits", max_scale, 42);
+        let batch = table.block(last_block);
+        assert_eq!(batch.num_rows() as u64, rows - last_block * HITS_BLOCK_ROWS);
     }
 }

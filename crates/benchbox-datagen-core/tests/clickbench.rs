@@ -7,7 +7,7 @@ use arrow::array::{Array, Date32Array, Int64Array, StringArray, TimestampMicrose
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_core::{
     Benchmark, Error, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
-    table_schema, write_benchmark,
+    table_scales, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
@@ -391,4 +391,81 @@ fn golden_hashes_are_frozen() {
             .unwrap_or_else(|| panic!("missing golden {name} {scale}: {hash}"));
         assert_eq!(expected.2, hash, "{name} sf={scale}");
     }
+}
+
+#[test]
+fn scale_bounds_are_checked_before_metadata_and_output() {
+    let mut max_scale = ((u64::MAX - 16_384) as f64) / 1_000_000.0;
+    while row_counts(clickbench(), max_scale).is_err() {
+        max_scale = max_scale.next_down();
+    }
+    assert!(row_counts(clickbench(), max_scale).is_ok());
+    assert!(table_scales(clickbench(), max_scale).is_ok());
+    assert!(key_ranges(clickbench(), max_scale).is_ok());
+
+    let dir = tempfile::tempdir().unwrap();
+    for scale in [
+        0.0,
+        -1.0,
+        f64::NAN,
+        f64::INFINITY,
+        max_scale.next_up(),
+        2.0e13,
+        f64::MAX,
+    ] {
+        assert!(matches!(
+            row_counts(clickbench(), scale),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            table_scales(clickbench(), scale),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            key_ranges(clickbench(), scale),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            record_batches(&table_request(scale, 1, 1, None)),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+        assert!(matches!(
+            write_benchmark(&request(dir.path(), Format::Tbl, Some(1), 1, scale, None)),
+            Err(Error::InvalidScaleFactor(_))
+        ));
+    }
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn parquet_row_groups_split_at_122880_rows() {
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+
+    let dir = tempfile::tempdir().unwrap();
+    let stats = write_benchmark(&request(
+        dir.path(),
+        Format::Parquet,
+        Some(2),
+        1,
+        0.15,
+        None,
+    ))
+    .unwrap();
+    assert_eq!(stats.len(), 1);
+    assert_eq!(stats[0].rows, 150_000);
+
+    let builder =
+        ParquetRecordBatchReaderBuilder::try_new(fs::File::open(&stats[0].path).unwrap()).unwrap();
+    let metadata = builder.metadata();
+    let rg_rows: Vec<i64> = metadata
+        .row_groups()
+        .iter()
+        .map(|rg| rg.num_rows())
+        .collect();
+    assert_eq!(rg_rows, vec![122_880, 27_120]);
+    let created_by = metadata.file_metadata().created_by().unwrap_or_default();
+    assert!(
+        created_by.contains("benchbox-datagen"),
+        "created_by={created_by:?}"
+    );
 }

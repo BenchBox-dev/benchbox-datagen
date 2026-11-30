@@ -24,7 +24,7 @@ def queries() -> dict[str, str]:
     from benchbox.core.clickbench.schema import TABLES
 
     names = sorted((column["name"] for column in TABLES["hits"]["columns"]), key=len, reverse=True)
-    token = re.compile(r"'(?:[^']|'')*'|\b(" + "|".join(names) + r")\b")
+    token = re.compile(r"""'(?:[^']|'')*'|"(?:[^"]|"")*"|\b(""" + "|".join(names) + r")\b")
     translated = ClickBenchBenchmark(scale_factor=0.01).get_queries(dialect="datafusion")
     return {
         query_id: token.sub(lambda m: f'"{m.group(1)}"' if m.group(1) else m.group(0), sql)
