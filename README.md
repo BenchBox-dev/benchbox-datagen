@@ -24,7 +24,7 @@ pinned by exact version. This project does not fork them: fixes go upstream, and
 patch carried until upstream releases it is listed under
 [Carried upstream patches](#carried-upstream-patches).
 
-Today the library generates TPC-H (all eight tables, any scale factor), TPC-DS (the 24 benchmark tables at scale factors below 1 and at integer scale factors of 1 or more, in `CompatMode::C`, byte-identical to the bundled patched `dsdgen`), SSB (all five tables, any scale factor), `amplab` (all three tables, any scale factor), `clickbench` (the `hits` table, any scale factor), `coffeeshop` (all three tables, any scale factor), `joinorder_synthetic` (all 21 tables, any scale factor), `tpch_skew` (all eight tables, any scale factor), `tsbs_devops` (all five tables, any scale factor), and `vector_search` (both tables, any scale factor) as
+Today the library generates TPC-H (all eight tables, any scale factor), TPC-DS (the 24 benchmark tables at scale factors below 1 and at integer scale factors of 1 or more, in `CompatMode::C`, byte-identical to the bundled patched `dsdgen`), SSB (all five tables, any scale factor), `amplab` (all three tables, any scale factor), `clickbench` (the `hits` table, any scale factor), `coffeeshop` (all three tables, any scale factor), `h2odb` (the `trips` table, any scale factor), `joinorder_synthetic` (all 21 tables, any scale factor), `tpch_skew` (all eight tables, any scale factor), `tsbs_devops` (all five tables, any scale factor), and `vector_search` (both tables, any scale factor) as
 Arrow record batches or as files, and reports exact per-table row counts. Output
 carries BenchBox's Arrow types (`int64`, `decimal128(15, 2)`, `date32`, `utf8`,
 `NOT NULL` columns non-nullable). Delimited output is byte-identical to the
@@ -242,6 +242,47 @@ apply `rowcount("active_x", "store")`, which is the smaller of the value and the
 are a data-dependent subset of the matching sales range, so no exact bounds exist
 without generating the returns rows; the bounds of the sales range would be only a
 superset, and are left out so that every reported range is exact.
+
+### H2ODB
+
+One table, `trips` (22 columns, the BenchBox `h2odb` schema: `int64`, `timestamp[us]`,
+`decimal128(8, 2)`, `decimal128(18, 14)` and `utf8`, every column nullable as in the
+BenchBox DDL). Files are `trips.tbl` (`|`, no header, `\n`) or `trips.parquet`. The
+table has exactly `10,000,000 * SF` rows (truncated, at least 1; the legacy generator
+writes `int(10,000,000 * SF)`), independent of the seed, and splits into parts
+like any other fixed-block table. There are no keys or foreign keys; `key_ranges` is empty.
+
+Value domains follow BenchBox's legacy `random`-based generator
+(`benchbox/core/h2odb/generator.py`) and only the random stream changed:
+
+| Column | Rule |
+| :--- | :--- |
+| `pickup_datetime` | uniform day in 2015-01-01 to 2019-12-31, hour drawn with the legacy weights (0.02, 0.01, 0.01, 0.01, 0.02, 0.03, 0.05, 0.07, 0.08, 0.09, 0.09, 0.08, 0.08, 0.08, 0.08, 0.09, 0.10, 0.11, 0.10, 0.09, 0.08, 0.06, 0.04, 0.03, held as integers), minute and second uniform |
+| `dropoff_datetime` | pickup plus 5 to 120 minutes, uniform |
+| `vendor_id`, `rate_code_id`, `payment_type` | uniform 1-2, 1-6, 1-4 |
+| `passenger_count` | 1-6 with weights 70, 15, 8, 4, 2, 1 |
+| coordinates | uniform on the 6-decimal grid inside the NYC box (longitude -74.2591 to -73.7004, latitude 40.4774 to 40.9176), stored in `decimal128(18, 14)` |
+| `trip_distance` | `69 * sqrt(dlat^2 + dlon^2)` rounded to cents, clamped to 0.10-50.00 (the integer coordinate differences go through one correctly rounded `f64::sqrt`) |
+| `fare_amount` | `2.50 + 2.50 * trip_distance` in cents |
+| `extra` | uniform 0.0, 0.5, 1.0 |
+| `tip_amount` | `fare * U(0.10, 0.25)` in cents when `payment_type = 1`, otherwise 0.00 |
+| `tolls_amount` | 0.00 / 5.54 / 8.50 with weights 90, 7, 3 |
+| `congestion_surcharge` | 0.00 / 2.50 with weights 70, 30 |
+| `mta_tax`, `improvement_surcharge` | 0.50 and 0.30 |
+| `total_amount` | the exact sum of the seven fare components |
+| `store_and_fwd_flag` | `Y` 5%, `N` 95% |
+| `pickup_location_id`, `dropoff_location_id` | uniform 1-263 |
+
+Timestamps are whole seconds, so the delimited form is `YYYY-MM-DD HH:MM:SS` like the
+legacy `strftime`. Every decimal column is `Kind::DecimalTrimmed`, so the delimited form is the Python float text the legacy `csv` writer produced (`3.5`, `-73.912345`); the Parquet output stores exact decimals.
+
+`tools/synthetic_acceptance.py h2odb ...` (config in `tools/synthetic_configs/h2odb.py`)
+produces the legacy-versus-library comparison for the ten queries and gates the frozen
+goldens in `crates/benchbox-datagen-core/tests/h2odb.rs`. The legacy table has no key, so
+the duplicate check uses the natural key (`pickup_datetime` with the four coordinates).
+`trips` uses `bounded_output = true` (streaming Parquet row groups incrementally and
+bounding delimited buffering) and rejects scale factors whose row count would exceed
+`2^53`.
 
 ### ClickBench
 
