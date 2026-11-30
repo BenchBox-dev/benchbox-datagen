@@ -1,5 +1,6 @@
 mod amplab;
 pub(crate) mod calendar;
+mod coffeeshop;
 pub(crate) mod delimited;
 mod joinorder_synthetic;
 pub(crate) mod rng;
@@ -88,8 +89,9 @@ pub(crate) trait Generator: Sync {
 #[rustfmt::skip]
 const REGISTRY: &[&dyn Generator] = &[
     &amplab::Amplab,
-    &ssb::Ssb,
+    &coffeeshop::Coffeeshop,
     &joinorder_synthetic::JoinorderSynthetic,
+    &ssb::Ssb,
     &tsbs_devops::TsbsDevops,
     &vector_search::VectorSearch,
     #[cfg(test)]
