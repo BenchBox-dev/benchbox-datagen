@@ -1,3 +1,6 @@
+//! Deterministic benchmark data generators for BenchBox: TPC-H, TPC-DS, SSB and the
+//! synthetic benchmarks, with their query generators and refresh sets.
+
 mod dsqgen;
 mod generate;
 mod output;
