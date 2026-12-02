@@ -138,7 +138,7 @@ part (update 0, `size` ids) and then updates 1..`updateLastID` of `minUpdateSize
   table is prepared from the generator's *own element stream*: element streams are seeded
   `hash(parent element seed + child index)` down the element tree, which for a field's top
   generator is `hash(field seed + 0)` and for the `n`th sub-generator of a `Sequential` is one
-  more level down at index `n`; the table and field element seeds equal the data seeds.
+  more level down at index `n`; the table and field element seeds equal the data seeds. Seeding a child's stream from the parent's (`resetAndNextLong`) also moves the parent's counter to `seed + child index`, so a generator with several children starts drawing from `seed + (number of children - 1)`: the `ProspectReferenceGenerator` (its `<reference>` and an inner `RandomAString`) has its first draw one hash later than its seed alone gives. This is invisible whenever the first candidates happen to be rejected, which is why scale factors 3 and 5 hid it.
 * `choose="random"` with `from="sameTimeFrame"`: the referenced update is the generator's
   offset plus the update that last changed the *referencing field*; the id is one draw scaled
   to the ids existing then (update 0 scales by the historical size without remapping).

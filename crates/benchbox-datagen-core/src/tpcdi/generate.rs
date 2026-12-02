@@ -913,8 +913,13 @@ fn build_reference(
         let theirs = cx.ubbs[target]
             .as_ref()
             .ok_or("globalUnique needs an update table")?;
-        // The permutations are drawn from this generator's own initialisation stream.
+        // The permutations are drawn from this generator's own initialisation stream. Seeding
+        // each child element's stream from it (`resetAndNextLong(childID)`) leaves its
+        // counter at `seed + last child index`, so the first draw is one hash further on per
+        // child past the first: the `<reference>`, a `sameChoiceAs` and the inner generator.
+        let children = 1 + i64::from(def.same_choice_as.is_some()) + i64::from(def.inner.is_some());
         let mut rng = PdgfDefaultRandom::new(elem_seed);
+        rng.re_seed_counter(elem_seed.wrapping_add(children - 1));
         let hist_ids: i64 = (0..=offset).map(|u| theirs.new_ids_count(u)).sum();
         let hist = Permutation::new(hist_ids, &mut rng)?;
         for update in 0..=theirs.last_update_id() {
