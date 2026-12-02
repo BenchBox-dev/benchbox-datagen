@@ -1,0 +1,55 @@
+name: tpcdi-oracle
+
+# Regenerates the TPC-DI DIGen 1.1.0 goldens (tests/data/tpcdi_digen_sha256.json) with Java 8.
+# Manual only: pull-request CI compares the committed goldens and never runs Java or DIGen.
+# The DIGen zip comes from the BenchBox repository at a pinned commit; nothing is downloaded
+# from the TPC.
+
+on:
+  workflow_dispatch:
+    inputs:
+      scale_factors:
+        description: Space-separated TPC-DI scale factors (each at least 3)
+        required: true
+        default: "3 5 10"
+
+permissions:
+  contents: read
+
+env:
+  BENCHBOX_DIGEN_REF: 859c9fbd1f2dd490fa776ff1623bdb9486a4b53a
+  DIGEN_ZIP: benchbox/_binaries/tpc-di/tools/TPC-DI_Tools_v1.1.0.zip
+
+jobs:
+  goldens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: BenchBox-dev/benchbox
+          ref: ${{ env.BENCHBOX_DIGEN_REF }}
+          path: benchbox-src
+          sparse-checkout: ${{ env.DIGEN_ZIP }}
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: zulu
+          java-version: "8"
+      - name: Generate goldens at 10 workers
+        env:
+          SCALE_FACTORS: ${{ inputs.scale_factors }}
+        run: |
+          # shellcheck disable=SC2086  # the input is a space-separated list
+          tools/oracle_tpcdi.sh \
+            --zip "benchbox-src/$DIGEN_ZIP" \
+            --java-home "$JAVA_HOME" \
+            --workers 10 \
+            --out "$RUNNER_TEMP/oracle" \
+            --json "$RUNNER_TEMP/tpcdi_digen_sha256.json" \
+            $SCALE_FACTORS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: tpcdi-digen-goldens
+          path: ${{ runner.temp }}/tpcdi_digen_sha256.json

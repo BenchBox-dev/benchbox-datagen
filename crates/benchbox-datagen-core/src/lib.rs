@@ -9,6 +9,7 @@ mod qgen;
 mod refresh;
 mod schema;
 mod synthetic;
+mod tpcdi;
 mod tpcds;
 mod tpcds_update;
 mod tpch;
