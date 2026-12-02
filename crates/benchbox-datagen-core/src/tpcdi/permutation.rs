@@ -10,7 +10,9 @@ use super::rng::PdgfDefaultRandom;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Permutation {
     /// `max <= 2`: 0 stays 0, anything else maps to 1.
-    Degenerate,
+    Degenerate {
+        max: i64,
+    },
     Affine {
         p: i64,
         b: i64,
@@ -24,7 +26,7 @@ impl Permutation {
     /// for `b` first (each one `nextDouble`, at most 1001), then one for `c`.
     pub(super) fn new(max: i64, rng: &mut PdgfDefaultRandom) -> Result<Self, String> {
         if max <= 2 {
-            return Ok(Self::Degenerate);
+            return Ok(Self::Degenerate { max });
         }
         let limit_b = max.min(i64::from(i32::MAX));
         let even = max & 1 == 0;
@@ -62,7 +64,7 @@ impl Permutation {
 
     pub(super) fn permutation(&self, x: i64) -> i64 {
         match *self {
-            Self::Degenerate => i64::from(x != 0),
+            Self::Degenerate { .. } => i64::from(x != 0),
             Self::Affine { p, b, c, .. } => {
                 // Exact in 128 bits, which agrees with every PDGF variant where it applies.
                 ((i128::from(x) * i128::from(b) + i128::from(c)).rem_euclid(i128::from(p))) as i64
@@ -70,10 +72,17 @@ impl Permutation {
         }
     }
 
-    #[cfg(test)]
+    /// The size of the permuted range.
+    pub(super) fn max(&self) -> i64 {
+        match *self {
+            Self::Degenerate { max } => max,
+            Self::Affine { p, .. } => p,
+        }
+    }
+
     pub(super) fn inverse(&self, y: i64) -> i64 {
         match *self {
-            Self::Degenerate => i64::from(y != 0),
+            Self::Degenerate { .. } => i64::from(y != 0),
             Self::Affine { p, b_inv, c, .. } => ((i128::from(y) - i128::from(c))
                 * i128::from(b_inv))
             .rem_euclid(i128::from(p)) as i64,
@@ -124,7 +133,7 @@ mod tests {
     fn tiny_tables_are_degenerate() {
         let mut rng = PdgfDefaultRandom::new(1);
         let perm = Permutation::new(2, &mut rng).unwrap();
-        assert_eq!(perm, Permutation::Degenerate);
+        assert_eq!(perm, Permutation::Degenerate { max: 2 });
         assert_eq!((perm.permutation(0), perm.permutation(1)), (0, 1));
     }
 }

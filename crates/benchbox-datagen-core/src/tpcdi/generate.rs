@@ -1,19 +1,24 @@
-//! Evaluation of PDGF generator trees: a table description is prepared once for a scale
-//! factor, then any row can be generated on its own.
+//! Evaluation of PDGF generator trees: tables are prepared once for a scale factor, then
+//! any row can be generated on its own.
 //!
-//! Every field value is a pure function of (table, field, row): the field's generator is
-//! reseeded for each row from the seed hierarchy, and nested generators keep drawing from
-//! that one stream in the order the parent runs them. A field that references another
-//! field (`OtherFieldValue`, `DetailFromDate`) regenerates the referenced value with that
-//! field's own seed, which is what PDGF does and why the result matches the column the
-//! reference points at.
+//! Every field value is a pure function of (table, field, id, the update that last changed
+//! the field): the field's generator is reseeded for each row from the seed hierarchy, and
+//! nested generators keep drawing from that one stream in the order the parent runs them.
+//! A field that references another field of the row (`OtherFieldValue`, `DetailFromDate`,
+//! `sameChoiceAs`) regenerates the referenced value with that field's own seed, which is
+//! what PDGF does and why the result matches the column the reference points at.
+//! References to other tables regenerate the referenced row's field the same way.
 
 use std::collections::HashMap;
 
 use super::java::{Civil, DatePattern};
-use super::model::{Gen, Props, TableDef};
+use super::model::{CaseMode, Choose, Gen, Props, RefDef, TableDef, TimeFrame};
 use super::permutation::Permutation;
-use super::rng::{PROJECT_SEED, PdgfDefaultRandom, field_seed, row_seed, table_seed, update_seed};
+use super::rng::{
+    PROJECT_SEED, PdgfDefaultRandom, field_seed, next_long_for_seed, row_seed, table_seed,
+    update_seed,
+};
+use super::update::{Action, Upd, UpdateBlackBox, UpdateParams};
 
 /// Half a year, PDGF's shift for fiscal calendars.
 const HALF_A_YEAR_MILLIS: i64 = 15_811_200_000;
@@ -74,6 +79,24 @@ enum DateDetail {
 }
 
 #[derive(Debug)]
+struct RefNode {
+    /// Index of the referenced table in the world.
+    table: usize,
+    field: usize,
+    choose: Choose,
+    from: TimeFrame,
+    update_id_offset: i32,
+    same_choice_as: Option<(usize, &'static str)>,
+    inner: Option<Box<Node>>,
+    id: Option<&'static str>,
+    marks_match: bool,
+    /// The field this generator lives in (its time frame follows that field's update).
+    parent_field: usize,
+    /// `globalUnique`: one permutation per update of the referenced table.
+    unique: Vec<Permutation>,
+}
+
+#[derive(Debug)]
 enum Node {
     Id {
         min: i64,
@@ -109,6 +132,12 @@ enum Node {
         step: i64,
         pattern: DatePattern,
     },
+    /// A date generator in an update table with one slice of the range per update.
+    DateTimeUpdate {
+        start: i64,
+        per_update: i64,
+        pattern: DatePattern,
+    },
     DetailFromDate {
         field: usize,
         detail: DateDetail,
@@ -126,6 +155,21 @@ enum Node {
         others: i64,
         permutation: Permutation,
     },
+    Sequential(Vec<Node>),
+    Probability {
+        sums: Vec<f64>,
+        subs: Vec<Node>,
+    },
+    UpperLower {
+        mode: CaseMode,
+        inner: Option<Box<Node>>,
+    },
+    Reference(Box<RefNode>),
+    ProspectAgencyId {
+        field: usize,
+    },
+    UpdateAction,
+    Unsupported(&'static str),
 }
 
 #[derive(Debug)]
@@ -141,29 +185,145 @@ pub(super) struct PreparedTable {
     pub(super) name: &'static str,
     pub(super) rows: i64,
     fields: Vec<Field>,
+    ubb: Option<UpdateBlackBox>,
+}
+
+/// What a generator knows about the row it is generating.
+struct Gc<'a> {
+    id: i64,
+    /// The update the row's state comes from (0 for tables without updates).
+    update_id: i32,
+    cur_row: i64,
+    upd: Option<&'a Upd>,
+}
+
+/// The choice a reference generator made, kept for `sameChoiceAs` readers.
+#[derive(Clone, Copy)]
+struct Choice {
+    id: i64,
+    update: i32,
+}
+
+/// Per-row scratch: field values already generated and reference choices made.
+struct RowCtx {
+    values: Vec<Option<Value>>,
+    choices: HashMap<&'static str, Choice>,
+    /// Whether the row's `ProspectReferenceGenerator` matched a customer.
+    matched: bool,
+    current_field: usize,
+}
+
+impl RowCtx {
+    fn new(fields: usize) -> Self {
+        Self {
+            values: vec![None; fields],
+            choices: HashMap::new(),
+            matched: false,
+            current_field: 0,
+        }
+    }
+}
+
+/// What the audit counters read from a generated row.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct RowInfo {
+    pub(super) matched: bool,
+}
+
+/// All prepared tables of a run; references between tables resolve through it.
+#[derive(Debug)]
+pub(super) struct World {
+    tables: Vec<PreparedTable>,
+}
+
+struct BuildCtx<'a> {
+    props: &'a Props,
+    defs: &'a [&'static TableDef],
+    ubbs: &'a [Option<UpdateBlackBox>],
+    rows: i64,
+    table_seed: i64,
+    field: usize,
+}
+
+impl World {
+    pub(super) fn new(defs: &[&'static TableDef], props: &Props) -> Result<Self, String> {
+        let mut ubbs = Vec::with_capacity(defs.len());
+        let mut sizes = Vec::with_capacity(defs.len());
+        for def in defs {
+            let rows = (def.size)(props).floor() as i64;
+            sizes.push(rows);
+            let seed = table_seed(PROJECT_SEED, def.id);
+            ubbs.push(match &def.update {
+                None => None,
+                Some(u) => Some(
+                    UpdateBlackBox::new(UpdateParams {
+                        hist_rows: rows,
+                        min_update_size: (u.min_update_size)(props).floor() as i64,
+                        new_percentage: (u.new_percentage)(props),
+                        change_percentage: (u.change_percentage)(props),
+                        delete_percentage: (u.delete_percentage)(props),
+                        last_update_id: (u.update_last_id)(props).floor() as i32,
+                        table_seed: seed,
+                        field_update_percentages: def
+                            .fields
+                            .iter()
+                            .map(|f| (f.update_percentage)(props))
+                            .collect(),
+                    })
+                    .map_err(|e| format!("{}: {e}", def.name))?,
+                ),
+            });
+        }
+        let mut tables = Vec::with_capacity(defs.len());
+        for (index, def) in defs.iter().enumerate() {
+            let table = table_seed(PROJECT_SEED, def.id);
+            let mut fields = Vec::with_capacity(def.fields.len());
+            for (id, field) in def.fields.iter().enumerate() {
+                let field_seed = field_seed(table, id as i64);
+                let cx = BuildCtx {
+                    props,
+                    defs,
+                    ubbs: &ubbs,
+                    rows: sizes[index],
+                    table_seed: table,
+                    field: id,
+                };
+                // The field's generator is child 0 of the field, so its initialisation-time
+                // stream is seeded one level down from the field's own.
+                let node = build(&field.generator, &cx, row_seed_child(field_seed, 0), index)
+                    .map_err(|e| format!("{}.{}: {e}", def.name, field.name))?;
+                fields.push(Field {
+                    name: field.name,
+                    seed: field_seed,
+                    node,
+                });
+            }
+            tables.push((def.name, sizes[index], fields));
+        }
+        let tables = tables
+            .into_iter()
+            .zip(ubbs)
+            .map(|((name, rows, fields), ubb)| PreparedTable {
+                name,
+                rows,
+                fields,
+                ubb,
+            })
+            .collect();
+        Ok(Self { tables })
+    }
+
+    pub(super) fn table(&self, name: &str) -> Option<&PreparedTable> {
+        self.tables.iter().find(|t| t.name == name)
+    }
+}
+
+/// The seed of a child element's stream: `hash(parent seed + child index)`.
+fn row_seed_child(parent: i64, child: i64) -> i64 {
+    next_long_for_seed(child, parent)
 }
 
 impl PreparedTable {
-    pub(super) fn new(def: &'static TableDef, props: &Props) -> Result<Self, String> {
-        let rows = (def.size)(props).floor() as i64;
-        let table = table_seed(PROJECT_SEED, def.id);
-        let mut fields = Vec::with_capacity(def.fields.len());
-        for (id, field) in def.fields.iter().enumerate() {
-            let node = build(&field.generator, props, rows, table)
-                .map_err(|e| format!("{}.{}: {e}", def.name, field.name))?;
-            fields.push(Field {
-                name: field.name,
-                seed: field_seed(table, id as i64),
-                node,
-            });
-        }
-        Ok(Self {
-            name: def.name,
-            rows,
-            fields,
-        })
-    }
-
     pub(super) fn field_count(&self) -> usize {
         self.fields.len()
     }
@@ -172,41 +332,135 @@ impl PreparedTable {
         self.fields[field].name
     }
 
-    /// Generates every field of `row`, in field order, into `values`.
-    pub(super) fn row(&self, row: i64, values: &mut Vec<Value>) -> Result<(), String> {
+    pub(super) fn update_blackbox(&self) -> Option<&UpdateBlackBox> {
+        self.ubb.as_ref()
+    }
+
+    /// Generates every field of `row` of a table without updates.
+    pub(super) fn row(
+        &self,
+        world: &World,
+        row: i64,
+        values: &mut Vec<Value>,
+    ) -> Result<(), String> {
+        let gc = Gc {
+            id: row,
+            update_id: 0,
+            cur_row: row,
+            upd: None,
+        };
+        self.fill(world, &gc, values).map(|_| ())
+    }
+
+    /// Generates the row for `id` as an update table shows it after `update`:
+    /// the state is `upd`, whose per-field update ids select each field's seed.
+    pub(super) fn update_row(
+        &self,
+        world: &World,
+        upd: &Upd,
+        cur_row: i64,
+        values: &mut Vec<Value>,
+    ) -> Result<RowInfo, String> {
+        let gc = Gc {
+            id: upd.id,
+            update_id: upd.update_id,
+            cur_row,
+            upd: Some(upd),
+        };
+        self.fill(world, &gc, values)
+    }
+
+    fn fill(&self, world: &World, gc: &Gc<'_>, values: &mut Vec<Value>) -> Result<RowInfo, String> {
+        let mut ctx = RowCtx::new(self.fields.len());
         values.clear();
-        for field in 0..self.fields.len() {
-            let value = self.value(field, row)?;
+        for f in 0..self.fields.len() {
+            let value = self.eval_field(world, f, gc, &mut ctx)?;
             values.push(value);
         }
-        Ok(())
+        Ok(RowInfo {
+            matched: ctx.matched,
+        })
     }
 
-    fn value(&self, field: usize, row: i64) -> Result<Value, String> {
-        let f = &self.fields[field];
-        let mut rng = PdgfDefaultRandom::new(row_seed(update_seed(f.seed, 0), row));
-        self.eval(&f.node, &mut rng, row)
+    fn eval_field(
+        &self,
+        world: &World,
+        f: usize,
+        gc: &Gc<'_>,
+        ctx: &mut RowCtx,
+    ) -> Result<Value, String> {
+        if let Some(value) = &ctx.values[f] {
+            return Ok(value.clone());
+        }
+        let update = gc
+            .upd
+            .and_then(|u| u.field_update_ids.as_ref())
+            .map_or(0, |ids| ids[f]);
+        let value = self.eval_field_at(world, f, update, gc, ctx)?;
+        ctx.values[f] = Some(value.clone());
+        Ok(value)
     }
 
-    fn eval(&self, node: &Node, rng: &mut PdgfDefaultRandom, row: i64) -> Result<Value, String> {
-        Ok(match node {
-            Node::Id { min } => Value::Long(min.wrapping_add(row)),
-            Node::Long { min, max } => Value::Long(sample_long(*min, *max, rng)),
+    /// Runs field `f`'s generator seeded for (`update`, `gc.id`).
+    fn eval_field_at(
+        &self,
+        world: &World,
+        f: usize,
+        update: i32,
+        gc: &Gc<'_>,
+        ctx: &mut RowCtx,
+    ) -> Result<Value, String> {
+        let field = &self.fields[f];
+        let mut rng =
+            PdgfDefaultRandom::new(row_seed(update_seed(field.seed, i64::from(update)), gc.id));
+        let outer = std::mem::replace(&mut ctx.current_field, f);
+        let mut cur = Value::Null;
+        let result = self.eval(world, &field.node, &mut rng, gc, ctx, &mut cur);
+        ctx.current_field = outer;
+        result.map(|()| cur)
+    }
+
+    /// The value of field `f` of row `upd` of this (update) table, as a reference sees it.
+    fn referenced_value(&self, world: &World, f: usize, upd: &Upd) -> Result<Value, String> {
+        let ubb = self.ubb.as_ref().ok_or("referenced table has no updates")?;
+        let update = ubb.field_update_id(upd, f)?;
+        let gc = Gc {
+            id: upd.id,
+            update_id: upd.update_id,
+            cur_row: -1,
+            upd: Some(upd),
+        };
+        let mut ctx = RowCtx::new(self.fields.len());
+        self.eval_field_at(world, f, update, &gc, &mut ctx)
+    }
+
+    fn eval(
+        &self,
+        world: &World,
+        node: &Node,
+        rng: &mut PdgfDefaultRandom,
+        gc: &Gc<'_>,
+        ctx: &mut RowCtx,
+        cur: &mut Value,
+    ) -> Result<(), String> {
+        match node {
+            Node::Id { min } => *cur = Value::Long(min.wrapping_add(gc.id)),
+            Node::Long { min, max } => *cur = Value::Long(sample_long(*min, *max, rng)),
             Node::Dict { lines, disable_rng } => {
                 let count = lines.len() as i64;
                 let index = if *disable_rng {
-                    row % count
+                    gc.id % count
                 } else {
                     sample_long(0, count - 1, rng)
                 };
-                Value::Text(lines[index as usize].to_owned())
+                *cur = Value::Text(lines[index as usize].to_owned());
             }
             Node::Null { probability, inner } => {
                 let is_null = *probability > 0.0 && rng.next_double() <= *probability;
                 if is_null {
-                    Value::Null
+                    *cur = Value::Null;
                 } else {
-                    self.eval(inner, rng, row)?
+                    self.eval(world, inner, rng, gc, ctx, cur)?;
                 }
             }
             Node::RandomAString {
@@ -215,43 +469,60 @@ impl PreparedTable {
                 characters,
             } => {
                 let length = sample_int(*min, *max, rng) as usize;
-                Value::Text(random_string(rng, characters, *max as usize, length))
+                *cur = Value::Text(random_string(rng, characters, *max as usize, length));
             }
             Node::PrePostfix {
                 prefix,
                 postfix,
                 inner,
             } => {
-                let inner = self.eval(inner, rng, row)?;
+                self.eval(world, inner, rng, gc, ctx, cur)?;
                 let mut text = prefix.unwrap_or_default().to_owned();
-                text.push_str(&inner.to_text().unwrap_or_else(|| "null".to_owned()));
+                text.push_str(&cur.to_text().unwrap_or_else(|| "null".to_owned()));
                 text.push_str(postfix.unwrap_or_default());
-                Value::Text(text)
+                *cur = Value::Text(text);
             }
             Node::SimpleFormatNumber { format, inner } => {
-                let number = match self.eval(inner, rng, row)? {
-                    Value::Long(n) => n,
-                    Value::Date { millis, .. } => millis,
+                self.eval(world, inner, rng, gc, ctx, cur)?;
+                let number = match cur {
+                    Value::Long(n) => *n,
+                    Value::Date { millis, .. } => *millis,
                     _ => 0,
                 };
-                Value::Text(format_digits(format, number))
+                *cur = Value::Text(format_digits(format, number));
             }
             Node::DateTime {
                 start,
                 step,
                 pattern,
             } => {
-                let millis = start + row * step;
+                let millis = start + gc.cur_row * step;
                 let mut text = String::new();
                 pattern.format(millis, &mut text);
-                Value::Date { millis, text }
+                *cur = Value::Date { millis, text };
+            }
+            Node::DateTimeUpdate {
+                start,
+                per_update,
+                pattern,
+            } => {
+                let ubb = self
+                    .ubb
+                    .as_ref()
+                    .ok_or("DateTime in an update table needs updates")?;
+                let rows = ubb.rows_in_update(gc.update_id);
+                let millis =
+                    start + i64::from(gc.update_id) * per_update + gc.cur_row * (per_update / rows);
+                let mut text = String::new();
+                pattern.format(millis, &mut text);
+                *cur = Value::Date { millis, text };
             }
             Node::DetailFromDate {
                 field,
                 detail,
                 fiscal,
             } => {
-                let source = self.value(*field, row)?;
+                let source = self.eval_field(world, *field, gc, ctx)?;
                 let Value::Date { millis, .. } = source else {
                     return Err("DetailFromDate reference did not contain a number".to_owned());
                 };
@@ -260,17 +531,17 @@ impl PreparedTable {
                 } else {
                     millis
                 };
-                detail_value(detail, millis)?
+                *cur = detail_value(detail, millis)?;
             }
-            Node::Static(value) => value.map_or(Value::Null, |v| Value::Text(v.to_owned())),
-            Node::OtherField(field) => self.value(*field, row)?,
+            Node::Static(value) => *cur = value.map_or(Value::Null, |v| Value::Text(v.to_owned())),
+            Node::OtherField(field) => *cur = self.eval_field(world, *field, gc, ctx)?,
             Node::Switch { on, cases, default } => {
-                let on = self.eval(on, rng, row)?;
-                let key = on.to_text();
+                self.eval(world, on, rng, gc, ctx, cur)?;
+                let key = cur.to_text();
                 let chosen = key.as_deref().and_then(|k| cases.get(k));
                 match (chosen, default) {
-                    (Some(node), _) => self.eval(node, rng, row)?,
-                    (None, Some(node)) => self.eval(node, rng, row)?,
+                    (Some(node), _) => self.eval(world, node, rng, gc, ctx, cur)?,
+                    (None, Some(node)) => self.eval(world, node, rng, gc, ctx, cur)?,
                     (None, None) => return Err(format!("unhandled switch case {key:?}")),
                 }
             }
@@ -279,24 +550,185 @@ impl PreparedTable {
                 others,
                 permutation,
             } => {
-                let virtual_id = permutation.permutation(row);
-                if virtual_id < *brokers {
-                    Value::Long(BROKER_JOB_ID)
+                let virtual_id = permutation.permutation(gc.id);
+                *cur = Value::Long(if virtual_id < *brokers {
+                    BROKER_JOB_ID
                 } else {
-                    Value::Long(JOB_IDS[((virtual_id - brokers) / others) as usize + 1])
+                    JOB_IDS[((virtual_id - brokers) / others) as usize + 1]
+                });
+            }
+            Node::Sequential(subs) => {
+                for sub in subs {
+                    self.eval(world, sub, rng, gc, ctx, cur)?;
                 }
             }
-        })
+            Node::Probability { sums, subs } => {
+                let draw = rng.next_double();
+                let choice = sums
+                    .iter()
+                    .position(|&sum| draw < sum)
+                    .ok_or("probability draw matched no choice")?;
+                self.eval(world, &subs[choice], rng, gc, ctx, cur)?;
+            }
+            Node::UpperLower { mode, inner } => {
+                if let Some(inner) = inner {
+                    self.eval(world, inner, rng, gc, ctx, cur)?;
+                }
+                // A null counts as the empty string, which is left alone.
+                if let Some(text) = cur.to_text().filter(|t| !t.is_empty()) {
+                    *cur = Value::Text(match mode {
+                        CaseMode::Upper => text.to_uppercase(),
+                        CaseMode::Lower => text.to_lowercase(),
+                        CaseMode::FirstUpper => {
+                            let lower = text.to_lowercase();
+                            let mut chars = lower.chars();
+                            let first = chars.next().map(|c| c.to_uppercase().collect::<String>());
+                            first.unwrap_or_default() + chars.as_str()
+                        }
+                    });
+                }
+            }
+            Node::Reference(r) => *cur = self.eval_reference(world, r, rng, gc, ctx)?,
+            Node::ProspectAgencyId { field } => {
+                let source = self.eval_field(world, *field, gc, ctx)?;
+                let name = source.to_text().unwrap_or_default();
+                let prefix: String = name.chars().take(3).collect();
+                *cur = Value::Text(format!("{prefix}{}", gc.id));
+            }
+            Node::UpdateAction => {
+                let upd = gc.upd.ok_or("UpdateAction needs an update row")?;
+                *cur = Value::Text(
+                    match upd.action {
+                        Action::New => "NEW",
+                        Action::Change => "UPDCUST",
+                        Action::Delete => "INACT",
+                    }
+                    .to_owned(),
+                );
+            }
+            Node::Unsupported(name) => return Err(format!("generator {name} is not ported yet")),
+        }
+        Ok(())
+    }
+
+    /// `ReferenceGenerator.nextValue`: choose an id (and update) in the referenced table,
+    /// then regenerate the referenced field for it; with no valid choice run the inner
+    /// generator instead.
+    fn eval_reference(
+        &self,
+        world: &World,
+        r: &RefNode,
+        rng: &mut PdgfDefaultRandom,
+        gc: &Gc<'_>,
+        ctx: &mut RowCtx,
+    ) -> Result<Value, String> {
+        let target = &world.tables[r.table];
+        let target_ubb = target
+            .ubb
+            .as_ref()
+            .ok_or("reference into a table without updates")?;
+        let (id, update) = match r.choose {
+            Choose::SameChoiceAs => {
+                let (field, generator) = r.same_choice_as.ok_or("sameChoiceAs without a source")?;
+                self.eval_field(world, field, gc, ctx)?;
+                // A source that never ran leaves PDGF's "unset" marker, an invalid update.
+                ctx.choices
+                    .get(generator)
+                    .map_or((i64::from(i32::MIN), -1), |c| (c.id, c.update))
+            }
+            Choose::Random => {
+                let update = self.time_frame_update(r, target_ubb.last_update_id(), gc)?;
+                (target_ubb.random_existing_id(rng, update), update)
+            }
+            Choose::GlobalUnique => self.choose_unique(r, target_ubb, gc)?,
+        };
+        let mut used_update = update;
+        let value = if update >= 0 {
+            let upd = target_ubb.update_of(id, update)?;
+            used_update = upd.update_id;
+            target.referenced_value(world, r.field, &upd)?
+        } else if let Some(inner) = &r.inner {
+            let mut cur = Value::Null;
+            self.eval(world, inner, rng, gc, ctx, &mut cur)?;
+            cur
+        } else {
+            return Err("illegal reference: no valid choice and no inner generator".to_owned());
+        };
+        if let Some(generator) = r.id {
+            ctx.choices.insert(
+                generator,
+                Choice {
+                    id,
+                    update: used_update,
+                },
+            );
+        }
+        if r.marks_match {
+            ctx.matched = id != -1;
+        }
+        Ok(value)
+    }
+
+    /// `sameTimeFrame`: the referenced table's update that lines up with the update that
+    /// produced the current field, shifted by the generator's offset.
+    fn time_frame_update(&self, r: &RefNode, last: i32, gc: &Gc<'_>) -> Result<i32, String> {
+        if r.from != TimeFrame::SameTimeFrame {
+            return Err("this reference needs a time frame".to_owned());
+        }
+        let own = gc
+            .upd
+            .and_then(|u| u.field_update_ids.as_ref())
+            .map_or(gc.update_id, |ids| ids[r.parent_field]);
+        let update = r.update_id_offset + own;
+        if update > last {
+            return Err(format!(
+                "time frame update {update} is beyond the referenced table"
+            ));
+        }
+        Ok(update)
+    }
+
+    /// `globalUnique`: each row of this table picks a different row of the referenced
+    /// table's new ids, by position within the update that created it; rows past the end of
+    /// the permutation get no match (`-1`).
+    fn choose_unique(
+        &self,
+        r: &RefNode,
+        target: &UpdateBlackBox,
+        gc: &Gc<'_>,
+    ) -> Result<(i64, i32), String> {
+        let this = self
+            .ubb
+            .as_ref()
+            .ok_or("globalUnique needs an update table")?;
+        let created = this.new_in_update(gc.id)?;
+        let id = if created == 0 {
+            gc.id
+        } else {
+            gc.id - this.max_id(created - 1)
+        };
+        let update = self.time_frame_update(r, target.last_update_id(), gc)?;
+        let perm = &r.unique[update as usize];
+        if id >= perm.max() {
+            return Ok((-1, -1));
+        }
+        if update <= r.update_id_offset {
+            let chosen = perm.permutation(id);
+            return Ok((chosen, target.new_in_update(chosen)?));
+        }
+        Ok((target.new_id(update, perm.permutation(id)), update))
     }
 }
 
 fn build(
     generator: &'static Gen,
-    props: &Props,
-    rows: i64,
-    table_seed: i64,
+    cx: &BuildCtx<'_>,
+    elem_seed: i64,
+    table: usize,
 ) -> Result<Node, String> {
-    let int = |n: super::model::Num| n(props).floor();
+    let int = |n: super::model::Num| n(cx.props).floor();
+    let child =
+        |sub: &'static Gen, index: i64| build(sub, cx, row_seed_child(elem_seed, index), table);
     Ok(match generator {
         Gen::Id { min } => Node::Id { min: *min },
         Gen::Long { min, max } => Node::Long {
@@ -314,8 +746,8 @@ fn build(
             }
         }
         Gen::Null { probability, inner } => Node::Null {
-            probability: probability(props),
-            inner: Box::new(build(inner, props, rows, table_seed)?),
+            probability: probability(cx.props),
+            inner: Box::new(child(inner, 0)?),
         },
         Gen::RandomAString {
             min,
@@ -339,11 +771,11 @@ fn build(
         } => Node::PrePostfix {
             prefix: *prefix,
             postfix: *postfix,
-            inner: Box::new(build(inner, props, rows, table_seed)?),
+            inner: Box::new(child(inner, 0)?),
         },
         Gen::SimpleFormatNumber { format, inner } => Node::SimpleFormatNumber {
             format: format.chars().collect(),
-            inner: Box::new(build(inner, props, rows, table_seed)?),
+            inner: Box::new(child(inner, 0)?),
         },
         Gen::DateTime {
             start,
@@ -355,14 +787,27 @@ fn build(
             if !fixed_step || !disable_rng {
                 return Err("DateTime is ported only with a fixed step and disabled rng".to_owned());
             }
-            let (start, end) = (start(props) as i64, end(props) as i64);
-            if rows <= 0 || end < start {
-                return Err("DateTime needs a positive table size and end >= start".to_owned());
+            let (start, end) = (start(cx.props) as i64, end(cx.props) as i64);
+            if end < start {
+                return Err("DateTime needs end >= start".to_owned());
             }
-            Node::DateTime {
-                start,
-                step: (end - start) / rows,
-                pattern: DatePattern::parse(format)?,
+            let pattern = DatePattern::parse(format)?;
+            match cx.ubbs[table].as_ref() {
+                None => {
+                    if cx.rows <= 0 {
+                        return Err("DateTime needs a positive table size".to_owned());
+                    }
+                    Node::DateTime {
+                        start,
+                        step: (end - start) / cx.rows,
+                        pattern,
+                    }
+                }
+                Some(ubb) => Node::DateTimeUpdate {
+                    start,
+                    per_update: (end - start) / i64::from(ubb.last_update_id() + 1),
+                    pattern,
+                },
             }
         }
         Gen::DetailFromDate {
@@ -378,28 +823,131 @@ fn build(
         Gen::OtherFieldValue { field } => Node::OtherField(*field),
         Gen::Switch { on, cases, default } => {
             let mut map = HashMap::new();
-            for (key, case) in *cases {
-                map.insert(*key, build(case, props, rows, table_seed)?);
+            for (index, (key, case)) in cases.iter().enumerate() {
+                map.insert(
+                    *key,
+                    child_ref(case, cx, elem_seed, index as i64 + 1, table)?,
+                );
             }
             Node::Switch {
-                on: Box::new(build(on, props, rows, table_seed)?),
+                on: Box::new(child(on, 0)?),
                 cases: map,
                 default: default
-                    .map(|d| build(d, props, rows, table_seed).map(Box::new))
+                    .map(|d| child(d, cases.len() as i64 + 1).map(Box::new))
                     .transpose()?,
             }
         }
         Gen::HrJobId { broker_scale } => {
-            let brokers = (rows as f64 * broker_scale(props)).floor() as i64;
-            let others = (rows - brokers) / (JOB_IDS.len() as i64 - 1) + 1;
-            let mut rng = PdgfDefaultRandom::new(table_seed);
+            let brokers = (cx.rows as f64 * broker_scale(cx.props)).floor() as i64;
+            let others = (cx.rows - brokers) / (JOB_IDS.len() as i64 - 1) + 1;
+            let mut rng = PdgfDefaultRandom::new(cx.table_seed);
             Node::HrJobId {
                 brokers,
                 others,
-                permutation: Permutation::new(rows, &mut rng)?,
+                permutation: Permutation::new(cx.rows, &mut rng)?,
             }
         }
+        Gen::Sequential { subs } => Node::Sequential(
+            subs.iter()
+                .enumerate()
+                .map(|(i, sub)| child_ref(sub, cx, elem_seed, i as i64, table))
+                .collect::<Result<_, _>>()?,
+        ),
+        Gen::Probability { choices } => {
+            let mut sum = 0.0;
+            let mut sums = Vec::new();
+            let mut subs = Vec::new();
+            for (index, (p, sub)) in choices.iter().enumerate() {
+                sum += p(cx.props);
+                sums.push(sum);
+                subs.push(child_ref(sub, cx, elem_seed, index as i64, table)?);
+            }
+            if (sum - 1.0).abs() > 1e-9 {
+                return Err(format!("probabilities sum to {sum}, not 1"));
+            }
+            Node::Probability { sums, subs }
+        }
+        Gen::UpperLower { mode, inner } => Node::UpperLower {
+            mode: *mode,
+            inner: inner.map(|i| child(i, 0).map(Box::new)).transpose()?,
+        },
+        Gen::Reference(def) => build_reference(def, cx, elem_seed, table)?,
+        Gen::ProspectAgencyId { field } => Node::ProspectAgencyId { field: *field },
+        Gen::UpdateAction => Node::UpdateAction,
+        Gen::Unsupported(name) => Node::Unsupported(name),
     })
+}
+
+fn child_ref(
+    sub: &'static Gen,
+    cx: &BuildCtx<'_>,
+    parent_seed: i64,
+    index: i64,
+    table: usize,
+) -> Result<Node, String> {
+    build(sub, cx, row_seed_child(parent_seed, index), table)
+}
+
+fn build_reference(
+    def: &'static RefDef,
+    cx: &BuildCtx<'_>,
+    elem_seed: i64,
+    table: usize,
+) -> Result<Node, String> {
+    let target = match def.table {
+        None => table,
+        Some(name) => cx
+            .defs
+            .iter()
+            .position(|d| d.name == name)
+            .ok_or_else(|| format!("referenced table {name} is not generated"))?,
+    };
+    let field = cx.defs[target]
+        .fields
+        .iter()
+        .position(|f| f.name == def.field)
+        .ok_or_else(|| format!("referenced field {} not found", def.field))?;
+    let offset = (def.update_id_offset)(cx.props).floor() as i32;
+    let mut unique = Vec::new();
+    if def.choose == Choose::GlobalUnique {
+        let theirs = cx.ubbs[target]
+            .as_ref()
+            .ok_or("globalUnique needs an update table")?;
+        // The permutations are drawn from this generator's own initialisation stream.
+        let mut rng = PdgfDefaultRandom::new(elem_seed);
+        let hist_ids: i64 = (0..=offset).map(|u| theirs.new_ids_count(u)).sum();
+        let hist = Permutation::new(hist_ids, &mut rng)?;
+        for update in 0..=theirs.last_update_id() {
+            unique.push(if update <= offset {
+                hist
+            } else {
+                Permutation::new(theirs.new_ids_count(update), &mut rng)?
+            });
+        }
+    }
+    let inner = match def.inner {
+        // The inner generator is the reference element's child after its `<reference>`s.
+        Some(inner) => Some(Box::new(build(
+            inner,
+            cx,
+            row_seed_child(elem_seed, 1),
+            table,
+        )?)),
+        None => None,
+    };
+    Ok(Node::Reference(Box::new(RefNode {
+        table: target,
+        field,
+        choose: def.choose,
+        from: def.from,
+        update_id_offset: offset,
+        same_choice_as: def.same_choice_as,
+        inner,
+        id: def.id,
+        marks_match: def.marks_match,
+        parent_field: cx.field,
+        unique,
+    })))
 }
 
 /// `DetailFromDateGenerator.initialize`: the first marker found in the pattern selects the
