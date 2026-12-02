@@ -1,3 +1,5 @@
+//! Python bindings for benchbox-datagen, exposed as the `benchbox_datagen._native` module.
+
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;

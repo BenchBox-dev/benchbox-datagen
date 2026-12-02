@@ -1,3 +1,5 @@
+"""Deterministic, high-throughput benchmark data generation for BenchBox."""
+
 from benchbox_datagen._native import (
     FileStat,
     TableStream,

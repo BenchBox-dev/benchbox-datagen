@@ -1,3 +1,5 @@
+//! Parquet and delimited file writers for benchbox-datagen table streams.
+
 use std::collections::VecDeque;
 use std::fmt::{self, Display};
 use std::io::{self, Write};
