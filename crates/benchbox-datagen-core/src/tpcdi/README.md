@@ -43,8 +43,9 @@ property form it does not know, so each milestone extends it with the tables it 
   in `f64` in that order. The trailing `+ r` makes `max` inclusive.
 * **`DictList`**: dictionaries are read like `BufferedReader.readLine` (lines end at `\n`, `\r`
   or `\r\n`; an unterminated last line counts). With `disableRng` the line is
-  `row mod line count`, so a 5-line dictionary can feed a 6-row table (this is how
-  `StatusType` and `TradeType` get their last rows). Without it, a random line. A field's
+  `row mod line count`. The tables ported so far have exactly as many rows as their
+  dictionaries have lines (`StatusType` 6, `TradeType` 5), so the wrap past the last line is not
+  yet confirmed against the goldens. Without `disableRng`, a random line. A field's
   dictionary is not tied to a sibling's: `Industry.in_name` is random while `in_id` is
   sequential.
 * **`Null`**: when its probability is above zero it draws one `nextDouble` and is null when the
