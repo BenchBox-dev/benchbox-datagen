@@ -263,7 +263,7 @@ impl Table for Rankings {
         let rows = block_len(self.rows, index);
         let mut draw = Stream::new(BENCHMARK, "rankings", "fields", self.seed).block(index);
         let first = (index * BLOCK_ROWS) as i64 + 1;
-        let mut urls = StringBuilder::new();
+        let mut urls = StringBuilder::with_capacity(rows, rows * 32);
         let mut ranks = Vec::with_capacity(rows);
         let mut durations = Vec::with_capacity(rows);
         let mut scratch = String::new();
@@ -301,8 +301,8 @@ impl Table for Documents {
         let rows = block_len_in(self.rows, index, DOCUMENT_BLOCK_ROWS);
         let mut draw = Stream::new(BENCHMARK, "documents", "fields", self.seed).block(index);
         let first = (index * DOCUMENT_BLOCK_ROWS) as i64 + 1;
-        let mut urls = StringBuilder::new();
-        let mut contents = StringBuilder::new();
+        let mut urls = StringBuilder::with_capacity(rows, rows * 32);
+        let mut contents = StringBuilder::with_capacity(rows, rows * 2_560);
         let mut scratch = String::new();
         for id in first..first + rows as i64 {
             scratch.clear();
@@ -344,14 +344,14 @@ impl Table for Uservisits {
         let mut draw = Stream::new(BENCHMARK, "uservisits", "fields", self.seed).block(index);
         let first_day = days_from_civil(2000, 1, 1);
         let ranked = self.rankings as i64;
-        let mut ips = StringBuilder::new();
-        let mut destinations = StringBuilder::new();
+        let mut ips = StringBuilder::with_capacity(rows, rows * 16);
+        let mut destinations = StringBuilder::with_capacity(rows, rows * 32);
         let mut dates = Vec::with_capacity(rows);
         let mut revenues = Vec::with_capacity(rows);
-        let mut agents = StringBuilder::new();
-        let mut countries = StringBuilder::new();
-        let mut languages = StringBuilder::new();
-        let mut words = StringBuilder::new();
+        let mut agents = StringBuilder::with_capacity(rows, rows * 64);
+        let mut countries = StringBuilder::with_capacity(rows, rows * 3);
+        let mut languages = StringBuilder::with_capacity(rows, rows * 5);
+        let mut words = StringBuilder::with_capacity(rows, rows * 6);
         let mut durations = Vec::with_capacity(rows);
         let mut scratch = String::new();
         for _ in 0..rows {
