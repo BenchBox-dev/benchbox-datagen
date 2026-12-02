@@ -11,18 +11,21 @@
 
 use std::collections::HashMap;
 
-use super::java::{Civil, DatePattern};
+use super::custmgmt::AccountMap;
+use super::java::{Civil, DatePattern, MILLIS_PER_DAY};
 use super::model::{CaseMode, Choose, Gen, Props, RefDef, TableDef, TimeFrame};
 use super::permutation::Permutation;
 use super::rng::{
     PROJECT_SEED, PdgfDefaultRandom, field_seed, next_long_for_seed, row_seed, table_seed,
     update_seed,
 };
-use super::update::{Action, Upd, UpdateBlackBox, UpdateParams};
+use super::update::{Action, CaAction, Upd, UpdateBlackBox, UpdateParams};
 
 /// Half a year, PDGF's shift for fiscal calendars.
 const HALF_A_YEAR_MILLIS: i64 = 15_811_200_000;
 const BROKER_JOB_ID: i64 = 314;
+/// PDGF's `Constants.DAYS_PER_CENTURY`.
+const DAYS_PER_CENTURY: i64 = 36_525;
 const JOB_IDS: [i64; 10] = [BROKER_JOB_ID, 647, 47, 364, 48, 393, 266, 534, 658, 262];
 
 /// A generated value as PDGF's `FieldValueDTO` carries it.
@@ -52,7 +55,15 @@ impl Value {
         }
     }
 
-    fn to_text(&self) -> Option<String> {
+    /// The instant of a date, as the audit reads a date's plain value.
+    pub(super) fn millis(&self) -> Option<i64> {
+        match self {
+            Value::Date { millis, .. } => Some(*millis),
+            _ => None,
+        }
+    }
+
+    pub(super) fn to_text(&self) -> Option<String> {
         match self {
             Value::Null => None,
             Value::Text(text) | Value::Date { text, .. } => Some(text.clone()),
@@ -111,6 +122,8 @@ enum Node {
     },
     Null {
         probability: f64,
+        same_choice_as: Option<(usize, &'static str)>,
+        id: Option<&'static str>,
         inner: Box<Node>,
     },
     RandomAString {
@@ -136,6 +149,14 @@ enum Node {
     DateTimeUpdate {
         start: i64,
         per_update: i64,
+        pattern: DatePattern,
+    },
+    /// A date generator without a fixed step in an update table: each update's range is
+    /// shared out among the rows it holds by a random spread.
+    DateTimeSpread {
+        start: i64,
+        per_update: i64,
+        field_seed: i64,
         pattern: DatePattern,
     },
     DetailFromDate {
@@ -168,7 +189,31 @@ enum Node {
     ProspectAgencyId {
         field: usize,
     },
-    UpdateAction,
+    UpdateAction([&'static str; 3]),
+    CustMgmtAction([&'static str; 6]),
+    CdcSequence,
+    CustomerId,
+    Birthday {
+        /// The batch date reference: table, field, and the update id offset that separates
+        /// the historical load from the incremental batches.
+        table: usize,
+        field: usize,
+        error_rate: f64,
+        offset: i32,
+        pattern: DatePattern,
+    },
+    CustomerEmail {
+        providers: Vec<&'static str>,
+        l_name: usize,
+        f_name: usize,
+        m_name: usize,
+    },
+    RandomBroker {
+        table: usize,
+        field: usize,
+        brokers: i64,
+        permutation: Permutation,
+    },
     Unsupported(&'static str),
 }
 
@@ -210,6 +255,8 @@ struct RowCtx {
     choices: HashMap<&'static str, Choice>,
     /// Whether the row's `ProspectReferenceGenerator` matched a customer.
     matched: bool,
+    /// The null decision of each `Null` generator that has an id, for `sameChoiceAs`.
+    null_choices: HashMap<&'static str, bool>,
     current_field: usize,
 }
 
@@ -219,6 +266,7 @@ impl RowCtx {
             values: vec![None; fields],
             choices: HashMap::new(),
             matched: false,
+            null_choices: HashMap::new(),
             current_field: 0,
         }
     }
@@ -234,12 +282,14 @@ pub(super) struct RowInfo {
 #[derive(Debug)]
 pub(super) struct World {
     tables: Vec<PreparedTable>,
+    accounts: Option<AccountMap>,
 }
 
 struct BuildCtx<'a> {
     props: &'a Props,
     defs: &'a [&'static TableDef],
     ubbs: &'a [Option<UpdateBlackBox>],
+    sizes: &'a [i64],
     rows: i64,
     table_seed: i64,
     field: usize,
@@ -284,6 +334,7 @@ impl World {
                     props,
                     defs,
                     ubbs: &ubbs,
+                    sizes: &sizes,
                     rows: sizes[index],
                     table_seed: table,
                     field: id,
@@ -300,6 +351,18 @@ impl World {
             }
             tables.push((def.name, sizes[index], fields));
         }
+        let accounts = match (
+            defs.iter().position(|d| d.name == "Customer"),
+            defs.iter().position(|d| d.name == "Account"),
+        ) {
+            (Some(customer), Some(account)) => Some(AccountMap::new(
+                customer,
+                account,
+                ubbs[customer].as_ref().ok_or("Customer has no updates")?,
+                ubbs[account].as_ref().ok_or("Account has no updates")?,
+            )?),
+            _ => None,
+        };
         let tables = tables
             .into_iter()
             .zip(ubbs)
@@ -310,11 +373,29 @@ impl World {
                 ubb,
             })
             .collect();
-        Ok(Self { tables })
+        Ok(Self { tables, accounts })
+    }
+
+    /// The customer an account belongs to.
+    pub(super) fn customer_of_account(&self, account: i64) -> Result<i64, String> {
+        let map = self.accounts.as_ref().ok_or("no accounts were prepared")?;
+        map.customer_of(self, account)
+    }
+
+    pub(super) fn accounts(&self) -> Option<&AccountMap> {
+        self.accounts.as_ref()
     }
 
     pub(super) fn table(&self, name: &str) -> Option<&PreparedTable> {
         self.tables.iter().find(|t| t.name == name)
+    }
+
+    pub(super) fn table_index(&self, name: &str) -> Option<usize> {
+        self.tables.iter().position(|t| t.name == name)
+    }
+
+    pub(super) fn table_at(&self, index: usize) -> &PreparedTable {
+        &self.tables[index]
     }
 }
 
@@ -427,11 +508,49 @@ impl PreparedTable {
         let gc = Gc {
             id: upd.id,
             update_id: upd.update_id,
-            cur_row: -1,
+            cur_row: ubb.row_in_update(upd.id, upd.update_id).unwrap_or(-1),
             upd: Some(upd),
         };
         let mut ctx = RowCtx::new(self.fields.len());
         self.eval_field_at(world, f, update, &gc, &mut ctx)
+    }
+
+    /// The value of field `f` of row `id` of a table without updates, as a reference sees it.
+    fn plain_value(&self, world: &World, f: usize, id: i64) -> Result<Value, String> {
+        let gc = Gc {
+            id,
+            update_id: 0,
+            cur_row: id,
+            upd: None,
+        };
+        let mut ctx = RowCtx::new(self.fields.len());
+        self.eval_field_at(world, f, 0, &gc, &mut ctx)
+    }
+
+    /// The values of the `fields` of the row `upd` describes, evaluated one after the other
+    /// the way a scheduler that lists fields from several tables does.
+    pub(super) fn update_fields(
+        &self,
+        world: &World,
+        upd: &Upd,
+        cur_row: i64,
+        fields: &[usize],
+    ) -> Result<Vec<Value>, String> {
+        let gc = Gc {
+            id: upd.id,
+            update_id: upd.update_id,
+            cur_row,
+            upd: Some(upd),
+        };
+        let mut ctx = RowCtx::new(self.fields.len());
+        fields
+            .iter()
+            .map(|&f| self.eval_field(world, f, &gc, &mut ctx))
+            .collect()
+    }
+
+    pub(super) fn field_index(&self, name: &str) -> Option<usize> {
+        self.fields.iter().position(|f| f.name == name)
     }
 
     fn eval(
@@ -455,8 +574,22 @@ impl PreparedTable {
                 };
                 *cur = Value::Text(lines[index as usize].to_owned());
             }
-            Node::Null { probability, inner } => {
-                let is_null = *probability > 0.0 && rng.next_double() <= *probability;
+            Node::Null {
+                probability,
+                same_choice_as,
+                id,
+                inner,
+            } => {
+                let is_null = match same_choice_as {
+                    Some((field, generator)) => {
+                        self.eval_field(world, *field, gc, ctx)?;
+                        ctx.null_choices.get(generator).copied().unwrap_or(false)
+                    }
+                    None => *probability > 0.0 && rng.next_double() <= *probability,
+                };
+                if let Some(id) = id {
+                    ctx.null_choices.insert(id, is_null);
+                }
                 if is_null {
                     *cur = Value::Null;
                 } else {
@@ -513,6 +646,27 @@ impl PreparedTable {
                 let rows = ubb.rows_in_update(gc.update_id);
                 let millis =
                     start + i64::from(gc.update_id) * per_update + gc.cur_row * (per_update / rows);
+                let mut text = String::new();
+                pattern.format(millis, &mut text);
+                *cur = Value::Date { millis, text };
+            }
+            Node::DateTimeSpread {
+                start,
+                per_update,
+                field_seed,
+                pattern,
+            } => {
+                let upd = gc.upd.ok_or("a spread date needs an update row")?;
+                let count = upd.rows_this_update;
+                let spread = time_spread(
+                    count,
+                    *per_update,
+                    PdgfDefaultRandom::new(update_seed(*field_seed, i64::from(gc.update_id))),
+                )?;
+                let offset = *spread
+                    .get(usize::try_from(gc.cur_row).map_err(|_| "spread row is negative")?)
+                    .ok_or("spread row is beyond the update")?;
+                let millis = start + i64::from(gc.update_id) * per_update + offset;
                 let mut text = String::new();
                 pattern.format(millis, &mut text);
                 *cur = Value::Date { millis, text };
@@ -595,16 +749,94 @@ impl PreparedTable {
                 let prefix: String = name.chars().take(3).collect();
                 *cur = Value::Text(format!("{prefix}{}", gc.id));
             }
-            Node::UpdateAction => {
+            Node::UpdateAction(labels) => {
                 let upd = gc.upd.ok_or("UpdateAction needs an update row")?;
-                *cur = Value::Text(
-                    match upd.action {
-                        Action::New => "NEW",
-                        Action::Change => "UPDCUST",
-                        Action::Delete => "INACT",
+                *cur = Value::Text(labels[action_index(upd.action)].to_owned());
+            }
+            Node::CustMgmtAction(labels) => {
+                let upd = gc.upd.ok_or("the action label needs an update row")?;
+                let index = upd
+                    .ca_action
+                    .map_or_else(|| action_index(upd.action), CaAction::label_index);
+                *cur = Value::Text(labels[index].to_owned());
+            }
+            Node::CdcSequence => {
+                let upd_ubb = self
+                    .ubb
+                    .as_ref()
+                    .ok_or("CDCSequence needs an update table")?;
+                *cur = Value::Long(if gc.update_id <= 0 {
+                    gc.cur_row
+                } else {
+                    gc.cur_row + upd_ubb.max_row_id(gc.update_id - 1) + 1
+                });
+            }
+            Node::CustomerId => *cur = Value::Long(world.customer_of_account(gc.id)?),
+            Node::Birthday {
+                table,
+                field,
+                error_rate,
+                offset,
+                pattern,
+            } => {
+                let up = gc.update_id;
+                let batch = if up <= *offset { 0 } else { up - offset };
+                let target = world.table_at(*table);
+                let ubb = target.ubb.as_ref().ok_or("BatchDate has no updates")?;
+                let upd = ubb.update_of(i64::from(batch), batch)?;
+                let Value::Date {
+                    millis: batch_date, ..
+                } = target.referenced_value(world, *field, &upd)?
+                else {
+                    return Err("the batch date is not a date".to_owned());
+                };
+                let probability = rng.next_double();
+                let first_case = 1.0 - error_rate * 2.0;
+                let rand_days = i64::from(rng.next_int_bounded(DAYS_PER_CENTURY as i32)) + 1;
+                let date = if probability <= first_case {
+                    batch_date - (DAYS_PER_CENTURY - rand_days) * MILLIS_PER_DAY
+                } else if probability <= first_case + error_rate {
+                    batch_date + rand_days * MILLIS_PER_DAY
+                } else {
+                    batch_date - (2 * DAYS_PER_CENTURY - rand_days) * MILLIS_PER_DAY
+                };
+                let mut text = String::new();
+                pattern.format(date, &mut text);
+                *cur = Value::Date { millis: date, text };
+            }
+            Node::CustomerEmail {
+                providers,
+                l_name,
+                f_name,
+                m_name,
+            } => {
+                let text = |value: Value| value.to_text().unwrap_or_default();
+                let mut address = text(self.eval_field(world, *f_name, gc, ctx)?);
+                address.push('.');
+                let middle = text(self.eval_field(world, *m_name, gc, ctx)?);
+                address.push_str(&middle);
+                if !middle.is_empty() {
+                    address.push('.');
+                }
+                address.push_str(&text(self.eval_field(world, *l_name, gc, ctx)?));
+                address.push('@');
+                let pick = sample_long(0, providers.len() as i64 - 1, rng);
+                address.push_str(providers[pick as usize]);
+                *cur = Value::Text(address);
+            }
+            Node::RandomBroker {
+                table,
+                field,
+                brokers,
+                permutation,
+            } => {
+                let target = world.table_at(*table);
+                *cur = loop {
+                    let id = permutation.inverse((rng.next_double() * *brokers as f64) as i64);
+                    if matches!(target.plain_value(world, *field, id)?, Value::Long(_)) {
+                        break Value::Long(id);
                     }
-                    .to_owned(),
-                );
+                };
             }
             Node::Unsupported(name) => return Err(format!("generator {name} is not ported yet")),
         }
@@ -745,8 +977,15 @@ fn build(
                 disable_rng: *disable_rng,
             }
         }
-        Gen::Null { probability, inner } => Node::Null {
+        Gen::Null {
+            probability,
+            same_choice_as,
+            id,
+            inner,
+        } => Node::Null {
             probability: probability(cx.props),
+            same_choice_as: *same_choice_as,
+            id: *id,
             inner: Box::new(child(inner, 0)?),
         },
         Gen::RandomAString {
@@ -784,8 +1023,8 @@ fn build(
             fixed_step,
             disable_rng,
         } => {
-            if !fixed_step || !disable_rng {
-                return Err("DateTime is ported only with a fixed step and disabled rng".to_owned());
+            if !disable_rng {
+                return Err("DateTime is ported only with disabled rng".to_owned());
             }
             let (start, end) = (start(cx.props) as i64, end(cx.props) as i64);
             if end < start {
@@ -793,7 +1032,16 @@ fn build(
             }
             let pattern = DatePattern::parse(format)?;
             match cx.ubbs[table].as_ref() {
+                Some(ubb) if !fixed_step => Node::DateTimeSpread {
+                    start,
+                    per_update: (end - start) / i64::from(ubb.last_update_id() + 1),
+                    field_seed: field_seed(cx.table_seed, cx.field as i64),
+                    pattern,
+                },
                 None => {
+                    if !fixed_step {
+                        return Err("a spread date needs an update table".to_owned());
+                    }
                     if cx.rows <= 0 {
                         return Err("DateTime needs a positive table size".to_owned());
                     }
@@ -873,9 +1121,109 @@ fn build(
         },
         Gen::Reference(def) => build_reference(def, cx, elem_seed, table)?,
         Gen::ProspectAgencyId { field } => Node::ProspectAgencyId { field: *field },
-        Gen::UpdateAction => Node::UpdateAction,
+        Gen::UpdateAction { labels } => Node::UpdateAction(*labels),
+        Gen::CustMgmtAction { labels } => Node::CustMgmtAction(*labels),
+        Gen::CdcSequence => Node::CdcSequence,
+        Gen::CustomerId => Node::CustomerId,
+        Gen::Birthday {
+            table,
+            field,
+            error_rate,
+            format,
+        } => {
+            let (target, field) = locate(cx, table, field)?;
+            let helper = cx
+                .defs
+                .iter()
+                .position(|d| d.name == "CustomerMgmtHelper")
+                .and_then(|i| cx.ubbs[i].as_ref())
+                .ok_or("Birthday needs the CustomerMgmtHelper table")?;
+            Node::Birthday {
+                table: target,
+                field,
+                error_rate: error_rate(cx.props),
+                offset: helper.last_update_id(),
+                pattern: DatePattern::parse(format)?,
+            }
+        }
+        Gen::CustomerEmail {
+            dict,
+            l_name,
+            f_name,
+            m_name,
+        } => Node::CustomerEmail {
+            providers: dict.lines()?,
+            l_name: *l_name,
+            f_name: *f_name,
+            m_name: *m_name,
+        },
+        Gen::RandomBroker { table, field } => {
+            let (target, field_index) = locate(cx, table, field)?;
+            let scale = find_broker_scale(&cx.defs[target].fields[field_index].generator)
+                .ok_or("the referenced field has no HrJobId generator")?;
+            let rows = cx.sizes[target];
+            let brokers = (rows as f64 * scale(cx.props)).floor() as i64;
+            let seed = table_seed(PROJECT_SEED, cx.defs[target].id);
+            Node::RandomBroker {
+                table: target,
+                field: field_index,
+                brokers,
+                permutation: Permutation::new(rows, &mut PdgfDefaultRandom::new(seed))?,
+            }
+        }
         Gen::Unsupported(name) => Node::Unsupported(name),
     })
+}
+
+/// The index of a table and of one of its fields, by name.
+fn locate(cx: &BuildCtx<'_>, table: &str, field: &str) -> Result<(usize, usize), String> {
+    let target = cx
+        .defs
+        .iter()
+        .position(|d| d.name == table)
+        .ok_or_else(|| format!("referenced table {table} is not generated"))?;
+    let field = cx.defs[target]
+        .fields
+        .iter()
+        .position(|f| f.name == field)
+        .ok_or_else(|| format!("referenced field {field} not found"))?;
+    Ok((target, field))
+}
+
+/// The broker share of the `HrJobId` generator a field is made of, looking through nulls.
+fn find_broker_scale(generator: &Gen) -> Option<super::model::Num> {
+    match generator {
+        Gen::HrJobId { broker_scale } => Some(*broker_scale),
+        Gen::Null { inner, .. } => find_broker_scale(inner),
+        _ => None,
+    }
+}
+
+fn action_index(action: Action) -> usize {
+    match action {
+        Action::New => 0,
+        Action::Change => 1,
+        Action::Delete => 2,
+    }
+}
+
+/// `SpreadGenerator.spread`: `count` increasing offsets within `range`, each step at least 1
+/// and proportional to one draw of `rng`.
+fn time_spread(count: i64, range: i64, mut rng: PdgfDefaultRandom) -> Result<Vec<i64>, String> {
+    if count <= 0 || count > range {
+        return Err(format!("{count} rows do not fit a time range of {range}"));
+    }
+    let draws: Vec<f64> = (0..count).map(|_| rng.next_double()).collect();
+    let total: f64 = draws.iter().sum();
+    let factor = (range - count) as f64 / total;
+    let mut sum = 0;
+    Ok(draws
+        .iter()
+        .map(|d| {
+            sum += 1 + (d * factor) as i64;
+            sum
+        })
+        .collect())
 }
 
 fn child_ref(

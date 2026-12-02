@@ -13,7 +13,7 @@ use super::{WrittenFile, write_files};
 const GOLDENS: &str = include_str!("../../../../tests/data/tpcdi_digen_sha256.json");
 
 /// The files this module writes, as `Batch1/...` golden keys.
-const FILES: [&str; 23] = [
+const FILES: [&str; 33] = [
     "Batch1/StatusType.txt",
     "Batch1/StatusType_audit.csv",
     "Batch1/TaxRate.txt",
@@ -37,6 +37,16 @@ const FILES: [&str; 23] = [
     "Batch2/Prospect_audit.csv",
     "Batch3/Prospect.csv",
     "Batch3/Prospect_audit.csv",
+    "Batch1/CustomerMgmt.xml",
+    "Batch1/CustomerMgmt_audit.csv",
+    "Batch2/Customer.txt",
+    "Batch2/Customer_audit.csv",
+    "Batch2/Account.txt",
+    "Batch2/Account_audit.csv",
+    "Batch3/Customer.txt",
+    "Batch3/Customer_audit.csv",
+    "Batch3/Account.txt",
+    "Batch3/Account_audit.csv",
 ];
 
 fn golden(scale: u32) -> BTreeMap<String, (String, u64)> {

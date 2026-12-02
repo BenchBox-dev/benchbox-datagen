@@ -401,6 +401,8 @@ pub(super) static HR: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |_| 0.25,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::RandomAString {
                     min: |_| 0.0,
                     max: |_| 1.0,
@@ -413,6 +415,8 @@ pub(super) static HR: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::HrJobId {
                     broker_scale: |p| p.hr_broker_scale,
                 },
@@ -423,6 +427,8 @@ pub(super) static HR: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::RandomAString {
                     min: |_| 20.0,
                     max: |_| 30.0,
@@ -435,6 +441,8 @@ pub(super) static HR: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::PrePostfix {
                     prefix: Some("OFFICE"),
                     postfix: None,
@@ -450,6 +458,8 @@ pub(super) static HR: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::SimpleFormatNumber {
                     format: "(%d%d%d) %d%d%d-%d%d%d%d",
                     inner: &Gen::Long {
@@ -457,6 +467,39 @@ pub(super) static HR: TableDef = TableDef {
                         max: |_| 9999999999.0,
                     },
                 },
+            },
+        },
+    ],
+};
+
+pub(super) static CUSTOMER_MGMT_HELPER: TableDef = TableDef {
+    name: "CustomerMgmtHelper",
+    id: 7,
+    size: |p| p.cm_historical_size,
+    update: Some(UpdateDef {
+        new_percentage: |_| 100.0,
+        change_percentage: |_| 0.0,
+        delete_percentage: |_| 0.0,
+        min_update_size: |p| p.cm_rows_per_update,
+        update_last_id: |p| p.cm_update_last_id,
+    }),
+    fields: &[
+        FieldDef {
+            name: "ActionType",
+            update_percentage: |_| 100.0,
+            generator: Gen::CustMgmtAction {
+                labels: ["NEW", "UPDCUST", "INACT", "ADDACCT", "UPDACCT", "CLOSEACCT"],
+            },
+        },
+        FieldDef {
+            name: "ActionTS",
+            update_percentage: |_| 100.0,
+            generator: Gen::DateTime {
+                start: |p| p.cm_begin_date,
+                end: |p| p.cm_end_date,
+                format: "yyyy-MM-dd'T'HH:mm:ss",
+                fixed_step: false,
+                disable_rng: true,
             },
         },
     ],
@@ -477,12 +520,14 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         FieldDef {
             name: "cdc_flag",
             update_percentage: |_| 100.0,
-            generator: Gen::Unsupported("UpdateActionTypeGenerator"),
+            generator: Gen::UpdateAction {
+                labels: ["I", "U", "U"],
+            },
         },
         FieldDef {
             name: "cdc_dsn",
             update_percentage: |_| 100.0,
-            generator: Gen::Unsupported("CDCSequenceGenerator"),
+            generator: Gen::CdcSequence,
         },
         FieldDef {
             name: "c_id",
@@ -503,7 +548,9 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         FieldDef {
             name: "c_st_id",
             update_percentage: |_| 100.0,
-            generator: Gen::Unsupported("UpdateActionTypeGenerator"),
+            generator: Gen::UpdateAction {
+                labels: ["ACTV", "ACTV", "INAC"],
+            },
         },
         FieldDef {
             name: "c_l_name",
@@ -526,6 +573,8 @@ pub(super) static CUSTOMER: TableDef = TableDef {
             update_percentage: |_| 0.0,
             generator: Gen::Null {
                 probability: |_| 0.25,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::RandomAString {
                     min: |_| 0.0,
                     max: |_| 1.0,
@@ -538,6 +587,8 @@ pub(super) static CUSTOMER: TableDef = TableDef {
             update_percentage: |_| 0.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::Probability {
                     choices: &[
                         (
@@ -565,6 +616,8 @@ pub(super) static CUSTOMER: TableDef = TableDef {
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::Probability {
                     choices: &[
                         (
@@ -614,7 +667,12 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         FieldDef {
             name: "c_dob",
             update_percentage: |_| 0.0,
-            generator: Gen::Unsupported("tpc.di.generators.BirthdayGenerator"),
+            generator: Gen::Birthday {
+                table: "BatchDate",
+                field: "batchdate",
+                error_rate: |p| p.cm_acct_dob_err_pct,
+                format: "yyyy-MM-dd",
+            },
         },
         FieldDef {
             name: "c_adline1",
@@ -629,6 +687,8 @@ pub(super) static CUSTOMER: TableDef = TableDef {
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.9,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::DictList {
                     dict: Dict::TpcEAddressLine2,
                     disable_rng: false,
@@ -663,7 +723,9 @@ pub(super) static CUSTOMER: TableDef = TableDef {
             name: "c_ctry",
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Switch {
-                on: &Gen::UpdateAction,
+                on: &Gen::CustMgmtAction {
+                    labels: ["NEW", "UPDCUST", "INACT", "ADDACCT", "UPDACCT", "CLOSEACCT"],
+                },
                 cases: &[(
                     "NEW",
                     Gen::Probability {
@@ -685,6 +747,8 @@ pub(super) static CUSTOMER: TableDef = TableDef {
                 )],
                 default: Some(&Gen::Null {
                     probability: |p| p.percent_null,
+                    same_choice_as: None,
+                    id: None,
                     inner: &Gen::Probability {
                         choices: &[
                             (
@@ -707,18 +771,48 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         FieldDef {
             name: "c_ctry_1",
             update_percentage: |p| p.c_field_update_pct * 0.5 * 100.0,
-            generator: Gen::Unsupported("NullGenerator"),
+            generator: Gen::Null {
+                probability: |_| 0.02,
+                same_choice_as: Some((19, "Phone1Chooser")),
+                id: None,
+                inner: &Gen::Null {
+                    probability: |_| 0.5,
+                    same_choice_as: Some((18, "Area1Chooser")),
+                    id: None,
+                    inner: &Gen::Null {
+                        probability: |_| 0.5,
+                        same_choice_as: None,
+                        id: None,
+                        inner: &Gen::StaticValue { value: Some("1") },
+                    },
+                },
+            },
         },
         FieldDef {
             name: "c_area_1",
             update_percentage: |p| p.c_field_update_pct * 0.5 * 100.0,
-            generator: Gen::Unsupported("NullGenerator"),
+            generator: Gen::Null {
+                probability: |_| 0.02,
+                same_choice_as: Some((19, "Phone1Chooser")),
+                id: None,
+                inner: &Gen::Null {
+                    probability: |_| 0.5,
+                    same_choice_as: None,
+                    id: Some("Area1Chooser"),
+                    inner: &Gen::Long {
+                        min: |_| 201.0,
+                        max: |_| 999.0,
+                    },
+                },
+            },
         },
         FieldDef {
             name: "c_local_1",
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.02,
+                same_choice_as: None,
+                id: Some("Phone1Chooser"),
                 inner: &Gen::SimpleFormatNumber {
                     format: "%d%d%d-%d%d%d%d",
                     inner: &Gen::Long {
@@ -731,23 +825,69 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         FieldDef {
             name: "c_ext_1",
             update_percentage: |_| 100.0,
-            generator: Gen::Unsupported("NullGenerator"),
+            generator: Gen::Null {
+                probability: |_| 0.02,
+                same_choice_as: Some((19, "Phone1Chooser")),
+                id: None,
+                inner: &Gen::Null {
+                    probability: |_| 0.9,
+                    same_choice_as: None,
+                    id: None,
+                    inner: &Gen::SimpleFormatNumber {
+                        format: "%d%d%d%d%d",
+                        inner: &Gen::Long {
+                            min: |_| 1.0,
+                            max: |_| 99999.0,
+                        },
+                    },
+                },
+            },
         },
         FieldDef {
             name: "c_ctry_2",
             update_percentage: |p| p.c_field_update_pct * 0.5 * 100.0,
-            generator: Gen::Unsupported("NullGenerator"),
+            generator: Gen::Null {
+                probability: |_| 0.25,
+                same_choice_as: Some((23, "Phone2Chooser")),
+                id: None,
+                inner: &Gen::Null {
+                    probability: |_| 0.5,
+                    same_choice_as: Some((22, "Area2Chooser")),
+                    id: None,
+                    inner: &Gen::Null {
+                        probability: |_| 0.5,
+                        same_choice_as: None,
+                        id: None,
+                        inner: &Gen::StaticValue { value: Some("1") },
+                    },
+                },
+            },
         },
         FieldDef {
             name: "c_area_2",
             update_percentage: |p| p.c_field_update_pct * 0.5 * 100.0,
-            generator: Gen::Unsupported("NullGenerator"),
+            generator: Gen::Null {
+                probability: |_| 0.25,
+                same_choice_as: Some((23, "Phone2Chooser")),
+                id: None,
+                inner: &Gen::Null {
+                    probability: |_| 0.5,
+                    same_choice_as: None,
+                    id: Some("Area2Chooser"),
+                    inner: &Gen::Long {
+                        min: |_| 201.0,
+                        max: |_| 999.0,
+                    },
+                },
+            },
         },
         FieldDef {
             name: "c_local_2",
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.25,
+                same_choice_as: None,
+                id: Some("Phone2Chooser"),
                 inner: &Gen::SimpleFormatNumber {
                     format: "%d%d%d-%d%d%d%d",
                     inner: &Gen::Long {
@@ -760,23 +900,69 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         FieldDef {
             name: "c_ext_2",
             update_percentage: |_| 100.0,
-            generator: Gen::Unsupported("NullGenerator"),
+            generator: Gen::Null {
+                probability: |_| 0.25,
+                same_choice_as: Some((23, "Phone2Chooser")),
+                id: None,
+                inner: &Gen::Null {
+                    probability: |_| 0.9,
+                    same_choice_as: None,
+                    id: None,
+                    inner: &Gen::SimpleFormatNumber {
+                        format: "%d%d%d%d%d",
+                        inner: &Gen::Long {
+                            min: |_| 1.0,
+                            max: |_| 99999.0,
+                        },
+                    },
+                },
+            },
         },
         FieldDef {
             name: "c_ctry_3",
             update_percentage: |p| p.c_field_update_pct * 0.5 * 100.0,
-            generator: Gen::Unsupported("NullGenerator"),
+            generator: Gen::Null {
+                probability: |_| 0.7,
+                same_choice_as: Some((27, "Phone3Chooser")),
+                id: None,
+                inner: &Gen::Null {
+                    probability: |_| 0.5,
+                    same_choice_as: Some((26, "Area3Chooser")),
+                    id: None,
+                    inner: &Gen::Null {
+                        probability: |_| 0.5,
+                        same_choice_as: None,
+                        id: None,
+                        inner: &Gen::StaticValue { value: Some("1") },
+                    },
+                },
+            },
         },
         FieldDef {
             name: "c_area_3",
             update_percentage: |p| p.c_field_update_pct * 0.5 * 100.0,
-            generator: Gen::Unsupported("NullGenerator"),
+            generator: Gen::Null {
+                probability: |_| 0.7,
+                same_choice_as: Some((27, "Phone3Chooser")),
+                id: None,
+                inner: &Gen::Null {
+                    probability: |_| 0.5,
+                    same_choice_as: None,
+                    id: Some("Area3Chooser"),
+                    inner: &Gen::Long {
+                        min: |_| 201.0,
+                        max: |_| 999.0,
+                    },
+                },
+            },
         },
         FieldDef {
             name: "c_local_3",
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.7,
+                same_choice_as: None,
+                id: Some("Phone3Chooser"),
                 inner: &Gen::SimpleFormatNumber {
                     format: "%d%d%d-%d%d%d%d",
                     inner: &Gen::Long {
@@ -789,19 +975,47 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         FieldDef {
             name: "c_ext_3",
             update_percentage: |_| 100.0,
-            generator: Gen::Unsupported("NullGenerator"),
+            generator: Gen::Null {
+                probability: |_| 0.7,
+                same_choice_as: Some((27, "Phone3Chooser")),
+                id: None,
+                inner: &Gen::Null {
+                    probability: |_| 0.9,
+                    same_choice_as: None,
+                    id: None,
+                    inner: &Gen::SimpleFormatNumber {
+                        format: "%d%d%d%d%d",
+                        inner: &Gen::Long {
+                            min: |_| 1.0,
+                            max: |_| 99999.0,
+                        },
+                    },
+                },
+            },
         },
         FieldDef {
             name: "c_email_1",
             update_percentage: |p| p.c_field_update_pct * 100.0,
-            generator: Gen::Unsupported("tpc.di.generators.CustomerEmailGenerator"),
+            generator: Gen::CustomerEmail {
+                dict: Dict::TpcEMailProvider,
+                l_name: 5,
+                f_name: 6,
+                m_name: 7,
+            },
         },
         FieldDef {
             name: "c_email_2",
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.5,
-                inner: &Gen::Unsupported("tpc.di.generators.CustomerEmailGenerator"),
+                same_choice_as: None,
+                id: None,
+                inner: &Gen::CustomerEmail {
+                    dict: Dict::TpcEMailProvider,
+                    l_name: 5,
+                    f_name: 6,
+                    m_name: 7,
+                },
             },
         },
         FieldDef {
@@ -818,6 +1032,83 @@ pub(super) static CUSTOMER: TableDef = TableDef {
             generator: Gen::DictList {
                 dict: Dict::TpcETaxrateId,
                 disable_rng: false,
+            },
+        },
+    ],
+};
+
+pub(super) static ACCOUNT: TableDef = TableDef {
+    name: "Account",
+    id: 9,
+    size: |p| p.cm_historical_size,
+    update: Some(UpdateDef {
+        new_percentage: |p| p.a_insert_pct * 100.0,
+        change_percentage: |p| p.a_update_pct * 100.0,
+        delete_percentage: |p| p.a_inact_pct * 100.0,
+        min_update_size: |p| p.a_scaling * p.sf,
+        update_last_id: |p| p.cm_update_last_id + p.number_of_incremental_batches,
+    }),
+    fields: &[
+        FieldDef {
+            name: "cdc_flag",
+            update_percentage: |_| 100.0,
+            generator: Gen::CustMgmtAction {
+                labels: ["I", "U", "U", "I", "U", "U"],
+            },
+        },
+        FieldDef {
+            name: "cdc_dsn",
+            update_percentage: |_| 100.0,
+            generator: Gen::CdcSequence,
+        },
+        FieldDef {
+            name: "ca_id",
+            update_percentage: |_| 100.0,
+            generator: Gen::Id { min: 0 },
+        },
+        FieldDef {
+            name: "ca_b_id",
+            update_percentage: |p| p.a_field_update_pct * 100.0,
+            generator: Gen::RandomBroker {
+                table: "HR",
+                field: "employeejobcode",
+            },
+        },
+        FieldDef {
+            name: "ca_c_id",
+            update_percentage: |_| 0.0,
+            generator: Gen::CustomerId,
+        },
+        FieldDef {
+            name: "ca_name",
+            update_percentage: |p| p.a_field_update_pct * 100.0,
+            generator: Gen::Null {
+                probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
+                inner: &Gen::RandomAString {
+                    min: |_| 30.0,
+                    max: |_| 50.0,
+                    characters: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz ",
+                },
+            },
+        },
+        FieldDef {
+            name: "ca_tax_st",
+            update_percentage: |p| p.a_field_update_pct * 100.0,
+            generator: Gen::Probability {
+                choices: &[
+                    (|_| 0.1, Gen::StaticValue { value: Some("0") }),
+                    (|_| 0.7, Gen::StaticValue { value: Some("1") }),
+                    (|_| 0.2, Gen::StaticValue { value: Some("2") }),
+                ],
+            },
+        },
+        FieldDef {
+            name: "ca_st_id",
+            update_percentage: |_| 100.0,
+            generator: Gen::CustMgmtAction {
+                labels: ["ACTV", "ACTV", "INAC", "ACTV", "ACTV", "INAC"],
             },
         },
     ],
@@ -948,6 +1239,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
                 same_choice_as: Some((1, "Prospect_CustomerReferenceSource")),
                 inner: Some(&Gen::Null {
                     probability: |p| p.percent_null,
+                    same_choice_as: None,
+                    id: None,
                     inner: &Gen::RandomAString {
                         min: |_| 0.0,
                         max: |_| 1.0,
@@ -970,6 +1263,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
                 same_choice_as: Some((1, "Prospect_CustomerReferenceSource")),
                 inner: Some(&Gen::Null {
                     probability: |p| p.percent_null,
+                    same_choice_as: None,
+                    id: None,
                     inner: &Gen::Probability {
                         choices: &[
                             (
@@ -1009,6 +1304,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
                         same_choice_as: Some((1, "Prospect_CustomerReferenceSource")),
                         inner: Some(&Gen::Null {
                             probability: |p| p.percent_null,
+                            same_choice_as: None,
+                            id: None,
                             inner: &Gen::RandomAString {
                                 min: |_| 5.0,
                                 max: |_| 80.0,
@@ -1060,6 +1357,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
                         same_choice_as: Some((1, "Prospect_CustomerReferenceSource")),
                         inner: Some(&Gen::Null {
                             probability: |p| p.percent_null,
+                            same_choice_as: None,
+                            id: None,
                             inner: &Gen::RandomAString {
                                 min: |_| 5.0,
                                 max: |_| 80.0,
@@ -1111,6 +1410,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
                         same_choice_as: Some((1, "Prospect_CustomerReferenceSource")),
                         inner: Some(&Gen::Null {
                             probability: |p| p.percent_null,
+                            same_choice_as: None,
+                            id: None,
                             inner: &Gen::RandomAString {
                                 min: |_| 5.0,
                                 max: |_| 12.0,
@@ -1210,6 +1511,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
                 same_choice_as: Some((1, "Prospect_CustomerReferenceSource")),
                 inner: Some(&Gen::Null {
                     probability: |p| p.percent_null,
+                    same_choice_as: None,
+                    id: None,
                     inner: &Gen::Reference(RefDef {
                         table: Some("Customer"),
                         field: "c_ctry",
@@ -1231,6 +1534,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::SimpleFormatNumber {
                     format: "%d-%d%d%d-%d%d%d-%d%d%d%d",
                     inner: &Gen::Long {
@@ -1245,6 +1550,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::Long {
                     min: |_| 0.0,
                     max: |_| 500000.0,
@@ -1256,6 +1563,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::Long {
                     min: |_| 0.0,
                     max: |_| 5.0,
@@ -1267,6 +1576,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::Long {
                     min: |_| 0.0,
                     max: |_| 5.0,
@@ -1278,6 +1589,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::Probability {
                     choices: &[
                         (|_| 0.2, Gen::StaticValue { value: Some("S") }),
@@ -1294,6 +1607,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::Long {
                     min: |_| 0.0,
                     max: |_| 100.0,
@@ -1305,6 +1620,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::Long {
                     min: |_| 300.0,
                     max: |_| 850.0,
@@ -1316,6 +1633,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::Probability {
                     choices: &[
                         (|_| 0.7, Gen::StaticValue { value: Some("O") }),
@@ -1330,6 +1649,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::DictList {
                     dict: Dict::TpcEEmployers,
                     disable_rng: false,
@@ -1341,6 +1662,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::Long {
                     min: |_| 0.0,
                     max: |_| 10.0,
@@ -1352,6 +1675,8 @@ pub(super) static PROSPECT: TableDef = TableDef {
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
                 inner: &Gen::Long {
                     min: |_| 10000.0,
                     max: |_| 4000000.0,
@@ -1446,3 +1771,6 @@ pub(super) static TRADE_TYPE: TableDef = TableDef {
         },
     ],
 };
+
+/// Position of `CustomerMgmt` in the schema file; PDGF seeds the table by it.
+pub(super) const CUSTOMER_MGMT_ID: i64 = 6;
