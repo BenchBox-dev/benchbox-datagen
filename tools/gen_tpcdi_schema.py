@@ -33,7 +33,7 @@ SCHEMA = "Tools/PDGF/config/tpc-di-schema.xml"
 DICT_ROOT = "Tools/PDGF/"
 DEFAULT_TABLES = (
     "StatusType,TaxRate,Date,Time,BatchDate,HR,CustomerMgmtHelper,Customer,Account,"
-    "Prospect,Industry,TradeType"
+    "Prospect,Industry,TradeType,FINWIRE-cmp,FINWIRE-sec,FINWIRE-fin"
 )
 # Tables other tables reference: their ids and field positions matter, but only the fields
 # the ported tables read are generated; other generators become `Gen::Unsupported`.
@@ -50,13 +50,17 @@ HEADER = (
 
 
 def snake(name: str) -> str:
-    out = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
+    out = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name.replace("-", "_"))
     out = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", "_", out)
     return out.lower()
 
 
 def rust_str(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def rust_char(text: str) -> str:
+    return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
 class NotYet(Exception):
@@ -155,7 +159,7 @@ class Properties:
         for name in self.used:
             if name == "SF":
                 continue
-            lines.append(f"        let {snake(name)} = {self.value(name)};\n")
+            lines.append(f"        let {snake(name)}: f64 = {self.value(name)};\n")
         lines.append("        Self {\n")
         for n in names:
             lines.append(f"            {n},\n")
@@ -172,6 +176,7 @@ class Schema:
         self.dicts: list[str] = []
         self.field_names: list[str] = []
         self.partial = False
+        self.field_size = 0
 
     @staticmethod
     def num(props: Properties, text: str) -> str:
@@ -346,7 +351,89 @@ class Schema:
             return f"Gen::RandomBroker {{ table: {rust_str(ref.get('table'))}, field: {rust_str(ref.get('field'))} }}"
         if kind == "tpc.di.generators.HRJobIdGenerator":
             return f"Gen::HrJobId {{ broker_scale: {self.num_prop('HRBrokerScale')} }}"
+        if kind == "PaddingGenerator":
+            character = self.text(node, "character", " ")
+            if len(character) != 1:
+                raise NotYet("Padding <character> must be one character")
+            size = self.text(node, "size")
+            size = self.num(self.props, size) if size is not None else f"|_| {float(self.field_size)}"
+            return (
+                f"Gen::Padding {{ size: {size}, character: {rust_char(character)}, "
+                f"pad_to_left: {self.flag(node, 'padToLeft')}, inner: {sub()} }}"
+            )
+        if kind == "DoubleGenerator":
+            return (
+                f"Gen::Double {{ min: {num('minD')}, max: {num('maxD')}, "
+                f"places: {self.decimal_places(node)} }}"
+            )
+        if kind == "FormulaGenerator":
+            # The one formula the schema uses over two children is the same arithmetic as
+            # `ComputeGenerator`, which is what it is ported as.
+            match = re.fullmatch(
+                r"generator\[0\]\s*([-+*/%])\s*generator\[1\]", (self.text(node, "formula") or "").strip()
+            )
+            if not match or len(subs) != 2:
+                raise NotYet(f"formula {self.text(node, 'formula')!r} not supported yet")
+            return (
+                f"Gen::Compute {{ operator: {rust_char(match.group(1))}, left: {sub(0)}, right: {sub(1)}, "
+                f"places: {self.decimal_places(node)} }}"
+            )
+        if kind == "ComputeGenerator":
+            operator = (self.text(node, "operator") or "").strip()
+            if operator not in ("+", "-", "*", "/", "%") or len(subs) != 2:
+                raise NotYet("Compute needs an operator and two generators")
+            return (
+                f"Gen::Compute {{ operator: {rust_char(operator)}, left: {sub(0)}, right: {sub(1)}, "
+                f"places: {self.decimal_places(node)} }}"
+            )
+        if kind == "ConvertNumberToStringGenerator":
+            return (
+                f"Gen::ConvertNumber {{ size: {num('size')}, "
+                f"characters: {rust_str(self.text(node, 'characters'))}, inner: {sub()} }}"
+            )
+        if kind == "PermutationReferenceGenerator":
+            ref = node.find("reference")
+            if node.find("overrideBoundsCheck") is not None:
+                raise NotYet("PermutationReference <overrideBoundsCheck> not supported yet")
+            return (
+                f"Gen::PermutationReference {{ table: {rust_str(ref.get('table'))}, "
+                f"field: {rust_str(ref.get('field'))} }}"
+            )
+        if kind == "tpc.di.generators.FinwirePTSGenerator":
+            ref = node.find("reference")
+            reference = "None" if ref is None else (
+                f"Some(({rust_str(ref.get('table'))}, {rust_str(ref.get('field'))}))"
+            )
+            return (
+                f"Gen::FinwirePts {{ reference: {reference}, start: {num('startDate')}, "
+                f"end: {num('endDate')}, format: {rust_str(self.text(node, 'format'))}, "
+                f"update_id_offset: {self.num(self.props, self.text(node, 'updateIDOffset') or '0')} }}"
+            )
+        if kind == "tpc.di.generators.FoundingDateGenerator":
+            if node.find("endDate") is not None:
+                raise NotYet("FoundingDate <endDate> not supported yet")
+            start = datetime.strptime(self.text(node, "startDate").strip(), "%Y-%m-%d %H:%M:%S")
+            millis = int(start.replace(tzinfo=timezone.utc).timestamp() * 1000)
+            return (
+                f"Gen::FoundingDate {{ field: {self.field_names.index('PTS')}, start: {millis}, "
+                f"format: {rust_str(self.text(node, 'format'))} }}"
+            )
         raise NotYet(f"generator {node.tag} not supported yet")
+
+    def decimal_places(self, node: ET.Element) -> str:
+        """`<decimalPlaces>` of a decimal generator as `Some(n)`, or `None` when absent. Only
+        the default of rounding the plain value is supported, so a `roundPlainValue` that
+        evaluates to false is refused."""
+        places = node.find("decimalPlaces")
+        if places is None:
+            return "None"
+        flag = places.get("roundPlainValue")
+        if flag is not None:
+            name = re.fullmatch(r"\$\{(\w+)\}", flag.strip())
+            value = self.props.defs[name.group(1)][1] if name else flag
+            if float(value) == 0.0:
+                raise NotYet("decimalPlaces roundPlainValue=false not supported yet")
+        return f"Some({int(places.text)})"
 
     def reference(self, node: ET.Element, subs: list, plugin: bool) -> str:
         ref = node.find("reference")
@@ -358,7 +445,9 @@ class Schema:
         choose = {"sameChoiceAs": "SameChoiceAs", "random": "Random", "globalUnique": "GlobalUnique"}[
             node.get("choose")
         ]
-        frm = {"": "None", "sameTimeFrame": "SameTimeFrame"}[node.get("from", "")]
+        frm = {"": "None", "sameTimeFrame": "Same", "historical": "Historical"}[
+            node.get("from", "")
+        ]
         same = node.find("sameChoiceAs")
         same_rs = "None"
         if same is not None:
@@ -396,9 +485,11 @@ class Schema:
                 if len(children) != 1:
                     sys.exit(f"field {field.get('name')} has {len(children)} generators")
                 pct = self.num(self.props, field.get("updatePercentage", "100"))
+                size = (field.get("size") or "").strip()
+                self.field_size = int(size) if size else 0
                 fields.append(
-                    f"FieldDef {{ name: {rust_str(field.get('name'))}, update_percentage: {pct}, "
-                    f"generator: {self.gen(children[0])} }}"
+                    f"FieldDef {{ name: {rust_str(field.get('name'))}, size: {self.field_size}, "
+                    f"update_percentage: {pct}, generator: {self.gen(children[0])} }}"
                 )
             size = self.num(self.props, table.find("size").text)
             out.append(f"pub(super) static {snake(name).upper()}: TableDef = TableDef {{\n")

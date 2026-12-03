@@ -12,7 +12,7 @@ use super::{WrittenFile, write_files};
 
 const GOLDENS: &str = include_str!("../../../../tests/data/tpcdi_digen_sha256.json");
 
-/// The files this module writes, as `Batch1/...` golden keys.
+/// The files this module writes besides the quarterly `FINWIRE` ones, as golden keys.
 const FILES: [&str; 33] = [
     "Batch1/StatusType.txt",
     "Batch1/StatusType_audit.csv",
@@ -49,15 +49,29 @@ const FILES: [&str; 33] = [
     "Batch3/Account_audit.csv",
 ];
 
+/// Every file written: the ones above and the data and audit files of each quarter from
+/// `FINWIRE1967Q1` to `FINWIRE2017Q3`.
+fn files() -> Vec<String> {
+    let quarters = (0..203).flat_map(|n| {
+        let name = format!("Batch1/FINWIRE{}Q{}", 1967 + n / 4, n % 4 + 1);
+        [format!("{name}_audit.csv"), name]
+    });
+    FILES
+        .iter()
+        .map(|&name| name.to_owned())
+        .chain(quarters)
+        .collect()
+}
+
 fn golden(scale: u32) -> BTreeMap<String, (String, u64)> {
     let all: serde_json::Value = serde_json::from_str(GOLDENS).unwrap();
     let entries = all["scale_factors"][scale.to_string()].as_object().unwrap();
-    FILES
-        .iter()
-        .map(|&name| {
-            let entry = &entries[name];
+    files()
+        .into_iter()
+        .map(|name| {
+            let entry = &entries[&name];
             (
-                name.to_owned(),
+                name,
                 (
                     entry["sha256"].as_str().unwrap().to_owned(),
                     entry["rows"].as_u64().unwrap(),
@@ -85,9 +99,9 @@ fn assert_matches_goldens(scale: u32, threads: usize) {
     let expected = golden(scale);
     let (dir, written) = generate(scale, threads);
     let names: Vec<_> = written.iter().map(|f| f.path.as_str()).collect();
-    assert_eq!(names.len(), FILES.len());
-    for name in FILES {
-        assert!(names.contains(&name), "{name} was not written");
+    assert_eq!(names.len(), expected.len());
+    for name in expected.keys() {
+        assert!(names.contains(&name.as_str()), "{name} was not written");
     }
     for file in &written {
         let (sha, rows) = &expected[&file.path];

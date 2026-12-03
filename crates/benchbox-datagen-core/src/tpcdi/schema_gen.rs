@@ -11,6 +11,7 @@ pub(super) static STATUS_TYPE: TableDef = TableDef {
     fields: &[
         FieldDef {
             name: "st_id",
+            size: 4,
             update_percentage: |_| 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcEStatusId,
@@ -19,6 +20,7 @@ pub(super) static STATUS_TYPE: TableDef = TableDef {
         },
         FieldDef {
             name: "st_name",
+            size: 10,
             update_percentage: |_| 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcEStatusName,
@@ -36,6 +38,7 @@ pub(super) static TAX_RATE: TableDef = TableDef {
     fields: &[
         FieldDef {
             name: "tx_id",
+            size: 4,
             update_percentage: |_| 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcETaxrateId,
@@ -44,6 +47,7 @@ pub(super) static TAX_RATE: TableDef = TableDef {
         },
         FieldDef {
             name: "tx_name",
+            size: 50,
             update_percentage: |_| 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcETaxrateName,
@@ -52,6 +56,7 @@ pub(super) static TAX_RATE: TableDef = TableDef {
         },
         FieldDef {
             name: "tx_rate",
+            size: 5,
             update_percentage: |_| 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcETaxrateRate,
@@ -69,6 +74,7 @@ pub(super) static DATE: TableDef = TableDef {
     fields: &[
         FieldDef {
             name: "SK_DateID",
+            size: 8,
             update_percentage: |_| 100.0,
             generator: Gen::DateTime {
                 start: |p| p.date_begin_date,
@@ -80,6 +86,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "DateValue",
+            size: 20,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -89,6 +96,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "DateDesc",
+            size: 20,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -98,6 +106,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "CalendarYearID",
+            size: 4,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -107,6 +116,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "CalendarYearDesc",
+            size: 20,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -116,6 +126,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "CalendarQtrID",
+            size: 5,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -125,6 +136,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "CalendarQtrDesc",
+            size: 20,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -134,6 +146,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "CalendarMonthID",
+            size: 6,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -143,6 +156,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "CalendarMonthDesc",
+            size: 20,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -152,6 +166,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "CalendarWeekID",
+            size: 6,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -161,6 +176,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "CalendarWeekDesc",
+            size: 20,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -170,6 +186,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "DayOfWeekNum",
+            size: 1,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -179,6 +196,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "DayOfWeekDesc",
+            size: 10,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -188,6 +206,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "FiscalYearID",
+            size: 4,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -197,6 +216,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "FiscalYearDesc",
+            size: 20,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -206,6 +226,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "FiscalQtrID",
+            size: 5,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -215,6 +236,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "FiscalQtrDesc",
+            size: 20,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -224,6 +246,7 @@ pub(super) static DATE: TableDef = TableDef {
         },
         FieldDef {
             name: "HolidayFlag",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -242,6 +265,7 @@ pub(super) static TIME: TableDef = TableDef {
     fields: &[
         FieldDef {
             name: "SK_TimeID",
+            size: 8,
             update_percentage: |_| 100.0,
             generator: Gen::DateTime {
                 start: |p| p.first_batch_date_start,
@@ -253,6 +277,7 @@ pub(super) static TIME: TableDef = TableDef {
         },
         FieldDef {
             name: "TimeValue",
+            size: 20,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -262,6 +287,7 @@ pub(super) static TIME: TableDef = TableDef {
         },
         FieldDef {
             name: "HourID",
+            size: 2,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -271,6 +297,7 @@ pub(super) static TIME: TableDef = TableDef {
         },
         FieldDef {
             name: "HourDesc",
+            size: 20,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -280,6 +307,7 @@ pub(super) static TIME: TableDef = TableDef {
         },
         FieldDef {
             name: "MinuteID",
+            size: 2,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -289,6 +317,7 @@ pub(super) static TIME: TableDef = TableDef {
         },
         FieldDef {
             name: "MinuteDesc",
+            size: 20,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -298,6 +327,7 @@ pub(super) static TIME: TableDef = TableDef {
         },
         FieldDef {
             name: "SecondID",
+            size: 2,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -307,6 +337,7 @@ pub(super) static TIME: TableDef = TableDef {
         },
         FieldDef {
             name: "SecondDesc",
+            size: 20,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -316,6 +347,7 @@ pub(super) static TIME: TableDef = TableDef {
         },
         FieldDef {
             name: "MarketHoursFlag",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -325,6 +357,7 @@ pub(super) static TIME: TableDef = TableDef {
         },
         FieldDef {
             name: "OfficeHoursFlag",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::DetailFromDate {
                 field: 0,
@@ -348,6 +381,7 @@ pub(super) static BATCH_DATE: TableDef = TableDef {
     }),
     fields: &[FieldDef {
         name: "batchdate",
+        size: 0,
         update_percentage: |_| 100.0,
         generator: Gen::DateTime {
             start: |p| p.first_batch_date_start,
@@ -369,11 +403,13 @@ pub(super) static HR: TableDef = TableDef {
     fields: &[
         FieldDef {
             name: "employeeid",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::Id { min: 0 },
         },
         FieldDef {
             name: "managerid",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::Long {
                 min: |_| 1.0,
@@ -382,6 +418,7 @@ pub(super) static HR: TableDef = TableDef {
         },
         FieldDef {
             name: "employeefirstname",
+            size: 30,
             update_percentage: |_| 100.0,
             generator: Gen::DictList {
                 dict: Dict::FamilyNames,
@@ -390,6 +427,7 @@ pub(super) static HR: TableDef = TableDef {
         },
         FieldDef {
             name: "employeelastname",
+            size: 30,
             update_percentage: |_| 100.0,
             generator: Gen::DictList {
                 dict: Dict::GivenNames,
@@ -398,6 +436,7 @@ pub(super) static HR: TableDef = TableDef {
         },
         FieldDef {
             name: "employeemi",
+            size: 1,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |_| 0.25,
@@ -412,6 +451,7 @@ pub(super) static HR: TableDef = TableDef {
         },
         FieldDef {
             name: "employeejobcode",
+            size: 3,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -424,6 +464,7 @@ pub(super) static HR: TableDef = TableDef {
         },
         FieldDef {
             name: "employeebranch",
+            size: 30,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -438,6 +479,7 @@ pub(super) static HR: TableDef = TableDef {
         },
         FieldDef {
             name: "employeeoffice",
+            size: 30,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -455,6 +497,7 @@ pub(super) static HR: TableDef = TableDef {
         },
         FieldDef {
             name: "employeephone",
+            size: 30,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -486,6 +529,7 @@ pub(super) static CUSTOMER_MGMT_HELPER: TableDef = TableDef {
     fields: &[
         FieldDef {
             name: "ActionType",
+            size: 9,
             update_percentage: |_| 100.0,
             generator: Gen::CustMgmtAction {
                 labels: ["NEW", "UPDCUST", "INACT", "ADDACCT", "UPDACCT", "CLOSEACCT"],
@@ -493,6 +537,7 @@ pub(super) static CUSTOMER_MGMT_HELPER: TableDef = TableDef {
         },
         FieldDef {
             name: "ActionTS",
+            size: 25,
             update_percentage: |_| 100.0,
             generator: Gen::DateTime {
                 start: |p| p.cm_begin_date,
@@ -519,6 +564,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
     fields: &[
         FieldDef {
             name: "cdc_flag",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::UpdateAction {
                 labels: ["I", "U", "U"],
@@ -526,16 +572,19 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "cdc_dsn",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::CdcSequence,
         },
         FieldDef {
             name: "c_id",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::Id { min: 0 },
         },
         FieldDef {
             name: "c_tax_id",
+            size: 20,
             update_percentage: |_| 0.0,
             generator: Gen::SimpleFormatNumber {
                 format: "%d%d%d-%d%d-%d%d%d%d",
@@ -547,6 +596,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_st_id",
+            size: 4,
             update_percentage: |_| 100.0,
             generator: Gen::UpdateAction {
                 labels: ["ACTV", "ACTV", "INAC"],
@@ -554,6 +604,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_l_name",
+            size: 25,
             update_percentage: |_| 0.0,
             generator: Gen::DictList {
                 dict: Dict::FamilyNames,
@@ -562,6 +613,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_f_name",
+            size: 20,
             update_percentage: |_| 0.0,
             generator: Gen::DictList {
                 dict: Dict::GivenNames,
@@ -570,6 +622,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_m_name",
+            size: 1,
             update_percentage: |_| 0.0,
             generator: Gen::Null {
                 probability: |_| 0.25,
@@ -584,6 +637,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_gndr",
+            size: 1,
             update_percentage: |_| 0.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -613,6 +667,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_tier",
+            size: 0,
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -666,6 +721,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_dob",
+            size: 0,
             update_percentage: |_| 0.0,
             generator: Gen::Birthday {
                 table: "BatchDate",
@@ -676,6 +732,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_adline1",
+            size: 80,
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcEAddressLine1,
@@ -684,6 +741,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_adline2",
+            size: 80,
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.9,
@@ -697,6 +755,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_zipcode",
+            size: 12,
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcEZipCodeCode,
@@ -705,6 +764,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_city",
+            size: 25,
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcECities,
@@ -713,6 +773,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_state_prov",
+            size: 80,
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcEProvinces,
@@ -721,6 +782,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_ctry",
+            size: 80,
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Switch {
                 on: &Gen::CustMgmtAction {
@@ -770,6 +832,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_ctry_1",
+            size: 3,
             update_percentage: |p| p.c_field_update_pct * 0.5 * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.02,
@@ -790,6 +853,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_area_1",
+            size: 3,
             update_percentage: |p| p.c_field_update_pct * 0.5 * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.02,
@@ -808,6 +872,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_local_1",
+            size: 10,
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.02,
@@ -824,6 +889,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_ext_1",
+            size: 5,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |_| 0.02,
@@ -845,6 +911,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_ctry_2",
+            size: 3,
             update_percentage: |p| p.c_field_update_pct * 0.5 * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.25,
@@ -865,6 +932,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_area_2",
+            size: 3,
             update_percentage: |p| p.c_field_update_pct * 0.5 * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.25,
@@ -883,6 +951,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_local_2",
+            size: 10,
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.25,
@@ -899,6 +968,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_ext_2",
+            size: 5,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |_| 0.25,
@@ -920,6 +990,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_ctry_3",
+            size: 3,
             update_percentage: |p| p.c_field_update_pct * 0.5 * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.7,
@@ -940,6 +1011,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_area_3",
+            size: 3,
             update_percentage: |p| p.c_field_update_pct * 0.5 * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.7,
@@ -958,6 +1030,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_local_3",
+            size: 10,
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.7,
@@ -974,6 +1047,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_ext_3",
+            size: 5,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |_| 0.7,
@@ -995,6 +1069,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_email_1",
+            size: 50,
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::CustomerEmail {
                 dict: Dict::TpcEMailProvider,
@@ -1005,6 +1080,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_email_2",
+            size: 50,
             update_percentage: |p| p.c_field_update_pct * 100.0,
             generator: Gen::Null {
                 probability: |_| 0.5,
@@ -1020,6 +1096,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_lcl_tx_id",
+            size: 4,
             update_percentage: |_| 0.0,
             generator: Gen::DictList {
                 dict: Dict::TpcETaxrateId,
@@ -1028,6 +1105,7 @@ pub(super) static CUSTOMER: TableDef = TableDef {
         },
         FieldDef {
             name: "c_nat_tx_id",
+            size: 4,
             update_percentage: |_| 0.0,
             generator: Gen::DictList {
                 dict: Dict::TpcETaxrateId,
@@ -1051,6 +1129,7 @@ pub(super) static ACCOUNT: TableDef = TableDef {
     fields: &[
         FieldDef {
             name: "cdc_flag",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::CustMgmtAction {
                 labels: ["I", "U", "U", "I", "U", "U"],
@@ -1058,16 +1137,19 @@ pub(super) static ACCOUNT: TableDef = TableDef {
         },
         FieldDef {
             name: "cdc_dsn",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::CdcSequence,
         },
         FieldDef {
             name: "ca_id",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::Id { min: 0 },
         },
         FieldDef {
             name: "ca_b_id",
+            size: 0,
             update_percentage: |p| p.a_field_update_pct * 100.0,
             generator: Gen::RandomBroker {
                 table: "HR",
@@ -1076,11 +1158,13 @@ pub(super) static ACCOUNT: TableDef = TableDef {
         },
         FieldDef {
             name: "ca_c_id",
+            size: 0,
             update_percentage: |_| 0.0,
             generator: Gen::CustomerId,
         },
         FieldDef {
             name: "ca_name",
+            size: 50,
             update_percentage: |p| p.a_field_update_pct * 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -1095,6 +1179,7 @@ pub(super) static ACCOUNT: TableDef = TableDef {
         },
         FieldDef {
             name: "ca_tax_st",
+            size: 0,
             update_percentage: |p| p.a_field_update_pct * 100.0,
             generator: Gen::Probability {
                 choices: &[
@@ -1106,6 +1191,7 @@ pub(super) static ACCOUNT: TableDef = TableDef {
         },
         FieldDef {
             name: "ca_st_id",
+            size: 4,
             update_percentage: |_| 100.0,
             generator: Gen::CustMgmtAction {
                 labels: ["ACTV", "ACTV", "INAC", "ACTV", "ACTV", "INAC"],
@@ -1128,11 +1214,13 @@ pub(super) static PROSPECT: TableDef = TableDef {
     fields: &[
         FieldDef {
             name: "agencyid",
+            size: 30,
             update_percentage: |_| 0.0,
             generator: Gen::ProspectAgencyId { field: 1 },
         },
         FieldDef {
             name: "lastname",
+            size: 30,
             update_percentage: |_| 0.0,
             generator: Gen::Sequential {
                 subs: &[
@@ -1140,7 +1228,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
                         table: Some("Customer"),
                         field: "c_l_name",
                         choose: Choose::GlobalUnique,
-                        from: TimeFrame::SameTimeFrame,
+                        from: TimeFrame::Same,
                         update_id_offset: |p| p.cm_update_last_id,
                         same_choice_as: None,
                         inner: Some(&Gen::RandomAString {
@@ -1181,6 +1269,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "firstname",
+            size: 30,
             update_percentage: |_| 0.0,
             generator: Gen::Sequential {
                 subs: &[
@@ -1229,6 +1318,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "middleinitial",
+            size: 1,
             update_percentage: |_| 100.0,
             generator: Gen::Reference(RefDef {
                 table: Some("Customer"),
@@ -1253,6 +1343,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "gender",
+            size: 1,
             update_percentage: |_| 100.0,
             generator: Gen::Reference(RefDef {
                 table: Some("Customer"),
@@ -1292,6 +1383,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "addressline1",
+            size: 80,
             update_percentage: |_| 0.0,
             generator: Gen::Sequential {
                 subs: &[
@@ -1345,6 +1437,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "addressline2",
+            size: 80,
             update_percentage: |_| 0.0,
             generator: Gen::Sequential {
                 subs: &[
@@ -1398,6 +1491,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "postalcode",
+            size: 12,
             update_percentage: |_| 0.0,
             generator: Gen::Sequential {
                 subs: &[
@@ -1451,6 +1545,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "city",
+            size: 25,
             update_percentage: |_| 100.0,
             generator: Gen::Reference(RefDef {
                 table: Some("Customer"),
@@ -1463,7 +1558,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
                     table: Some("Customer"),
                     field: "c_city",
                     choose: Choose::Random,
-                    from: TimeFrame::SameTimeFrame,
+                    from: TimeFrame::Same,
                     update_id_offset: |p| p.cm_update_last_id,
                     same_choice_as: None,
                     inner: None,
@@ -1476,6 +1571,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "state",
+            size: 80,
             update_percentage: |_| 100.0,
             generator: Gen::Reference(RefDef {
                 table: Some("Customer"),
@@ -1501,6 +1597,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "country",
+            size: 80,
             update_percentage: |_| 100.0,
             generator: Gen::Reference(RefDef {
                 table: Some("Customer"),
@@ -1531,6 +1628,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "phone",
+            size: 30,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -1547,6 +1645,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "income",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -1560,6 +1659,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "numbercars",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -1573,6 +1673,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "numberchildren",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -1586,6 +1687,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "maritalstatus",
+            size: 1,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -1604,6 +1706,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "age",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -1617,6 +1720,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "creditrating",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -1630,6 +1734,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "ownorrentflag",
+            size: 1,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -1646,6 +1751,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "employer",
+            size: 30,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -1659,6 +1765,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "numbercreditcards",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -1672,6 +1779,7 @@ pub(super) static PROSPECT: TableDef = TableDef {
         },
         FieldDef {
             name: "Networth",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::Null {
                 probability: |p| p.percent_null,
@@ -1694,6 +1802,7 @@ pub(super) static INDUSTRY: TableDef = TableDef {
     fields: &[
         FieldDef {
             name: "in_id",
+            size: 2,
             update_percentage: |_| 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcEIndustryId,
@@ -1702,6 +1811,7 @@ pub(super) static INDUSTRY: TableDef = TableDef {
         },
         FieldDef {
             name: "in_name",
+            size: 50,
             update_percentage: |_| 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcEIndustryName,
@@ -1710,10 +1820,834 @@ pub(super) static INDUSTRY: TableDef = TableDef {
         },
         FieldDef {
             name: "in_sc_id",
+            size: 4,
             update_percentage: |_| 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcEIndustryScId,
                 disable_rng: false,
+            },
+        },
+    ],
+};
+
+pub(super) static FINWIRE_CMP: TableDef = TableDef {
+    name: "FINWIRE-cmp",
+    id: 12,
+    size: |p| p.fw_cmp_hist_size,
+    update: Some(UpdateDef {
+        new_percentage: |p| p.fw_cmp_new_percentage,
+        change_percentage: |p| p.fw_cmp_change_percentage,
+        delete_percentage: |p| p.fw_cmp_delete_percentage,
+        min_update_size: |p| p.fw_cmp_min_update_size,
+        update_last_id: |p| p.fw_cmp_update_last_id,
+    }),
+    fields: &[
+        FieldDef {
+            name: "PTS",
+            size: 15,
+            update_percentage: |_| 100.0,
+            generator: Gen::FinwirePts {
+                reference: None,
+                start: |p| p.fw_begin_date,
+                end: |p| p.fw_end_date,
+                format: "yyyyMMdd-HHmmss",
+                update_id_offset: |_| 0.0,
+            },
+        },
+        FieldDef {
+            name: "RecType",
+            size: 3,
+            update_percentage: |_| 0.0,
+            generator: Gen::StaticValue { value: Some("CMP") },
+        },
+        FieldDef {
+            name: "CompanyName",
+            size: 60,
+            update_percentage: |_| 0.0,
+            generator: Gen::RandomAString {
+                min: |_| 15.0,
+                max: |_| 60.0,
+                characters: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+            },
+        },
+        FieldDef {
+            name: "CIK",
+            size: 10,
+            update_percentage: |_| 0.0,
+            generator: Gen::Padding {
+                size: |_| 10.0,
+                character: '0',
+                pad_to_left: true,
+                inner: &Gen::Id { min: 0 },
+            },
+        },
+        FieldDef {
+            name: "Status",
+            size: 4,
+            update_percentage: |_| 100.0,
+            generator: Gen::UpdateAction {
+                labels: ["ACTV", "ACTV", "INAC"],
+            },
+        },
+        FieldDef {
+            name: "IndustryID",
+            size: 2,
+            update_percentage: |_| 2.0,
+            generator: Gen::Reference(RefDef {
+                table: Some("Industry"),
+                field: "in_id",
+                choose: Choose::Random,
+                from: TimeFrame::Historical,
+                update_id_offset: |_| 0.0,
+                same_choice_as: None,
+                inner: None,
+                id: None,
+                marks_match: false,
+            }),
+        },
+        FieldDef {
+            name: "SPrating",
+            size: 4,
+            update_percentage: |_| 0.0,
+            generator: Gen::Probability {
+                choices: &[
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("AAA") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("AA") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("AA+") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("AA-") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("A") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("A+") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("A-") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("BBB") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue {
+                            value: Some("BBB+"),
+                        },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue {
+                            value: Some("BBB-"),
+                        },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("BB") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("BB+") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("BB-") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("B") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("B+") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("B-") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("CCC") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue {
+                            value: Some("CCC+"),
+                        },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue {
+                            value: Some("CCC-"),
+                        },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("CC") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("C") },
+                    ),
+                    (
+                        |p| (1.0 - p.fwsp_rating_err_pct) / 22.0,
+                        Gen::StaticValue { value: Some("D") },
+                    ),
+                    (
+                        |p| p.fwsp_rating_err_pct,
+                        Gen::RandomAString {
+                            min: |_| 1.0,
+                            max: |_| 4.0,
+                            characters: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+                        },
+                    ),
+                ],
+            },
+        },
+        FieldDef {
+            name: "FoundingDate",
+            size: 8,
+            update_percentage: |_| 0.0,
+            generator: Gen::Null {
+                probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
+                inner: &Gen::FoundingDate {
+                    field: 0,
+                    start: -3786825600000,
+                    format: "yyyyMMdd",
+                },
+            },
+        },
+        FieldDef {
+            name: "AddrLine1",
+            size: 80,
+            update_percentage: |_| 0.0,
+            generator: Gen::DictList {
+                dict: Dict::TpcEAddressLine1,
+                disable_rng: false,
+            },
+        },
+        FieldDef {
+            name: "AddrLine2",
+            size: 80,
+            update_percentage: |_| 0.0,
+            generator: Gen::Null {
+                probability: |_| 0.9,
+                same_choice_as: None,
+                id: None,
+                inner: &Gen::DictList {
+                    dict: Dict::TpcEAddressLine2,
+                    disable_rng: false,
+                },
+            },
+        },
+        FieldDef {
+            name: "PostalCode",
+            size: 12,
+            update_percentage: |_| 0.0,
+            generator: Gen::DictList {
+                dict: Dict::TpcEZipCodeCode,
+                disable_rng: false,
+            },
+        },
+        FieldDef {
+            name: "City",
+            size: 25,
+            update_percentage: |_| 0.0,
+            generator: Gen::DictList {
+                dict: Dict::TpcECities,
+                disable_rng: false,
+            },
+        },
+        FieldDef {
+            name: "StateProvince",
+            size: 20,
+            update_percentage: |_| 0.0,
+            generator: Gen::DictList {
+                dict: Dict::TpcEProvinces,
+                disable_rng: false,
+            },
+        },
+        FieldDef {
+            name: "Country",
+            size: 24,
+            update_percentage: |_| 0.0,
+            generator: Gen::Null {
+                probability: |p| p.percent_null,
+                same_choice_as: None,
+                id: None,
+                inner: &Gen::Probability {
+                    choices: &[
+                        (
+                            |_| 0.8,
+                            Gen::StaticValue {
+                                value: Some("United States of America"),
+                            },
+                        ),
+                        (
+                            |_| 0.2,
+                            Gen::StaticValue {
+                                value: Some("Canada"),
+                            },
+                        ),
+                    ],
+                },
+            },
+        },
+        FieldDef {
+            name: "CEOname",
+            size: 46,
+            update_percentage: |_| 0.0,
+            generator: Gen::DictList {
+                dict: Dict::TpcELastNames,
+                disable_rng: false,
+            },
+        },
+        FieldDef {
+            name: "Description",
+            size: 150,
+            update_percentage: |_| 0.0,
+            generator: Gen::RandomAString {
+                min: |_| 10.0,
+                max: |_| 150.0,
+                characters: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz ",
+            },
+        },
+    ],
+};
+
+pub(super) static FINWIRE_SEC: TableDef = TableDef {
+    name: "FINWIRE-sec",
+    id: 13,
+    size: |p| p.fw_sec_hist_size,
+    update: Some(UpdateDef {
+        new_percentage: |_| 97.0,
+        change_percentage: |_| 1.0,
+        delete_percentage: |_| 2.0,
+        min_update_size: |p| p.fw_sec_min_update_size,
+        update_last_id: |p| p.fw_sec_update_last_id,
+    }),
+    fields: &[
+        FieldDef {
+            name: "PTS",
+            size: 15,
+            update_percentage: |_| 100.0,
+            generator: Gen::FinwirePts {
+                reference: Some(("FINWIRE-cmp", "PTS")),
+                start: |p| p.fw_begin_date,
+                end: |p| p.fw_end_date,
+                format: "yyyyMMdd-HHmmss",
+                update_id_offset: |_| 1.0,
+            },
+        },
+        FieldDef {
+            name: "RecType",
+            size: 3,
+            update_percentage: |_| 100.0,
+            generator: Gen::StaticValue { value: Some("SEC") },
+        },
+        FieldDef {
+            name: "Symbol",
+            size: 15,
+            update_percentage: |_| 0.0,
+            generator: Gen::ConvertNumber {
+                size: |_| 15.0,
+                characters: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                inner: &Gen::Id { min: 0 },
+            },
+        },
+        FieldDef {
+            name: "IssueType",
+            size: 6,
+            update_percentage: |_| 100.0,
+            generator: Gen::Probability {
+                choices: &[
+                    (
+                        |_| 0.73,
+                        Gen::StaticValue {
+                            value: Some("COMMON"),
+                        },
+                    ),
+                    (
+                        |_| 0.15,
+                        Gen::StaticValue {
+                            value: Some("PREF_A"),
+                        },
+                    ),
+                    (
+                        |_| 0.07,
+                        Gen::StaticValue {
+                            value: Some("PREF_B"),
+                        },
+                    ),
+                    (
+                        |_| 0.04,
+                        Gen::StaticValue {
+                            value: Some("PREF_C"),
+                        },
+                    ),
+                    (
+                        |_| 0.01,
+                        Gen::StaticValue {
+                            value: Some("PREF_D"),
+                        },
+                    ),
+                ],
+            },
+        },
+        FieldDef {
+            name: "Status",
+            size: 4,
+            update_percentage: |_| 100.0,
+            generator: Gen::UpdateAction {
+                labels: ["ACTV", "ACTV", "INAC"],
+            },
+        },
+        FieldDef {
+            name: "Name",
+            size: 70,
+            update_percentage: |_| 100.0,
+            generator: Gen::RandomAString {
+                min: |_| 10.0,
+                max: |_| 70.0,
+                characters: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz ",
+            },
+        },
+        FieldDef {
+            name: "ExID",
+            size: 6,
+            update_percentage: |_| 100.0,
+            generator: Gen::Probability {
+                choices: &[
+                    (
+                        |_| 0.25,
+                        Gen::StaticValue {
+                            value: Some("NYSE"),
+                        },
+                    ),
+                    (
+                        |_| 0.25,
+                        Gen::StaticValue {
+                            value: Some("NASDAQ"),
+                        },
+                    ),
+                    (
+                        |_| 0.25,
+                        Gen::StaticValue {
+                            value: Some("AMEX"),
+                        },
+                    ),
+                    (|_| 0.25, Gen::StaticValue { value: Some("PCX") }),
+                ],
+            },
+        },
+        FieldDef {
+            name: "ShOut",
+            size: 13,
+            update_percentage: |_| 100.0,
+            generator: Gen::Long {
+                min: |_| 100000.0,
+                max: |_| 1000000000.0,
+            },
+        },
+        FieldDef {
+            name: "FirstTradeDate",
+            size: 8,
+            update_percentage: |_| 100.0,
+            generator: Gen::FoundingDate {
+                field: 0,
+                start: -3786825600000,
+                format: "yyyyMMdd",
+            },
+        },
+        FieldDef {
+            name: "FirstTradeExchg",
+            size: 8,
+            update_percentage: |_| 100.0,
+            generator: Gen::FoundingDate {
+                field: 0,
+                start: -3786825600000,
+                format: "yyyyMMdd",
+            },
+        },
+        FieldDef {
+            name: "Dividend",
+            size: 12,
+            update_percentage: |_| 100.0,
+            generator: Gen::Padding {
+                size: |_| 12.0,
+                character: ' ',
+                pad_to_left: true,
+                inner: &Gen::Double {
+                    min: |_| 0.0,
+                    max: |_| 3.0,
+                    places: Some(2),
+                },
+            },
+        },
+        FieldDef {
+            name: "CoNameOrCIK",
+            size: 0,
+            update_percentage: |_| 100.0,
+            generator: Gen::Probability {
+                choices: &[
+                    (
+                        |p| p.fwcik_pct,
+                        Gen::Padding {
+                            size: |_| 10.0,
+                            character: ' ',
+                            pad_to_left: false,
+                            inner: &Gen::Reference(RefDef {
+                                table: Some("FINWIRE-cmp"),
+                                field: "CIK",
+                                choose: Choose::Random,
+                                from: TimeFrame::Same,
+                                update_id_offset: |_| 0.0,
+                                same_choice_as: None,
+                                inner: None,
+                                id: None,
+                                marks_match: false,
+                            }),
+                        },
+                    ),
+                    (
+                        |p| 1.0 - p.fwcik_pct,
+                        Gen::Padding {
+                            size: |_| 60.0,
+                            character: ' ',
+                            pad_to_left: false,
+                            inner: &Gen::Reference(RefDef {
+                                table: Some("FINWIRE-cmp"),
+                                field: "CompanyName",
+                                choose: Choose::Random,
+                                from: TimeFrame::Same,
+                                update_id_offset: |_| 0.0,
+                                same_choice_as: None,
+                                inner: None,
+                                id: None,
+                                marks_match: false,
+                            }),
+                        },
+                    ),
+                ],
+            },
+        },
+    ],
+};
+
+pub(super) static FINWIRE_FIN: TableDef = TableDef {
+    name: "FINWIRE-fin",
+    id: 14,
+    size: |p| p.fw_fin_hist_size,
+    update: Some(UpdateDef {
+        new_percentage: |p| p.fw_fin_new_percentage,
+        change_percentage: |p| p.fw_fin_change_percentage,
+        delete_percentage: |p| p.fw_fin_delete_percentage,
+        min_update_size: |p| p.fw_fin_min_update_size,
+        update_last_id: |p| p.fw_fin_update_last_id,
+    }),
+    fields: &[
+        FieldDef {
+            name: "PTS",
+            size: 15,
+            update_percentage: |_| 100.0,
+            generator: Gen::FinwirePts {
+                reference: Some(("FINWIRE-cmp", "PTS")),
+                start: |p| p.fw_begin_date,
+                end: |p| p.fw_end_date,
+                format: "yyyyMMdd-HHmmss",
+                update_id_offset: |_| 1.0,
+            },
+        },
+        FieldDef {
+            name: "RecType",
+            size: 3,
+            update_percentage: |_| 0.0,
+            generator: Gen::StaticValue { value: Some("FIN") },
+        },
+        FieldDef {
+            name: "Year",
+            size: 4,
+            update_percentage: |_| 0.0,
+            generator: Gen::DetailFromDate {
+                field: 0,
+                format: "yyyy",
+                fiscal: false,
+            },
+        },
+        FieldDef {
+            name: "Quarter",
+            size: 1,
+            update_percentage: |_| 0.0,
+            generator: Gen::DetailFromDate {
+                field: 0,
+                format: "'QUARTER_OF_YEAR'",
+                fiscal: false,
+            },
+        },
+        FieldDef {
+            name: "QtrStartDate",
+            size: 8,
+            update_percentage: |_| 0.0,
+            generator: Gen::Switch {
+                on: &Gen::OtherFieldValue { field: 3 },
+                cases: &[
+                    (
+                        "1",
+                        Gen::PrePostfix {
+                            prefix: None,
+                            postfix: Some("0101"),
+                            inner: &Gen::OtherFieldValue { field: 2 },
+                        },
+                    ),
+                    (
+                        "2",
+                        Gen::PrePostfix {
+                            prefix: None,
+                            postfix: Some("0401"),
+                            inner: &Gen::OtherFieldValue { field: 2 },
+                        },
+                    ),
+                    (
+                        "3",
+                        Gen::PrePostfix {
+                            prefix: None,
+                            postfix: Some("0701"),
+                            inner: &Gen::OtherFieldValue { field: 2 },
+                        },
+                    ),
+                    (
+                        "4",
+                        Gen::PrePostfix {
+                            prefix: None,
+                            postfix: Some("1001"),
+                            inner: &Gen::OtherFieldValue { field: 2 },
+                        },
+                    ),
+                ],
+                default: Some(&Gen::StaticValue {
+                    value: Some("An error has occured"),
+                }),
+            },
+        },
+        FieldDef {
+            name: "PostingDate",
+            size: 8,
+            update_percentage: |_| 0.0,
+            generator: Gen::DetailFromDate {
+                field: 0,
+                format: "yyyyMMdd",
+                fiscal: false,
+            },
+        },
+        FieldDef {
+            name: "Revenue",
+            size: 17,
+            update_percentage: |_| 0.0,
+            generator: Gen::Padding {
+                size: |_| 17.0,
+                character: ' ',
+                pad_to_left: true,
+                inner: &Gen::Double {
+                    min: |_| 1.0,
+                    max: |_| 10000000000.0,
+                    places: Some(2),
+                },
+            },
+        },
+        FieldDef {
+            name: "Earnings",
+            size: 17,
+            update_percentage: |_| 0.0,
+            generator: Gen::Padding {
+                size: |_| 17.0,
+                character: ' ',
+                pad_to_left: true,
+                inner: &Gen::Compute {
+                    operator: '*',
+                    left: &Gen::Double {
+                        min: |_| 0.0,
+                        max: |_| 0.7,
+                        places: None,
+                    },
+                    right: &Gen::OtherFieldValue { field: 6 },
+                    places: Some(2),
+                },
+            },
+        },
+        FieldDef {
+            name: "EPS",
+            size: 12,
+            update_percentage: |_| 0.0,
+            generator: Gen::Padding {
+                size: |_| 12.0,
+                character: ' ',
+                pad_to_left: true,
+                inner: &Gen::Compute {
+                    operator: '/',
+                    left: &Gen::OtherFieldValue { field: 7 },
+                    right: &Gen::OtherFieldValue { field: 14 },
+                    places: Some(2),
+                },
+            },
+        },
+        FieldDef {
+            name: "DilutedEPS",
+            size: 12,
+            update_percentage: |_| 0.0,
+            generator: Gen::Padding {
+                size: |_| 12.0,
+                character: ' ',
+                pad_to_left: true,
+                inner: &Gen::Compute {
+                    operator: '/',
+                    left: &Gen::OtherFieldValue { field: 7 },
+                    right: &Gen::OtherFieldValue { field: 15 },
+                    places: Some(2),
+                },
+            },
+        },
+        FieldDef {
+            name: "Margin",
+            size: 12,
+            update_percentage: |_| 0.0,
+            generator: Gen::Padding {
+                size: |_| 12.0,
+                character: ' ',
+                pad_to_left: true,
+                inner: &Gen::Compute {
+                    operator: '/',
+                    left: &Gen::OtherFieldValue { field: 7 },
+                    right: &Gen::OtherFieldValue { field: 6 },
+                    places: Some(2),
+                },
+            },
+        },
+        FieldDef {
+            name: "Inventory",
+            size: 17,
+            update_percentage: |_| 0.0,
+            generator: Gen::Padding {
+                size: |_| 17.0,
+                character: ' ',
+                pad_to_left: true,
+                inner: &Gen::Double {
+                    min: |_| 0.0,
+                    max: |_| 1000000000.0,
+                    places: Some(2),
+                },
+            },
+        },
+        FieldDef {
+            name: "Assets",
+            size: 17,
+            update_percentage: |_| 0.0,
+            generator: Gen::Padding {
+                size: |_| 17.0,
+                character: ' ',
+                pad_to_left: true,
+                inner: &Gen::Double {
+                    min: |_| 0.0,
+                    max: |_| 1000000000000.0,
+                    places: Some(2),
+                },
+            },
+        },
+        FieldDef {
+            name: "Liabilities",
+            size: 17,
+            update_percentage: |_| 0.0,
+            generator: Gen::Padding {
+                size: |_| 17.0,
+                character: ' ',
+                pad_to_left: true,
+                inner: &Gen::Double {
+                    min: |_| 0.0,
+                    max: |_| 10000000000.0,
+                    places: Some(2),
+                },
+            },
+        },
+        FieldDef {
+            name: "ShOut",
+            size: 13,
+            update_percentage: |_| 0.0,
+            generator: Gen::Padding {
+                size: |_| 13.0,
+                character: ' ',
+                pad_to_left: true,
+                inner: &Gen::Long {
+                    min: |_| 100000.0,
+                    max: |_| 1000000000.0,
+                },
+            },
+        },
+        FieldDef {
+            name: "DilutedShOut",
+            size: 13,
+            update_percentage: |_| 0.0,
+            generator: Gen::Padding {
+                size: |_| 13.0,
+                character: ' ',
+                pad_to_left: true,
+                inner: &Gen::Compute {
+                    operator: '*',
+                    left: &Gen::Double {
+                        min: |_| 1.0,
+                        max: |_| 1.2,
+                        places: None,
+                    },
+                    right: &Gen::OtherFieldValue { field: 14 },
+                    places: Some(0),
+                },
+            },
+        },
+        FieldDef {
+            name: "CoNameOrCIK",
+            size: 0,
+            update_percentage: |_| 100.0,
+            generator: Gen::Probability {
+                choices: &[
+                    (
+                        |p| p.fwcik_pct,
+                        Gen::Padding {
+                            size: |_| 10.0,
+                            character: ' ',
+                            pad_to_left: false,
+                            inner: &Gen::PermutationReference {
+                                table: "FINWIRE-cmp",
+                                field: "CIK",
+                            },
+                        },
+                    ),
+                    (
+                        |p| 1.0 - p.fwcik_pct,
+                        Gen::Padding {
+                            size: |_| 60.0,
+                            character: ' ',
+                            pad_to_left: false,
+                            inner: &Gen::PermutationReference {
+                                table: "FINWIRE-cmp",
+                                field: "CompanyName",
+                            },
+                        },
+                    ),
+                ],
             },
         },
     ],
@@ -1727,6 +2661,7 @@ pub(super) static TRADE_TYPE: TableDef = TableDef {
     fields: &[
         FieldDef {
             name: "tt_id",
+            size: 3,
             update_percentage: |_| 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcETradetypeId,
@@ -1735,6 +2670,7 @@ pub(super) static TRADE_TYPE: TableDef = TableDef {
         },
         FieldDef {
             name: "tt_name",
+            size: 12,
             update_percentage: |_| 100.0,
             generator: Gen::DictList {
                 dict: Dict::TpcETradetypeName,
@@ -1743,6 +2679,7 @@ pub(super) static TRADE_TYPE: TableDef = TableDef {
         },
         FieldDef {
             name: "tt_is_sell",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::Switch {
                 on: &Gen::OtherFieldValue { field: 1 },
@@ -1757,6 +2694,7 @@ pub(super) static TRADE_TYPE: TableDef = TableDef {
         },
         FieldDef {
             name: "tt_is_mrkt",
+            size: 0,
             update_percentage: |_| 100.0,
             generator: Gen::Switch {
                 on: &Gen::OtherFieldValue { field: 1 },
