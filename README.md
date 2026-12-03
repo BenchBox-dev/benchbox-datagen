@@ -16,7 +16,7 @@ The library is built in stages:
 3. SSB
 4. The BenchBox synthetic generators (`h2odb`, `tsbs_devops`, `clickbench`,
    `tpch_skew`, `vector_search`, `coffeeshop`, `joinorder_synthetic`,
-   `amplab`)
+   `amplab`, `nyctaxi`, `flightdata`)
 
 TPC generation depends on the upstream Apache-2.0 crates from
 [`datafusion-contrib/tpcgen-rs`](https://github.com/datafusion-contrib/tpcgen-rs),
@@ -24,7 +24,7 @@ pinned by exact version. This project does not fork them: fixes go upstream, and
 patch carried until upstream releases it is listed under
 [Carried upstream patches](#carried-upstream-patches).
 
-Today the library generates TPC-H (all eight tables, any scale factor), TPC-DS (the 24 benchmark tables at scale factors below 1 and at integer scale factors of 1 or more, in `CompatMode::C`, byte-identical to the bundled patched `dsdgen`), SSB (all five tables, any scale factor), `amplab` (all three tables, any scale factor), `clickbench` (the `hits` table, any scale factor), `coffeeshop` (all three tables, any scale factor), `h2odb` (the `trips` table, any scale factor), `joinorder_synthetic` (all 21 tables, any scale factor), `tpch_skew` (all eight tables, any scale factor), `tsbs_devops` (all five tables, any scale factor), and `vector_search` (both tables, any scale factor) as
+Today the library generates TPC-H (all eight tables, any scale factor), TPC-DS (the 24 benchmark tables at scale factors below 1 and at integer scale factors of 1 or more, in `CompatMode::C`, byte-identical to the bundled patched `dsdgen`), SSB (all five tables, any scale factor), `amplab` (all three tables, any scale factor), `clickbench` (the `hits` table, any scale factor), `coffeeshop` (all three tables, any scale factor), `flightdata` (all three tables, any scale factor), `h2odb` (the `trips` table, any scale factor), `joinorder_synthetic` (all 21 tables, any scale factor), `nyctaxi` (all five tables, any scale factor), `tpch_skew` (all eight tables, any scale factor), `tsbs_devops` (all five tables, any scale factor), and `vector_search` (both tables, any scale factor) as
 Arrow record batches or as files, and reports exact per-table row counts. Output
 carries BenchBox's Arrow types (`int64`, `decimal128(15, 2)`, `date32`, `utf8`,
 `NOT NULL` columns non-nullable). Delimited output is byte-identical to the
@@ -511,6 +511,99 @@ boundary and signed URL and destination ID arithmetic.
 `tools/synthetic_configs/amplab.py`) produces the legacy-versus-library
 comparison and the query agreement that gate the frozen goldens in
 `crates/benchbox-datagen-core/tests/amplab.rs`; the rules are those of SSB.
+
+### NYC Taxi
+
+Tables, columns, types, file names and the comma-separated CSV layout (a header
+row, `trip_id` first, timestamps as `YYYY-MM-DD HH:MM:SS`, money with two
+decimals) follow BenchBox's legacy synthetic path, `_generate_synthetic_month`
+in `benchbox/core/nyctaxi/downloader.py` (used when the TLC Parquet files
+cannot be downloaded), for the four trip tables, plus the vendored
+`taxi_zones` lookup. Only the random stream changed. The library emits every
+table the legacy benchmark can enable (`taxi_types`); a loader that only wants
+yellow trips reads `taxi_zones.csv` and `trips.csv`.
+
+With `rate = min(1, SF / 10)` (the legacy `sample_rate`), each month holds
+`max(minimum, floor(monthly * rate * 100))` trips and the table holds that
+many for every month of 2019 (February to December for `hvfhv_trips`, the
+first month the TLC published them):
+
+| Table | `monthly` | `minimum` | Months | Rows at `SF 1` |
+| :--- | ---: | ---: | ---: | ---: |
+| `taxi_zones` | 265 rows, every scale factor | | | 265 |
+| `trips` (yellow) | 10,000 | 100 | 12 | 1,200,000 |
+| `green_trips` | 2,000 | 50 | 12 | 240,000 |
+| `hvfhv_trips` | 25,000 | 100 | 11 | 2,750,000 |
+| `fhv_trips` | 1,000 | 25 | 12 | 120,000 |
+
+Row counts saturate at `SF 10` (`rate = 1`), as in legacy. `trip_id` runs from 0
+(legacy starts its counter at 0) and `key_ranges` reports it, plus
+`taxi_zones.location_id` 1 to 265; the zone columns of the trip tables are not
+reported because a small table need not cover every zone.
+
+Each trip draws its pickup hour from the legacy per-type hour list, a minute
+and a day of 1 to 28, and a uniformly random month, so the rows are not
+ordered by time (legacy draws `month` the same way). Durations are
+`offset + Exponential(scale)` minutes and distances `max(0.1, Exponential(scale))`
+miles, with the legacy offsets and scales per type; `Exponential` is
+`-scale * ln(1 - u)` through the pinned `libm` crate. Fares, extras, tips, tolls,
+surcharges and totals use the legacy formulas and thresholds (yellow total
+`1.2 * fare`, green `1.18 * fare`, HVFHV `bcf` 2.5%, `sales_tax` 8.9%, `driver_pay`
+60% of the base fare, the 15% surge multiplier and the 55/30/10/5 licence mix)
+and are rounded to two decimals when generated, so the Parquet values and the
+delimited text agree. Yellow and green pickup and dropoff zones come from the
+legacy popular-zone and outer-borough lists; HVFHV and FHV zones are uniform
+over 1 to 262. `passenger_count` and `rate_code_id` are `double` columns that
+print without a decimal point, as in legacy.
+
+Native generation supports the legacy defaults only: year 2019 with all months,
+and every table always present. The `year`, `months` and `taxi_types` overrides
+cannot be expressed through the library's `(scale factor, seed)` interface.
+`tools/synthetic_acceptance.py nyctaxi ...` (config in
+`tools/synthetic_configs/nyctaxi.py`) drives the legacy downloaders with the
+Parquet fetch disabled so that every month is synthetic, and gates the frozen
+goldens in `crates/benchbox-datagen-core/tests/nyctaxi.rs`.
+
+### FlightData
+
+Tables, columns, types and the CSV layout (`flights.csv`, `airlines.csv`,
+`airports.csv`, header rows, ISO dates, empty fields for NULLs) follow BenchBox's
+legacy synthetic path, `_generate_synthetic_month` in
+`benchbox/core/flightdata/downloader.py`. The two reference tables are the
+legacy `reference_data` files, vendored under
+`crates/benchbox-datagen-core/src/synthetic/flightdata_data/`.
+
+The month window is the legacy one: the latest `max(1, round(41 * SF))` months
+ending December 2024, newest first, skipping the months BTS never published
+(January to September 1987 and 1990 to 1999), so the window stops growing at
+327 months (about `SF 8`). Every day of every month holds
+`daily` flights on weekdays and `floor(0.85 * daily)` on Saturday and Sunday,
+where `daily` is uniform in 18,000 to 25,000 (5,000 to 12,000 in 2020, 12,000
+to 18,000 in 2021). Legacy draws `daily` from its seeded generator per month;
+the library derives it from the year and month alone, so the `flights` row
+count is a closed form of the scale factor that does not depend on the seed.
+`flight_id` runs from 1 in window order, and `key_ranges` reports it.
+
+Each flight draws a carrier from ten, an origin from thirty airports and a
+different destination, then the legacy schedule, cancellation (3% in
+December to February, 1.5% otherwise), delay mixture (22% exponential with mean
+25 minutes capped at 300, else uniform -10 to 15), recovery, diversion (0.3%)
+and delay-cause split. The fifteen legacy routes keep their distances, every
+other pair draws 200 to 2,500 miles per flight, as in legacy. Cancelled flights
+carry NULL times, delays and causes and a cancellation code; the five delay
+causes are present only when the arrival delay exceeds 15 minutes. Time and
+delay `double` columns print with the legacy decimals (times and distances
+without a decimal point, delays and elapsed times with one).
+
+Native generation always writes a single `flights.csv` (or `flights.parquet`)
+per scale factor. Legacy shards a synthetic corpus of 41 or more months into
+`flights/flights_NNNN_YYYY_MM.csv`, and its `end_year` option moves the window;
+neither can be expressed through the `(scale factor, seed)` interface. The
+legacy download path above scale factor 0.1 is not a generator and is not
+reproduced. `tools/synthetic_acceptance.py flightdata ...` (config in
+`tools/synthetic_configs/flightdata.py`) drives the legacy downloader with the
+BTS fetch disabled, at scale factors up to 0.1, and gates the frozen goldens in
+`crates/benchbox-datagen-core/tests/flightdata.rs`.
 
 ### TSBS DevOps
 
