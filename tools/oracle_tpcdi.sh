@@ -76,6 +76,7 @@ for sf in "${sfs[@]}"; do
     run=$tmp/run-$sf
     mkdir -p "$run"
     unzip -q "$zip" -d "$run"
+    [ -e "$run/Tools/pdgf" ] || ln -s PDGF "$run/Tools/pdgf"
     data=$out/sf$sf-w$workers
     rm -rf "$data"
     log=$out/sf$sf-w$workers.log
