@@ -14,7 +14,8 @@ The library is built in stages:
 1. TPC-H
 2. TPC-DS, including fractional scales and refresh sets
 3. SSB
-4. The BenchBox synthetic generators (`h2odb`, `tsbs_devops`, `clickbench`,
+4. TPC-DI source files
+5. The BenchBox synthetic generators (`h2odb`, `tsbs_devops`, `clickbench`,
    `tpch_skew`, `vector_search`, `coffeeshop`, `joinorder_synthetic`,
    `amplab`)
 
@@ -25,7 +26,8 @@ patch carried until upstream releases it is listed under
 [Carried upstream patches](#carried-upstream-patches).
 
 Today the library generates TPC-H (all eight tables, any scale factor), TPC-DS (the 24 benchmark tables at scale factors below 1 and at integer scale factors of 1 or more, in `CompatMode::C`, byte-identical to the bundled patched `dsdgen`), SSB (all five tables, any scale factor), `amplab` (all three tables, any scale factor), `clickbench` (the `hits` table, any scale factor), `coffeeshop` (all three tables, any scale factor), `h2odb` (the `trips` table, any scale factor), `joinorder_synthetic` (all 21 tables, any scale factor), `tpch_skew` (all eight tables, any scale factor), `tsbs_devops` (all five tables, any scale factor), and `vector_search` (both tables, any scale factor) as
-Arrow record batches or as files, and reports exact per-table row counts. Output
+Arrow record batches or as files, and reports exact per-table row counts. TPC-DI is generated as the
+file tree DIGen 1.1.0 writes, byte for byte (see [TPC-DI source files](#tpc-di-source-files)). Output
 carries BenchBox's Arrow types (`int64`, `decimal128(15, 2)`, `date32`, `utf8`,
 `NOT NULL` columns non-nullable). Delimited output is byte-identical to the
 bundled `dbgen` / `dsdgen -TERMINATE n` output (no trailing `|`), for every table
@@ -97,6 +99,10 @@ table (`format` is `"parquet"` or `"tbl"`; Parquet compression is `"none"`,
 `<table>.<format>.<part>` files (for example `lineitem.tbl.3`, the same shard naming BenchBox uses). `threads=None` uses every available CPU.
 `generate_table` takes the same `seed`. Seeded synthetic benchmarks (such as `ssb`, `clickbench`, and the other seeded generators) default to 42;
 passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
+
+`write_source_files("tpcdi", scale_factor, output_dir, threads=None)` writes the TPC-DI source files
+and `row_counts("tpcdi", scale_factor)` returns their line counts; see
+[TPC-DI source files](#tpc-di-source-files).
 
 ## Deterministic synthetic generators
 
@@ -714,6 +720,39 @@ maturin develop --release && pytest tests
 output by SHA-256, and `tools/bench_budgets.py` measures the wall-time and
 peak-RSS budgets from the design ADR (`--driver` measures a compiled driver
 binary instead of the Python module).
+
+## TPC-DI source files
+
+`write_source_files("tpcdi", scale_factor, output_dir, threads=None)` writes the whole file tree
+that DIGen 1.1.0 (PDGF v2.5) writes for `-sf <scale_factor>`: `Batch1`, `Batch2` and `Batch3` with
+every table file and its `_audit.csv`, the 203 quarterly `FINWIRE` files, `Batch<n>_audit.csv`,
+`Generator_audit.csv` and `digen_report.txt` (476 files at every scale factor). Every file is
+byte-identical to DIGen's, except `digen_report.txt`, whose `Generator:` line names this library
+instead of PDGF and which has no `Java version` line; its time, command line and
+records-per-second lines differ as they do between any two DIGen runs. It returns one `FileStat`
+per file, with `table` the file name without its extension. `row_counts("tpcdi", scale_factor)`
+returns the line count of each file by relative path. Both generate the data (there is no cheaper
+way to count it); `row_counts` writes nothing.
+
+The scale factor is DIGen's `-sf`: a whole number of at least 3. Anything else raises
+`ValueError`. DIGen has no smaller scale. The output does not depend on `threads`; `None` uses every
+available CPU. Each file's rows are held in memory until the file is written, so peak memory
+grows with the scale factor (see below).
+
+TPC-DI is not a table benchmark: `table_names`, `generate_table`, `write_tables`, `table_scales`
+and `key_ranges` raise `ValueError` for `"tpcdi"`.
+
+DIGen reads 20 dictionary files (`tpc-di-schema.xml` references 20 of the 58 files in the
+distribution's `PDGF/dicts/`). All 20 are embedded in the library with `include_bytes!`; generation
+reads no dictionary or other input file and needs no Java.
+
+Observed against DIGen 1.1.0 output generated with 10 PDGF workers: all 476 files at scale
+factors 3, 5, 10 and 100 have the SHA-256 digests and row counts in
+`tests/data/tpcdi_digen_sha256.json` (`digen_report.txt` normalised as described in the note
+there). Scale factors 3, 5 and 10 are checked by `cargo test -p benchbox-datagen-core tpcdi`
+(5 and 10 with `--release -- --ignored sf5_sf10`); scale factor 100 by
+`cargo test -p benchbox-datagen-core --release tpcdi::tests::sf100 -- --ignored`, which writes the
+tree under `TMPDIR`. SIZES_PLACEHOLDER
 
 ## TPC-H query generation
 

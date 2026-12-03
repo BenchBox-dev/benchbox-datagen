@@ -8,12 +8,13 @@
 //! Entries that fall after it go to the batch of their day, with change-data-capture columns.
 
 use std::ops::AddAssign;
-use std::path::PathBuf;
 
 use super::generate::{PreparedTable, Value, World};
 use super::model::Props;
 use super::update::Upd;
-use super::{AUDIT_HEADER, LINE_END, TpcdiError, WrittenFile, run_chunks_n, write_file};
+use super::{
+    AUDIT_HEADER, Dir, LINE_END, TpcdiError, Workers, WrittenFile, run_chunks_n, write_file,
+};
 
 const MILLIS_PER_DAY: i64 = super::java::MILLIS_PER_DAY;
 
@@ -584,8 +585,8 @@ impl Splitter {
 pub(super) fn write_trade_source(
     world: &World,
     props: &Props,
-    batch_dir: &dyn Fn(usize) -> Result<PathBuf, TpcdiError>,
-    threads: usize,
+    batch_dir: &dyn Fn(usize) -> Result<Dir, TpcdiError>,
+    workers: Workers<'_>,
     written: &mut Vec<WrittenFile>,
 ) -> Result<(), TpcdiError> {
     let table = world
@@ -602,7 +603,7 @@ pub(super) fn write_trade_source(
     let (history, daily) = (ubb.rows_in_update(0), ubb.rows_in_update(1));
     let total = history + daily * i64::from(ubb.last_update_id());
     let (outputs, counts) =
-        run_chunks_n::<Counts, _>(total as usize, threads, SLOTS, |range, outs| {
+        run_chunks_n::<Counts, _>(total as usize, workers, SLOTS, |range, outs| {
             let mut sink = Sink {
                 outs,
                 counts: Counts::default(),

@@ -1,12 +1,10 @@
 //! TPC-DI data generation, byte-identical to DIGen 1.1.0 (PDGF v2.5).
 //!
 //! [`write_tpcdi`] writes the complete DIGen output tree: the files of every table with
-//! their audit files, `Batch<n>_audit.csv`, `Generator_audit.csv` and `digen_report.txt`.
-//! The random-number and seeding primitives, the generator machinery PDGF's tables need and
-//! the update engine are below it. Nothing here is wired to the public API or the Python
-//! package yet, so the dead-code allowance below is temporary.
+//! their audit files, `Batch<n>_audit.csv`, `Generator_audit.csv` and `digen_report.txt`;
+//! [`count_tpcdi`] generates the same tree and only counts it. The random-number and seeding
+//! primitives, the generator machinery PDGF's tables need and the update engine are below them.
 //! See `README.md` in this directory for what the port learnt about PDGF.
-#![allow(dead_code)]
 
 mod custmgmt;
 mod dict;
@@ -28,8 +26,8 @@ mod watch;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::ops::AddAssign;
-use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
 use generate::{Value, World};
@@ -37,7 +35,7 @@ use model::{Props, TableDef};
 use update::{Action, Upd};
 
 /// DIGen's scale factors start at 3; PDGF is started with the scale factor times 1000.
-const MIN_SCALE_FACTOR: u32 = 3;
+pub(crate) const MIN_SCALE_FACTOR: u32 = 3;
 const PDGF_SCALE_PER_DIGEN_SCALE: f64 = 1000.0;
 const ROWS_PER_CHUNK: usize = 8192;
 /// PDGF's `DEFAULT_LINESEPARATOR`: every DIGen output file uses CRLF.
@@ -50,6 +48,8 @@ const HR_BROKER_JOB_ID: i64 = 314;
 pub(crate) enum TpcdiError {
     #[error("TPC-DI scale factor must be at least {MIN_SCALE_FACTOR}, got {0}")]
     ScaleFactor(u32),
+    #[error("generation was cancelled")]
+    Cancelled,
     #[error("TPC-DI generation failed: {0}")]
     Generate(String),
     #[error(transparent)]
@@ -67,6 +67,16 @@ impl From<String> for TpcdiError {
         Self::Generate(message)
     }
 }
+
+/// The generator threads and the flag that stops them.
+#[derive(Clone, Copy)]
+pub(crate) struct Workers<'a> {
+    pub(crate) threads: usize,
+    pub(crate) cancel: &'a AtomicBool,
+}
+
+/// Where a directory of the tree is written; `None` generates and counts without writing.
+struct Dir(Option<PathBuf>);
 
 /// One file written for a table.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,19 +174,35 @@ fn definitions() -> [&'static TableDef; 18] {
 /// Writes the whole DIGen output tree under `out_dir`: every table's files and their audit
 /// files in `Batch1`, `Batch2` and `Batch3`, then `Batch<n>_audit.csv`, `Generator_audit.csv`
 /// and `digen_report.txt` (see [`report`] for how the report differs from DIGen's).
-/// `digen_scale` is DIGen's `-sf`; `threads` is the number of generator threads (the output
+/// `digen_scale` is DIGen's `-sf`; `workers` sets the number of generator threads (the output
 /// does not depend on it). Returns every file written, the report last.
 pub(crate) fn write_tpcdi(
     out_dir: &Path,
     digen_scale: u32,
-    threads: usize,
+    workers: Workers<'_>,
+) -> Result<Vec<WrittenFile>, TpcdiError> {
+    generate_tree(Some(out_dir), digen_scale, workers)
+}
+
+/// The files [`write_tpcdi`] would write with their line and byte counts, without writing any.
+pub(crate) fn count_tpcdi(
+    digen_scale: u32,
+    workers: Workers<'_>,
+) -> Result<Vec<WrittenFile>, TpcdiError> {
+    generate_tree(None, digen_scale, workers)
+}
+
+fn generate_tree(
+    out_dir: Option<&Path>,
+    digen_scale: u32,
+    workers: Workers<'_>,
 ) -> Result<Vec<WrittenFile>, TpcdiError> {
     let start_millis = report::now_millis();
     if digen_scale < MIN_SCALE_FACTOR {
         return Err(TpcdiError::ScaleFactor(digen_scale));
     }
     let props = Props::new(f64::from(digen_scale) * PDGF_SCALE_PER_DIGEN_SCALE);
-    let (mut written, customer_mgmt_actions) = write_tables(out_dir, &props, threads)?;
+    let (mut written, customer_mgmt_actions) = write_tables(out_dir, &props, workers)?;
     for batch in 1..=report::BATCHES {
         written.push(write_root_file(
             out_dir,
@@ -192,8 +218,8 @@ pub(crate) fn write_tpcdi(
     let records = report::batch_records(&written, customer_mgmt_actions);
     let run = report::RunInfo {
         digen_scale,
-        out_dir: &out_dir.to_string_lossy(),
-        threads,
+        out_dir: &out_dir.map(|dir| dir.to_string_lossy()).unwrap_or_default(),
+        threads: workers.threads,
         start_millis,
         end_millis: report::now_millis(),
     };
@@ -208,23 +234,26 @@ pub(crate) fn write_tpcdi(
 /// The table files and their audits, and the number of `CustomerMgmt` actions (the records its
 /// audit counts).
 fn write_tables(
-    out_dir: &Path,
+    out_dir: Option<&Path>,
     props: &Props,
-    threads: usize,
+    workers: Workers<'_>,
 ) -> Result<(Vec<WrittenFile>, u64), TpcdiError> {
     let world = World::new(&definitions(), props)?;
     let mut written = Vec::new();
-    let batch_dir = |batch: usize| -> Result<std::path::PathBuf, TpcdiError> {
-        let dir = out_dir.join(format!("Batch{batch}"));
+    let batch_dir = |batch: usize| -> Result<Dir, TpcdiError> {
+        let Some(root) = out_dir else {
+            return Ok(Dir(None));
+        };
+        let dir = root.join(format!("Batch{batch}"));
         fs::create_dir_all(&dir)?;
-        Ok(dir)
+        Ok(Dir(Some(dir)))
     };
     for output in batch1_outputs() {
         let table = world
             .table(output.table.name)
             .ok_or("table was not prepared")?;
         let ids: Vec<i64> = (0..table.rows).collect();
-        let (chunks, counters) = run_chunks(ids.len(), threads, |range, bytes| {
+        let (chunks, counters) = run_chunks(ids.len(), workers, |range, bytes| {
             let mut values = Vec::with_capacity(table.field_count());
             let mut counters = Counters::default();
             for &id in &ids[range] {
@@ -261,14 +290,14 @@ fn write_tables(
         )?);
     }
     write_batch_dates(&world, &batch_dir, &mut written)?;
-    write_prospect(&world, &batch_dir, threads, &mut written)?;
+    write_prospect(&world, &batch_dir, workers, &mut written)?;
     let customer_mgmt_actions =
-        write_customer_mgmt(&world, props, &batch_dir, threads, &mut written)?;
-    write_customer_account(&world, props, &batch_dir, threads, &mut written)?;
-    finwire::write_finwire(&world, &batch_dir, threads, &mut written)?;
-    market::write_daily_market(&world, props, &batch_dir, threads, &mut written)?;
-    watch::write_watch_history(&world, props, &batch_dir, threads, &mut written)?;
-    trade::write_trade_source(&world, props, &batch_dir, threads, &mut written)?;
+        write_customer_mgmt(&world, props, &batch_dir, workers, &mut written)?;
+    write_customer_account(&world, props, &batch_dir, workers, &mut written)?;
+    finwire::write_finwire(&world, &batch_dir, workers, &mut written)?;
+    market::write_daily_market(&world, props, &batch_dir, workers, &mut written)?;
+    watch::write_watch_history(&world, props, &batch_dir, workers, &mut written)?;
+    trade::write_trade_source(&world, props, &batch_dir, workers, &mut written)?;
     Ok((written, customer_mgmt_actions))
 }
 
@@ -285,7 +314,7 @@ fn encode(values: &[Value], delimiter: u8, out: &mut Vec<u8>) {
 /// `BatchDate.txt` of each batch: the one row the update creates.
 fn write_batch_dates(
     world: &World,
-    batch_dir: &dyn Fn(usize) -> Result<std::path::PathBuf, TpcdiError>,
+    batch_dir: &dyn Fn(usize) -> Result<Dir, TpcdiError>,
     written: &mut Vec<WrittenFile>,
 ) -> Result<(), TpcdiError> {
     let table = world
@@ -322,8 +351,8 @@ fn write_batch_dates(
 /// are deleted by the next update are already left out), with its audit counters.
 fn write_prospect(
     world: &World,
-    batch_dir: &dyn Fn(usize) -> Result<std::path::PathBuf, TpcdiError>,
-    threads: usize,
+    batch_dir: &dyn Fn(usize) -> Result<Dir, TpcdiError>,
+    workers: Workers<'_>,
     written: &mut Vec<WrittenFile>,
 ) -> Result<(), TpcdiError> {
     let table = world.table("Prospect").ok_or("Prospect was not prepared")?;
@@ -332,7 +361,7 @@ fn write_prospect(
         let ids: Vec<i64> = (0..=ubb.max_id(update))
             .filter(|&id| !ubb.is_already_deleted(id, update))
             .collect();
-        let (chunks, counters) = run_chunks(ids.len(), threads, |range, bytes| {
+        let (chunks, counters) = run_chunks(ids.len(), workers, |range, bytes| {
             let mut values = Vec::with_capacity(table.field_count());
             let mut counters = Counters::default();
             for row in range {
@@ -376,8 +405,8 @@ fn write_prospect(
 fn write_customer_mgmt(
     world: &World,
     props: &Props,
-    batch_dir: &dyn Fn(usize) -> Result<std::path::PathBuf, TpcdiError>,
-    threads: usize,
+    batch_dir: &dyn Fn(usize) -> Result<Dir, TpcdiError>,
+    workers: Workers<'_>,
     written: &mut Vec<WrittenFile>,
 ) -> Result<u64, TpcdiError> {
     let helper = world
@@ -389,7 +418,7 @@ fn write_customer_mgmt(
     // The audit file is opened once, for update 0, so every row is judged against the first
     // batch date.
     let batch_date = props.first_batch_date_start as i64;
-    let (mut chunks, counters) = run_chunks(steps.len(), threads, |range, bytes| {
+    let (mut chunks, counters) = run_chunks(steps.len(), workers, |range, bytes| {
         let mut counters = Counters::default();
         for step in &steps[range] {
             let facts = layout.write_step(world, step, bytes)?;
@@ -469,8 +498,8 @@ const ONE_CENTURY_MILLIS: i64 = 3_155_760_000_000;
 fn write_customer_account(
     world: &World,
     props: &Props,
-    batch_dir: &dyn Fn(usize) -> Result<std::path::PathBuf, TpcdiError>,
-    threads: usize,
+    batch_dir: &dyn Fn(usize) -> Result<Dir, TpcdiError>,
+    workers: Workers<'_>,
     written: &mut Vec<WrittenFile>,
 ) -> Result<(), TpcdiError> {
     let historical_updates = world
@@ -498,7 +527,7 @@ fn write_customer_account(
                     (Action::Delete, ubb.deleted_id(update, slot - new - changed))
                 });
             }
-            let (chunks, counters) = run_chunks(rows_of.len(), threads, |range, bytes| {
+            let (chunks, counters) = run_chunks(rows_of.len(), workers, |range, bytes| {
                 let mut values = Vec::with_capacity(table.field_count());
                 let mut counters = Counters::default();
                 for row in range {
@@ -595,19 +624,19 @@ fn count_account(counts: &mut [i64; CM_COUNTERS], values: &[Value]) {
     }
 }
 
-/// Runs `work` over `count` items in chunks across `threads` threads. `work` appends the
+/// Runs `work` over `count` items in chunks across `workers` workers. `work` appends the
 /// encoded rows of its item range to the buffer; chunks come back in item order, with the
 /// counters summed.
 fn run_chunks<F>(
     count: usize,
-    threads: usize,
+    workers: Workers<'_>,
     work: F,
 ) -> Result<(Vec<Vec<u8>>, Counters), TpcdiError>
 where
     F: Fn(std::ops::Range<usize>, &mut Vec<u8>) -> Result<Counters, String> + Sync,
 {
     let (mut outputs, total) =
-        run_chunks_n(count, threads, 1, |range, outs| work(range, &mut outs[0]))?;
+        run_chunks_n(count, workers, 1, |range, outs| work(range, &mut outs[0]))?;
     Ok((outputs.swap_remove(0), total))
 }
 
@@ -618,7 +647,7 @@ type OutputChunks = Vec<Vec<Vec<u8>>>;
 /// output, and the result holds each output's chunks in item order.
 fn run_chunks_n<C, F>(
     count: usize,
-    threads: usize,
+    workers: Workers<'_>,
     outputs: usize,
     work: F,
 ) -> Result<(OutputChunks, C), TpcdiError>
@@ -629,15 +658,16 @@ where
     type Chunk<C> = (usize, Vec<Vec<u8>>, C);
     let chunk_count = count.div_ceil(ROWS_PER_CHUNK);
     let next = AtomicUsize::new(0);
-    let workers = threads.clamp(1, chunk_count.max(1));
+    let cancel = workers.cancel;
+    let threads = workers.threads.clamp(1, chunk_count.max(1));
     let results: Vec<Result<Vec<Chunk<C>>, String>> = thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
+        let handles: Vec<_> = (0..threads)
             .map(|_| {
                 scope.spawn(|| {
                     let mut done = Vec::new();
                     loop {
                         let index = next.fetch_add(1, Ordering::Relaxed);
-                        if index >= chunk_count {
+                        if index >= chunk_count || cancel.load(Ordering::Relaxed) {
                             return Ok(done);
                         }
                         let first = index * ROWS_PER_CHUNK;
@@ -657,6 +687,9 @@ where
             })
             .collect()
     });
+    if cancel.load(Ordering::Relaxed) {
+        return Err(TpcdiError::Cancelled);
+    }
     let mut all = Vec::with_capacity(chunk_count);
     for result in results {
         all.extend(result?);
@@ -674,7 +707,7 @@ where
 }
 
 fn write_file(
-    dir: &Path,
+    dir: &Dir,
     batch: usize,
     name: &str,
     chunks: &[Vec<u8>],
@@ -683,17 +716,29 @@ fn write_file(
 }
 
 /// A file directly under the output directory.
-fn write_root_file(out_dir: &Path, name: &str, bytes: Vec<u8>) -> Result<WrittenFile, TpcdiError> {
-    write_at(out_dir, name, name.to_owned(), &[bytes])
+fn write_root_file(
+    out_dir: Option<&Path>,
+    name: &str,
+    bytes: Vec<u8>,
+) -> Result<WrittenFile, TpcdiError> {
+    write_at(
+        &Dir(out_dir.map(Path::to_path_buf)),
+        name,
+        name.to_owned(),
+        &[bytes],
+    )
 }
 
 fn write_at(
-    dir: &Path,
+    dir: &Dir,
     name: &str,
     path: String,
     chunks: &[Vec<u8>],
 ) -> Result<WrittenFile, TpcdiError> {
-    let mut writer = BufWriter::new(File::create(dir.join(name))?);
+    let mut writer: Box<dyn Write> = match &dir.0 {
+        Some(dir) => Box::new(BufWriter::new(File::create(dir.join(name))?)),
+        None => Box::new(io::sink()),
+    };
     let (mut rows, mut bytes) = (0u64, 0u64);
     let mut last = b'\n';
     for chunk in chunks {
