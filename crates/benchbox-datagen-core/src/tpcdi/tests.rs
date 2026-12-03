@@ -13,7 +13,7 @@ use super::{WrittenFile, write_files};
 const GOLDENS: &str = include_str!("../../../../tests/data/tpcdi_digen_sha256.json");
 
 /// The files this module writes besides the quarterly `FINWIRE` ones, as golden keys.
-const FILES: [&str; 33] = [
+const FILES: [&str; 65] = [
     "Batch1/StatusType.txt",
     "Batch1/StatusType_audit.csv",
     "Batch1/TaxRate.txt",
@@ -47,6 +47,38 @@ const FILES: [&str; 33] = [
     "Batch3/Customer_audit.csv",
     "Batch3/Account.txt",
     "Batch3/Account_audit.csv",
+    "Batch1/DailyMarket.txt",
+    "Batch1/DailyMarket_audit.csv",
+    "Batch2/DailyMarket.txt",
+    "Batch2/DailyMarket_audit.csv",
+    "Batch3/DailyMarket.txt",
+    "Batch3/DailyMarket_audit.csv",
+    "Batch1/WatchHistory.txt",
+    "Batch1/WatchHistory_audit.csv",
+    "Batch2/WatchHistory.txt",
+    "Batch2/WatchHistory_audit.csv",
+    "Batch3/WatchHistory.txt",
+    "Batch3/WatchHistory_audit.csv",
+    "Batch1/Trade.txt",
+    "Batch1/Trade_audit.csv",
+    "Batch1/CashTransaction.txt",
+    "Batch1/CashTransaction_audit.csv",
+    "Batch1/HoldingHistory.txt",
+    "Batch1/HoldingHistory_audit.csv",
+    "Batch1/TradeHistory.txt",
+    "Batch1/TradeHistory_audit.csv",
+    "Batch2/Trade.txt",
+    "Batch2/Trade_audit.csv",
+    "Batch2/CashTransaction.txt",
+    "Batch2/CashTransaction_audit.csv",
+    "Batch2/HoldingHistory.txt",
+    "Batch2/HoldingHistory_audit.csv",
+    "Batch3/Trade.txt",
+    "Batch3/Trade_audit.csv",
+    "Batch3/CashTransaction.txt",
+    "Batch3/CashTransaction_audit.csv",
+    "Batch3/HoldingHistory.txt",
+    "Batch3/HoldingHistory_audit.csv",
 ];
 
 /// Every file written: the ones above and the data and audit files of each quarter from

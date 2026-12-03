@@ -53,6 +53,12 @@ pub(super) enum Choose {
     SameChoiceAs,
     Random,
     GlobalUnique,
+    /// A field of the same row, regenerated for the state of its id at the update it was
+    /// created in (`from="atInsert"`).
+    IntraTupel,
+    /// `relativeUnique_withoutDeletedInNextUpdate`: each row of an update takes a different
+    /// id of the ones that stay for the next update too.
+    UniqueWithoutNextDeleted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +68,23 @@ pub(super) enum TimeFrame {
     Same,
     /// Always the historical part (update 0).
     Historical,
+    /// The update `offset + floor(own update * ratio)`, the ratio being the referenced
+    /// table's updates over this table's (`relativeTimeFrame`).
+    Relative,
+    /// The update the id was created in (`atInsert`).
+    AtInsert,
+    /// The TPC-DI `Trade-FinWireSecMapping`: the securities update that covers the day.
+    TradeSecurities,
+    /// The TPC-DI `DailyMarket-FinWireSecMapping`: the securities update behind the day's
+    /// market data.
+    MarketSecurities,
+}
+
+/// The historical part of a `DateTimeGenerator` over an update table.
+pub(super) struct Historical {
+    pub(super) updates: Num,
+    pub(super) start: Num,
+    pub(super) end: Num,
 }
 
 /// A `ReferenceGenerator` (or the TPC-DI plugin subclass that also reports whether the
@@ -124,6 +147,8 @@ pub(super) enum Gen {
         format: &'static str,
         fixed_step: bool,
         disable_rng: bool,
+        /// The first updates (`historicalUpdateIDsCount` of them) cover their own date range.
+        historical: Option<Historical>,
     },
     DetailFromDate {
         field: usize,
@@ -144,8 +169,41 @@ pub(super) enum Gen {
     Sequential {
         subs: &'static [Gen],
     },
+    /// With `same_choice_as` the choice is the one another field's probability generator (the
+    /// one carrying that `id`) made for this row, and nothing is drawn.
     Probability {
         choices: &'static [(Num, Gen)],
+        same_choice_as: Option<(usize, &'static str)>,
+        id: Option<&'static str>,
+    },
+    /// The TPC-DI `TradeSourceTradeTypeGenerator`: a new row is a buy, a deleted row a sell,
+    /// the limit or market kind chosen by one draw. `choices` are limit buy, limit sell,
+    /// market buy and market sell.
+    TradeType {
+        choices: &'static [(Num, Gen)],
+        id: Option<&'static str>,
+    },
+    /// PDGF's `ActionDeleteIsAlsoUpdateGenerator`: a deleted row reseeds the stream from its
+    /// first draw, so it gets a new value instead of the one its insert had.
+    ActionDeleteIsAlsoUpdate {
+        inner: &'static Gen,
+    },
+    /// PDGF's `GlobalRowGenerator`: the row's position over all updates.
+    GlobalRow,
+    /// The TPC-DI `GlobalRowIDOfInsertGenerator`: the global row of the insert of the row's id.
+    GlobalRowOfInsert,
+    /// `FormulaGenerator` over `getGlobalRowID() * 4 + add`: a sequence number with four
+    /// slots per global row.
+    GlobalRowDsn {
+        add: i64,
+    },
+    /// PDGF's `AddRandomSecondsGenerator`: another field's date plus a random number of
+    /// seconds in `[min_millis, max_millis]`.
+    AddRandomSeconds {
+        field: usize,
+        format: &'static str,
+        min_millis: i64,
+        max_millis: i64,
     },
     UpperLower {
         mode: CaseMode,
@@ -169,6 +227,13 @@ pub(super) enum Gen {
     CdcSequence,
     /// `Account.ca_c_id`: the customer the account belongs to.
     CustomerId,
+    /// `WatchHistory.w_c_id`: the customer of the watch.
+    WatchCustomer,
+    /// `WatchHistory.w_s_symb`: the symbol of the security of the watch.
+    WatchSymbol {
+        table: &'static str,
+        field: &'static str,
+    },
     /// `Customer.c_dob`: a birthday relative to the batch date of the row's batch.
     Birthday {
         table: &'static str,

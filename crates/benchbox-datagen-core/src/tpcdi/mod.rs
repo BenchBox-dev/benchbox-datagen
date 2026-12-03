@@ -4,8 +4,9 @@
 //! tables need, the update engine, and the files of `HR`, `Date`, `Time`, `Industry`,
 //! `StatusType`, `TaxRate`, `TradeType`, `CustomerMgmt` and the quarterly `FINWIRE` files
 //! (Batch 1), of `Prospect` and `BatchDate` (batches 1 to 3) and of `Customer` and `Account`
-//! (batches 2 and 3), each with
-//! its audit file where DIGen writes one. Nothing here is wired to the public API or the
+//! (batches 2 and 3), of `DailyMarket`, `WatchHistory` and the files `TradeSource` splits into
+//! (`Trade`, `CashTransaction` and `HoldingHistory` in every batch, `TradeHistory` in Batch 1),
+//! each with its audit file where DIGen writes one. Nothing here is wired to the public API or the
 //! Python package yet, so the dead-code allowance below is temporary.
 //! See `README.md` in this directory for what the port learnt about PDGF.
 #![allow(dead_code)]
@@ -16,12 +17,15 @@ mod dicts_gen;
 mod finwire;
 mod generate;
 mod java;
+mod market;
 mod model;
 mod permutation;
 mod props_gen;
 pub(crate) mod rng;
 mod schema_gen;
+mod trade;
 mod update;
+mod watch;
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
@@ -136,7 +140,7 @@ fn batch1_outputs() -> [Output; 7] {
 }
 
 /// Every table definition the ported tables read, `Customer` being only referenced.
-fn definitions() -> [&'static TableDef; 15] {
+fn definitions() -> [&'static TableDef; 18] {
     [
         &schema_gen::STATUS_TYPE,
         &schema_gen::TAX_RATE,
@@ -153,6 +157,9 @@ fn definitions() -> [&'static TableDef; 15] {
         &schema_gen::FINWIRE_CMP,
         &schema_gen::FINWIRE_SEC,
         &schema_gen::FINWIRE_FIN,
+        &schema_gen::DAILY_MARKET,
+        &schema_gen::WATCH_HISTORY,
+        &schema_gen::TRADE_SOURCE,
     ]
 }
 
@@ -224,6 +231,9 @@ pub(crate) fn write_files(
     write_customer_mgmt(&world, &props, &batch_dir, threads, &mut written)?;
     write_customer_account(&world, &props, &batch_dir, threads, &mut written)?;
     finwire::write_finwire(&world, &batch_dir, threads, &mut written)?;
+    market::write_daily_market(&world, &props, &batch_dir, threads, &mut written)?;
+    watch::write_watch_history(&world, &props, &batch_dir, threads, &mut written)?;
+    trade::write_trade_source(&world, &props, &batch_dir, threads, &mut written)?;
     Ok(written)
 }
 
@@ -561,11 +571,31 @@ fn run_chunks<F>(
 where
     F: Fn(std::ops::Range<usize>, &mut Vec<u8>) -> Result<Counters, String> + Sync,
 {
-    type Chunk = (usize, Vec<u8>, Counters);
+    let (mut outputs, total) =
+        run_chunks_n(count, threads, 1, |range, outs| work(range, &mut outs[0]))?;
+    Ok((outputs.swap_remove(0), total))
+}
+
+/// The chunks of each output file, in item order.
+type OutputChunks = Vec<Vec<Vec<u8>>>;
+
+/// [`run_chunks`] for work that writes several files at once: `work` gets one buffer per
+/// output, and the result holds each output's chunks in item order.
+fn run_chunks_n<C, F>(
+    count: usize,
+    threads: usize,
+    outputs: usize,
+    work: F,
+) -> Result<(OutputChunks, C), TpcdiError>
+where
+    C: Default + AddAssign + Send,
+    F: Fn(std::ops::Range<usize>, &mut [Vec<u8>]) -> Result<C, String> + Sync,
+{
+    type Chunk<C> = (usize, Vec<Vec<u8>>, C);
     let chunk_count = count.div_ceil(ROWS_PER_CHUNK);
     let next = AtomicUsize::new(0);
     let workers = threads.clamp(1, chunk_count.max(1));
-    let results: Vec<Result<Vec<Chunk>, String>> = thread::scope(|scope| {
+    let results: Vec<Result<Vec<Chunk<C>>, String>> = thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|_| {
                 scope.spawn(|| {
@@ -576,7 +606,7 @@ where
                             return Ok(done);
                         }
                         let first = index * ROWS_PER_CHUNK;
-                        let mut bytes = Vec::new();
+                        let mut bytes = vec![Vec::new(); outputs];
                         let counters =
                             work(first..(first + ROWS_PER_CHUNK).min(count), &mut bytes)?;
                         done.push((index, bytes, counters));
@@ -597,11 +627,15 @@ where
         all.extend(result?);
     }
     all.sort_unstable_by_key(|(index, ..)| *index);
-    let mut total = Counters::default();
-    for (.., counters) in &all {
-        total += *counters;
+    let mut total = C::default();
+    let mut files: Vec<Vec<Vec<u8>>> = vec![Vec::with_capacity(all.len()); outputs];
+    for (_, bytes, counters) in all {
+        total += counters;
+        for (file, chunk) in files.iter_mut().zip(bytes) {
+            file.push(chunk);
+        }
     }
-    Ok((all.into_iter().map(|(_, bytes, _)| bytes).collect(), total))
+    Ok((files, total))
 }
 
 fn write_file(
