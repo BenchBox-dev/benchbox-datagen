@@ -47,9 +47,12 @@ fn request(
 }
 
 fn digests(request: &OutputRequest) -> Vec<(String, String)> {
-    write_benchmark(request)
-        .unwrap()
-        .into_iter()
+    digests_of(&write_benchmark(request).unwrap())
+}
+
+fn digests_of(stats: &[benchbox_datagen_core::FileStats]) -> Vec<(String, String)> {
+    stats
+        .iter()
         .map(|stats| {
             let bytes = fs::read(&stats.path).unwrap();
             let hash = Sha256::digest(&bytes)
@@ -163,15 +166,19 @@ fn golden_hashes_are_frozen() {
         (Format::Parquet, SECOND_SCALE, "parquet"),
     ] {
         let dir = tempfile::tempdir().unwrap();
-        let actual = digests(&request(dir.path(), format, Some(3), 1, scale, None));
+        let stats = write_benchmark(&request(dir.path(), format, Some(3), 1, scale, None)).unwrap();
+        let rows: std::collections::HashMap<_, _> =
+            stats.iter().map(|s| (s.table, s.rows)).collect();
+        let actual = digests_of(&stats);
         for (file, hash) in actual {
             let table = file.split('.').next().unwrap();
             let frozen = GOLDENS
                 .iter()
                 .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table);
             if frozen.is_none_or(|golden| golden.3 != hash) {
+                let count = rows[table];
                 failures.push(format!(
-                    "(\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"),"
+                    "(\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"), // rows {count}"
                 ));
             }
         }
