@@ -391,6 +391,7 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[];
 
 #[test]
 fn option_goldens_are_frozen() {
+    let mut mismatches = Vec::new();
     for dimensions in OPTION_DIMENSIONS {
         for format in [Format::Tbl, Format::Parquet] {
             let dir = tempfile::tempdir().unwrap();
@@ -409,25 +410,25 @@ fn option_goldens_are_frozen() {
                     .iter()
                     .map(|byte| format!("{byte:02x}"))
                     .collect::<String>();
-                let expected = OPTION_GOLDENS
-                    .iter()
-                    .find(|(d, f, t, ..)| {
-                        *d == dimensions && *f == format.name() && *t == stats.table
-                    })
-                    .unwrap_or_else(|| {
-                        panic!(
-                            "missing golden {dimensions} {} {}: {} {hash}",
-                            format.name(),
-                            stats.table,
-                            stats.rows
-                        )
-                    });
-                let label = format!("{dimensions} {} {}", format.name(), stats.table);
-                assert_eq!(expected.3, stats.rows, "{label}");
-                assert_eq!(expected.4, hash, "{label}");
+                let matches = OPTION_GOLDENS.iter().any(|(d, f, t, rows, sha)| {
+                    *d == dimensions
+                        && *f == format.name()
+                        && *t == stats.table
+                        && *rows == stats.rows
+                        && *sha == hash
+                });
+                if !matches {
+                    mismatches.push(format!(
+                        "({dimensions}, \"{}\", \"{}\", {}, \"{hash}\"),",
+                        format.name(),
+                        stats.table,
+                        stats.rows
+                    ));
+                }
             }
         }
     }
+    assert!(mismatches.is_empty(), "golden mismatches:\n{}", mismatches.join("\n"));
 }
 
 #[test]

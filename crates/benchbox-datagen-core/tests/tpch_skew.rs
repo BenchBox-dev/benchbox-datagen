@@ -842,6 +842,7 @@ const OPTION_GOLDENS: &[(&str, &str, u64, &str)] = &[];
 
 #[test]
 fn option_goldens_are_frozen() {
+    let mut mismatches = Vec::new();
     for (name, options) in option_cases() {
         let dir = tempfile::tempdir().unwrap();
         let stats = write_benchmark(&option_request(
@@ -859,19 +860,18 @@ fn option_goldens_are_frozen() {
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
                 .collect::<String>();
-            let expected = OPTION_GOLDENS
-                .iter()
-                .find(|(n, t, ..)| *n == name && *t == stats.table)
-                .unwrap_or_else(|| {
-                    panic!(
-                        "missing golden {name} {}: {} {hash}",
-                        stats.table, stats.rows
-                    )
-                });
-            assert_eq!(expected.2, stats.rows, "{name} {}", stats.table);
-            assert_eq!(expected.3, hash, "{name} {}", stats.table);
+            let matches = OPTION_GOLDENS.iter().any(|(n, t, rows, sha)| {
+                *n == name && *t == stats.table && *rows == stats.rows && *sha == hash
+            });
+            if !matches {
+                mismatches.push(format!(
+                    "(\"{name}\", \"{}\", {}, \"{hash}\"),",
+                    stats.table, stats.rows
+                ));
+            }
         }
     }
+    assert!(mismatches.is_empty(), "golden mismatches:\n{}", mismatches.join("\n"));
 }
 
 #[test]

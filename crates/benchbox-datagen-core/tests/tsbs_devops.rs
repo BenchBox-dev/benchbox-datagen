@@ -575,6 +575,7 @@ const OPTION_GOLDENS: &[(&str, &str, &str, u64, &str)] = &[];
 
 #[test]
 fn option_goldens_are_frozen() {
+    let mut mismatches = Vec::new();
     for (name, scale, options) in option_cases() {
         for format in [Format::Tbl, Format::Parquet] {
             let dir = tempfile::tempdir().unwrap();
@@ -593,28 +594,25 @@ fn option_goldens_are_frozen() {
                     .iter()
                     .map(|byte| format!("{byte:02x}"))
                     .collect::<String>();
-                let expected = OPTION_GOLDENS
-                    .iter()
-                    .find(|(n, f, t, ..)| *n == name && *f == format.name() && *t == stats.table)
-                    .unwrap_or_else(|| {
-                        panic!(
-                            "missing golden {name} {} {}: {} {hash}",
-                            format.name(),
-                            stats.table,
-                            stats.rows
-                        )
-                    });
-                assert_eq!(
-                    expected.3,
-                    stats.rows,
-                    "{name} {} {}",
-                    format.name(),
-                    stats.table
-                );
-                assert_eq!(expected.4, hash, "{name} {} {}", format.name(), stats.table);
+                let matches = OPTION_GOLDENS.iter().any(|(n, f, t, rows, sha)| {
+                    *n == name
+                        && *f == format.name()
+                        && *t == stats.table
+                        && *rows == stats.rows
+                        && *sha == hash
+                });
+                if !matches {
+                    mismatches.push(format!(
+                        "(\"{name}\", \"{}\", \"{}\", {}, \"{hash}\"),",
+                        format.name(),
+                        stats.table,
+                        stats.rows
+                    ));
+                }
             }
         }
     }
+    assert!(mismatches.is_empty(), "golden mismatches:\n{}", mismatches.join("\n"));
 }
 
 #[test]
