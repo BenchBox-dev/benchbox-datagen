@@ -15,6 +15,9 @@ to know. It describes behaviour in plain words; no PDGF code is reproduced.
 | `update.rs` | The update engine: which ids are new, changed or deleted per update, the order of an update's rows, and each field's last-change update |
 | `custmgmt.rs` | Which customer an account belongs to, the `CustomerMgmt` scheduler and its XML template |
 | `finwire.rs` | The `FINWIRE` merge of companies, securities and financial reports into quarterly files, their fixed-width rows and audit files |
+| `market.rs` | `DailyMarket`: the day-to-securities mapping, the rows of each day, its files and audits |
+| `watch.rs` | `WatchHistory`: the customer/security pairs, its files and audits |
+| `trade.rs` | `TradeSource`: one generated row split into `Trade`, `TradeHistory`, `CashTransaction` and `HoldingHistory`, their files and audits |
 | `dict.rs` | Dictionary files read the way PDGF reads them |
 | `model.rs` | The static shapes of tables and generators |
 | `generate.rs` | Preparing tables for a scale factor (a `World`) and evaluating a row, including references between tables |
@@ -309,6 +312,109 @@ part (update 0, `size` ids) and then updates 1..`updateLastID` of `minUpdateSize
   tables (it uses `ComputeGenerator` where the real schema has a formula, and nulls take
   their probability as a child element), so the port reads only the commented file.
 
+## `DailyMarket`: a row per security per day
+
+`Batch1/DailyMarket.txt` holds every day of the historical load (updates are days, 732 of them),
+`Batch2` and `Batch3` one day each.
+
+* **Which securities.** Securities arrive quarterly, market data daily. Each day maps to a
+  `FINWIRE-sec` update by walking quarter ends from the first securities update's start
+  (1967-04-01, three months added per step, in UTC): the update is the number of quarter ends
+  before the day, less one when the next quarter end is after it. A day has a row for each
+  security that exists in its update and is not deleted by the next, so the rows of a day are
+  that count; the day's rows are a shuffle of exactly those securities.
+* **The shuffle** is an affine permutation of that count, seeded from the *securities*
+  update with the `dm_s_symb` field's seed (not from the day), and row `r` of the day takes
+  position `r`. The reference's own code keeps the last shuffle by its size alone, so two
+  updates of equal size would share one. At the scale factors checked the sizes grow every
+  quarter, so they never do.
+* **Ids and row counts keep a running total** that counts the first day's rows as the id of
+  its last row *plus one*, so every later day's ids start one past the row total of the days
+  before. `cdc_dsn` is the row of the day plus that total through the day before, which is why
+  Batch 2 starts at the row count of Batch 1 plus one.
+* **`dm_date`** is the day's start plus the day's random time spread, written as a date; the
+  spread stays inside the day, so it only ever shows the day.
+* The historical days leave out `cdc_flag` and `cdc_dsn`; the two incremental days write them.
+  `DM_RECORDS` counts the rows of the file.
+
+## `WatchHistory`: which customer watches which security
+
+An update table with `WHRowsPerUpdate` rows per update, 80% new watches (`ACTV`) and 20% ended
+ones (`CNCL`). The first `CMUpdateLastID + 1` updates are Batch 1 (without the two CDC
+columns), then one update per batch. Rows are ordered like `Customer`'s: one permutation per
+update decides which row is a new, changed or deleted slot.
+
+* **Customer and security of a watch id.** `WatchHistoryBlackBox` numbers the pairs of a growing
+  cross product of customers (the historical customers, growing by each update's new ones) and
+  securities (those that exist when the first customer does, growing by about one update's
+  worth per customer update). The pair numbering is shuffled by a `GrowingOffsetPermutation`
+  over the generations, where generation `g` has already used the first `new ids of g` numbers.
+  Its set-up code runs twice from one random stream (the table seed's first output, reseeded);
+  the second result is the one used. The id's own number is its index among the ids created in
+  the update it was created in, taken through the shuffle for that update.
+* **The cross product** finds the generation of a pair number with doubles
+  (`a + sqrt(b + c * id) / d + 1`, floored), and a growth of zero on one side makes that a
+  non-number that floors to generation 0; the port keeps the arithmetic, including the long
+  wrap-around. A pair's right element is computed from the whole pair number rather than the
+  offset inside the generation, which is the same number when the generation's block is a
+  multiple of the right size.
+* **`w_dts`** spreads each update's rows over its time range: updates of the historical part
+  share `[WHHistBeginDate, WHHistEndDate)` evenly, the later ones one day each; the spread is
+  the random one used for `CustomerMgmt`.
+* **The symbol** is the `Symbol` of the security as created. A deleted watch shows the same
+  customer and security as the watch it ends.
+* `WH_ACTIVE` counts rows whose action starts with `A`.
+
+## `TradeSource`: one trade, four tables
+
+An update table of days (`TSUpdateCount` days of history plus one update per incremental batch)
+with `ceil(130 * SF / days)` rows per update, half new ids (buys) and half deleted ids (sells of
+an earlier buy). The `TradeSourceUpdateBlackBox` interleaves them: row `2k` of an update is the
+`k`th new id, row `2k + 1` the `k`th deleted id, for as long as both last, and update 0 is all
+new. One row has every field any of the four tables needs; `TradeSourceOutput` then writes
+"entries" from it.
+
+* **Ids and trade ids.** `t_id` is the *global row*, the row of the update plus the rows of
+  all earlier updates, for buys and sells alike. `hh_h_t_id` is the global row of the insert of
+  the row's id: the row's own for a buy, for a sell the global row where its buy was written
+  (the row of that update, found from the interleaving, plus the rows before it).
+  `cdc_dsn_dts*` are four numbers per global row (`4n`, `4n+1`, `4n+2`, `4n+3`).
+* **Buys and sells.** A new id is a buy and a deleted id a sell; the trade type draws one
+  `nextDouble`, scaled to the probabilities of buys (or sells) only, then picks the limit kind
+  if it falls under its share. Fields with an update percentage of 0 take the seed of the update
+  that created the id, so a sell regenerates its buy's quantity, customer, symbol and type
+  draw; the ones wrapped in `ActionDeleteIsAlsoUpdateGenerator` (cash flag, broker, prices,
+  charges, cash amount and name) instead reseed the stream from its first output when the row
+  is a delete, so a sell gets values of its own.
+* **Dependent fields** take the type's choice from `t_tt_id` (`sameChoiceAs` on a probability
+  generator draws nothing): which states exist, whether a limit order is cancelled (10%), and
+  the amounts' sign. Timestamps: `dts` is the update's day spread over its rows like any other
+  spread date; submit, complete and cash times add a random number of seconds (1 to 7,776,000,
+  then 1 to 300, then 1 to 432,000) to the one before, and the market orders reuse `dts`.
+* **A customer** is a random existing id of `Customer` at the update `floor(update * ratio)`,
+  the ratio being the customer table's last update over this table's (`relativeTimeFrame`).
+  The account column holds this customer id.
+* **A security** is a random existing id of `FINWIRE-sec` at the securities update that covers
+  the day (the day-to-securities walk of `DailyMarket`, from the first trade day), its symbol.
+* **Quantity before and after** for a sell is the sold quantity (`intraTupel` reference at the
+  id's own creation update); for a buy zero then the quantity.
+* **Entries.** Let `H` be the end of the historical load. A buy or sell whose completion is
+  before `H` writes one completed `Trade` entry; otherwise it writes the submitted entry (in
+  Batch 1 when its submit time is at most `H`) and the completed one into the batch of its day
+  (the day number past `H`, one-based), plus, when the submit time is after `H`, the pending
+  entry for limit orders and the submitted entry for all, in the batch of their days (as an update
+  for limit orders, an insert for market ones). `TradeHistory` (Batch 1 only) writes the pending
+  entry for limit orders and the submitted and completed ones when their times are at most `H`.
+  `HoldingHistory` and `CashTransaction` write one entry for a completed trade, to Batch 1 if its
+  time is at most `H` and to its day's batch otherwise. Entries of a row to one file keep the
+  order pending, submitted, completed. A file's order is the order of the generating rows.
+* **Audits.** `T_NEW` counts every record of Batch 1 and later only pending entries and
+  inserts of market orders; `T_CanceledTrades` the submitted entries that are cancelled;
+  `T_InvalidCommision` and `T_InvalidCharge` completed entries whose commission or charge
+  exceeds price times quantity. `TH_*` count `TradeHistory` records by the kind of the trade
+  and `TH_CanceledLTrades` the cancelled states; the cash transaction audit counts every record
+  as a trade and writes zero account creations and updates; `HH_RECORDS` counts holding rows.
+
 ## Output
 
 * Every file ends lines with CRLF (`DEFAULT_LINESEPARATOR=CRLF`); null is empty; booleans are
@@ -327,10 +433,17 @@ part (update 0, `size` ids) and then updates 1..`updateLastID` of `minUpdateSize
 * The generator emits only the properties its tables use. Properties declared `long`,
   `longUp` or `longDown` are compiled differently in PDGF (`long` reads referenced properties as
   integers, so its arithmetic is integer; the other two read doubles and then take ceil or
-  floor); properties that run Java code (`computeDate`) are rejected until a table needs them.
+  floor). `computeDate` of a constant date, shifted by whole years or months (less one
+  property, as `DMBeginDate` does), is evaluated when the Rust is generated; other Java code in
+  a property is rejected until a table needs it. A `long` property that divides two instants
+  truncates (`TSUpdateCount`, the number of days of trade history).
 
 ## Not verified
 
+* `DailyMarket` and the watches are checked against the goldens at SF 3, 5 and 10 only. The
+  shuffle cache and the cross product's floating-point generation search could behave
+  differently at a size where two securities updates have equal row counts or where
+  intermediate products overflow a long; the port does not reproduce either case.
 * The overflow variant of the permutation (tables large enough that `p*b + c` exceeds
   64 bits) is computed exactly in 128 bits rather than by PDGF's own routine; no ported table
   is that large.

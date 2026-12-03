@@ -33,7 +33,7 @@ SCHEMA = "Tools/PDGF/config/tpc-di-schema.xml"
 DICT_ROOT = "Tools/PDGF/"
 DEFAULT_TABLES = (
     "StatusType,TaxRate,Date,Time,BatchDate,HR,CustomerMgmtHelper,Customer,Account,"
-    "Prospect,Industry,TradeType,FINWIRE-cmp,FINWIRE-sec,FINWIRE-fin"
+    "Prospect,Industry,TradeType,FINWIRE-cmp,FINWIRE-sec,FINWIRE-fin,DailyMarket,WatchHistory,TradeSource"
 )
 # Tables other tables reference: their ids and field positions matter, but only the fields
 # the ported tables read are generated; other generators become `Gen::Unsupported`.
@@ -88,7 +88,7 @@ class Properties:
             self.use(dep)
         self.used.append(name)
 
-    def expr(self, source: str, ref) -> str:
+    def expr(self, source: str, ref, integer: bool = False) -> str:
         """Java double arithmetic over properties; precedence and left-to-right rounding
         are the same in Rust, so the text is translated token by token."""
         source = source.strip()
@@ -102,17 +102,19 @@ class Properties:
             return text if "." in text else text + ".0"
 
         out = re.sub(r"\$\{(\w+)\}", lambda m: ref(snake(m.group(1))), source)
+        if integer:
+            return out
         # Integer literals become f64 literals (property reads are doubles in PDGF).
         return re.sub(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])", number, out)
 
     CALENDAR_SHIFT = re.compile(
         r"0;\s*result\s*=\s*pdgf\.util\.StaticHelper\.computeDate\(\(long\)\$\{(\w+)\},\s*"
-        r"java\.util\.Calendar\.YEAR,\s*(-?\d+)\)"
+        r"java\.util\.Calendar\.(YEAR|MONTH),\s*(-?\d+)\)(\s*-\s*\$\{(\w+)\})?"
     )
 
     def calendar_shift(self, source: str) -> str | None:
-        """`computeDate(start, Calendar.YEAR, n)` of a constant datetime property: the same
-        month and day `n` years away, as a millisecond literal (UTC)."""
+        """`computeDate(start, Calendar.YEAR|MONTH, n)` of a constant datetime property: the same
+        day `n` years or months away, as a millisecond literal (UTC), less an optional property."""
         match = self.CALENDAR_SHIFT.fullmatch(source)
         if not match:
             return None
@@ -120,11 +122,17 @@ class Properties:
         if base_kind != "datetime" or not re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", base):
             sys.exit(f"computeDate base {match.group(1)} must be a constant datetime")
         stamp = datetime.strptime(base, "%Y-%m-%d %H:%M:%S")
+        amount = int(match.group(3))
+        months = stamp.year * 12 + stamp.month - 1 + amount * (12 if match.group(2) == "YEAR" else 1)
         try:
-            stamp = stamp.replace(year=stamp.year + int(match.group(2)))
+            stamp = stamp.replace(year=months // 12, month=months % 12 + 1)
         except ValueError:
             sys.exit(f"computeDate of {base} lands on a day that does not exist")
-        return f"{int(stamp.replace(tzinfo=timezone.utc).timestamp() * 1000)}.0"
+        literal = f"{int(stamp.replace(tzinfo=timezone.utc).timestamp() * 1000)}.0"
+        if match.group(5):
+            self.use(match.group(5))
+            return f"{literal} - {snake(match.group(5))}"
+        return literal
 
     def value(self, name: str) -> str:
         kind, source = self.defs[name]
@@ -139,6 +147,12 @@ class Properties:
                 return self.expr(source, lambda p: p)
             stamp = datetime.strptime(source, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
             return f"{int(stamp.timestamp() * 1000)}.0"
+        if kind == "long":
+            # `long` properties read the properties they mention as integers, so division
+            # truncates.
+            if "result" in source:
+                sys.exit(f"property {name} runs Java code; not supported yet")
+            return "(" + self.expr(source, lambda p: f"({p} as i64)", integer=True) + ") as f64"
         if kind in ("double", "longUp", "longDown"):
             if "result" in source:
                 sys.exit(f"property {name} runs Java code; not supported yet")
@@ -177,6 +191,7 @@ class Schema:
         self.field_names: list[str] = []
         self.partial = False
         self.field_size = 0
+        self.current_table = ""
 
     @staticmethod
     def num(props: Properties, text: str) -> str:
@@ -258,14 +273,22 @@ class Schema:
                 f"inner: {sub()} }}"
             )
         if kind == "DateTimeGenerator":
-            for tag in ("historicalStartDate", "historicalEndDate", "historicalUpdateIDsCount"):
-                if node.find(tag) is not None:
-                    raise NotYet(f"DateTime <{tag}> not supported yet")
+            if node.find("historicalUpdateIDsCount") is not None:
+                if node.find("historicalStartDate") is None or node.find("historicalEndDate") is None:
+                    raise NotYet("DateTime historicalUpdateIDsCount needs a historical start and end")
+                historical = (
+                    f"Some(Historical {{ updates: {num('historicalUpdateIDsCount')}, "
+                    f"start: {num('historicalStartDate')}, end: {num('historicalEndDate')} }})"
+                )
+            elif node.find("historicalStartDate") is not None or node.find("historicalEndDate") is not None:
+                raise NotYet("DateTime historical dates need historicalUpdateIDsCount")
+            else:
+                historical = "None"
             return (
                 f"Gen::DateTime {{ start: {num('startDate')}, end: {num('endDate')}, "
                 f"format: {rust_str(self.text(node, 'outputFormat'))}, "
                 f"fixed_step: {self.flag(node, 'useFixedStepSize')}, "
-                f"disable_rng: {self.flag(node, 'disableRng')} }}"
+                f"disable_rng: {self.flag(node, 'disableRng')}, historical: {historical} }}"
             )
         if kind == "DetailFromDateGenerator":
             field = self.field_names.index(node.find("reference").get("field"))
@@ -296,15 +319,50 @@ class Schema:
             if self.flag(node, "concatenateResults") == "true":
                 raise NotYet("Sequential concatenateResults not supported yet")
             return "Gen::Sequential { subs: &[" + ", ".join(self.gen(c) for c in subs) + "] }"
-        if kind == "ProbabilityGenerator":
-            for tag in ("sameChoiceAs", "chunkSize", "disableRng"):
+        if kind in ("ProbabilityGenerator", "tpc.di.generators.TradeSourceTradeTypeGenerator"):
+            for tag in ("chunkSize", "disableRng"):
                 if node.find(tag) is not None:
                     raise NotYet(f"Probability <{tag}> not supported yet")
             choices = []
             for choice in node.findall("probability"):
                 inner = self.gen_children(choice)[0]
                 choices.append(f"({self.num(self.props, choice.get('value'))}, {self.gen(inner)})")
-            return "Gen::Probability { choices: &[" + ", ".join(choices) + "] }"
+            body = "choices: &[" + ", ".join(choices) + "]"
+            gid = f"Some({rust_str(node.get('id'))})" if node.get("id") else "None"
+            if kind != "ProbabilityGenerator":
+                return f"Gen::TradeType {{ {body}, id: {gid} }}"
+            same = node.find("sameChoiceAs")
+            same_rs = "None"
+            if same is not None:
+                same_rs = (
+                    f"Some(({self.field_names.index(same.get('field'))}, "
+                    f"{rust_str(same.get('generatorByID'))}))"
+                )
+            return f"Gen::Probability {{ {body}, same_choice_as: {same_rs}, id: {gid} }}"
+        if kind == "ActionDeleteIsAlsoUpdateGenerator":
+            return f"Gen::ActionDeleteIsAlsoUpdate {{ inner: {sub()} }}"
+        if kind == "GlobalRowGenerator":
+            return "Gen::GlobalRow"
+        if kind == "tpc.di.generators.GlobalRowIDOfInsertGenerator":
+            return "Gen::GlobalRowOfInsert"
+        if kind == "AddRandomSecondsGenerator":
+            field = self.field_names.index(node.find("reference").get("field"))
+            seconds = lambda tag: int(float(self.text(node, tag)))  # noqa: E731
+            return (
+                f"Gen::AddRandomSeconds {{ field: {field}, "
+                f"format: {rust_str(self.text(node, 'outputFormat'))}, "
+                f"min_millis: {seconds('min') * 1000}, max_millis: {seconds('max') * 1000} }}"
+            )
+        if kind == "tpc.di.generators.DailyMarketPTSGenerator":
+            # The generator only overrides where the day's offset starts, which for the one
+            # day per update this schema gives it is where the plain generator starts.
+            if self.flag(node, "disableRng") != "true":
+                raise NotYet("DailyMarketPTS needs disableRng")
+            return (
+                f"Gen::DateTime {{ start: {num('startDate')}, end: {num('endDate')}, "
+                f"format: {rust_str(self.text(node, 'outputFormat'))}, "
+                f"fixed_step: false, disable_rng: true, historical: None }}"
+            )
         if kind == "UpperLowerCaseGenerator":
             mode = {"first_uppercase": "FirstUpper", "uppercase": "Upper", "lowercase": "Lower"}[
                 self.text(node, "mode").strip()
@@ -331,7 +389,15 @@ class Schema:
                 raise NotYet("CDCSequence substractHistoricalSize not supported yet")
             return "Gen::CdcSequence"
         if kind == "tpc.di.generators.CustomerIdGenerator":
-            return "Gen::CustomerId"
+            # Account rows name the customer of the account; WatchHistory rows the customer of
+            # the watch. (Customer's own id is a plain id generator in this schema.)
+            return {"Account": "Gen::CustomerId", "WatchHistory": "Gen::WatchCustomer"}[self.current_table]
+        if kind == "tpc.di.generators.FinwireSecSymbolGenerator":
+            ref = node.find("reference")
+            return (
+                f"Gen::WatchSymbol {{ table: {rust_str(ref.get('table'))}, "
+                f"field: {rust_str(ref.get('field'))} }}"
+            )
         if kind == "tpc.di.generators.BirthdayGenerator":
             ref = node.find("reference")
             self.props.use("CMAcctDOBErrPct")
@@ -367,6 +433,22 @@ class Schema:
                 f"places: {self.decimal_places(node)} }}"
             )
         if kind == "FormulaGenerator":
+            formula = (self.text(node, "formula") or "").strip()
+            row = re.fullmatch(r"gc\.getUpdate\(\)\.getGlobalRowID\(\)\s*\*\s*4(?:\s*\+\s*(\d+))?", formula)
+            if row:
+                if self.decimal_places(node) != "Some(0)":
+                    raise NotYet("the global row id formula must round to 0 places")
+                return f"Gen::GlobalRowDsn {{ add: {int(row.group(1) or 0)} }}"
+            if re.fullmatch(r"generator\[0\]\s*\*\s*generator\[1\]\s*\*\s*generator\[2\]", formula):
+                if len(subs) != 3:
+                    raise NotYet("a three-factor formula needs three generators")
+                # Left to right in doubles, the way Java evaluates it; the inner product is
+                # not rounded.
+                return (
+                    f"Gen::Compute {{ operator: '*', left: &Gen::Compute {{ operator: '*', "
+                    f"left: {sub(0)}, right: {sub(1)}, places: None }}, right: {sub(2)}, "
+                    f"places: {self.decimal_places(node)} }}"
+                )
             # The one formula the schema uses over two children is the same arithmetic as
             # `ComputeGenerator`, which is what it is ported as.
             match = re.fullmatch(
@@ -442,12 +524,22 @@ class Schema:
             "table": f"Some({rust_str(table)})" if table else "None",
             "field": rust_str(ref.get("field")),
         }
-        choose = {"sameChoiceAs": "SameChoiceAs", "random": "Random", "globalUnique": "GlobalUnique"}[
-            node.get("choose")
-        ]
-        frm = {"": "None", "sameTimeFrame": "Same", "historical": "Historical"}[
-            node.get("from", "")
-        ]
+        choose = {
+            "sameChoiceAs": "SameChoiceAs",
+            "random": "Random",
+            "globalUnique": "GlobalUnique",
+            "intraTupel": "IntraTupel",
+            "relativeUnique_withoutDeletedInNextUpdate": "UniqueWithoutNextDeleted",
+        }[node.get("choose")]
+        frm = {
+            "": "None",
+            "sameTimeFrame": "Same",
+            "historical": "Historical",
+            "relativeTimeFrame": "Relative",
+            "atInsert": "AtInsert",
+            "Trade-FinWireSecMapping": "TradeSecurities",
+            "DailyMarket-FinWireSecMapping": "MarketSecurities",
+        }[node.get("from", "")]
         same = node.find("sameChoiceAs")
         same_rs = "None"
         if same is not None:
@@ -468,7 +560,7 @@ class Schema:
     def render(self) -> str:
         out = [
             HEADER,
-            "use super::model::{CaseMode, Choose, FieldDef, Gen, RefDef, TableDef, TimeFrame, UpdateDef};\n",
+            "use super::model::{\n            CaseMode, Choose, FieldDef, Gen, Historical, RefDef, TableDef, TimeFrame, UpdateDef,\n        };\n",
         ]
         out.append("use super::dicts_gen::Dict;\n\n")
         for table in self.root.findall("table"):
@@ -477,6 +569,7 @@ class Schema:
                 continue
             if table.get("type") not in (None, "", "update"):
                 sys.exit(f"table {name} is type {table.get('type')}; not supported yet")
+            self.current_table = name
             self.partial = name in PARTIAL_TABLES
             self.field_names = [f.get("name") for f in table.findall("field")]
             fields = []
@@ -552,6 +645,17 @@ def main() -> int:
         props = Properties(root)
         schema = Schema(root, props, args.tables.split(","))
         props.use("SF")
+        # Read by name from the Rust side, for the day-to-securities mappings.
+        for name in (
+            "THistBeginDate",
+            "DMBeginDate",
+            "FW_SEC_beginDate",
+            "CMBeginDate",
+            "FWBeginDate",
+            "ONE_QUARTER_IN_MILLISECONDS",
+            "WHHistUpdatesLastID",
+        ):
+            props.use(name)
         schema_rs = schema.render()
         files = {
             "src/tpcdi/schema_gen.rs": schema_rs,

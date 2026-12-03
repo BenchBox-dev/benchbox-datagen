@@ -58,6 +58,22 @@ pub(super) const fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
+/// `Calendar.add(Calendar.MONTH, months)` in UTC: the same day of the month (cut back to the
+/// month's last day when it is shorter) and time of day.
+pub(super) fn add_months(millis: i64, months: i64) -> i64 {
+    let civil = Civil::from_millis(millis);
+    let index = civil.year * 12 + civil.month - 1 + months;
+    let (year, month) = (index.div_euclid(12), index.rem_euclid(12) + 1);
+    let first = days_from_civil(year, month, 1);
+    let last = days_from_civil(
+        index.div_euclid(12) + i64::from(month == 12),
+        month % 12 + 1,
+        1,
+    ) - 1;
+    let day = (first + civil.day - 1).min(last);
+    day * MILLIS_PER_DAY + millis.rem_euclid(MILLIS_PER_DAY)
+}
+
 /// A broken-down UTC instant.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Civil {
@@ -257,6 +273,21 @@ pub(super) fn decimal_text(value: i64, places: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn months_are_added_like_a_calendar_does() {
+        let at = |y, m, d| days_from_civil(y, m, d) * MILLIS_PER_DAY;
+        assert_eq!(add_months(at(1967, 4, 1), 3), at(1967, 7, 1));
+        assert_eq!(add_months(at(1967, 11, 1), 3), at(1968, 2, 1));
+        // A day past the end of a shorter month is cut back to that month's last day.
+        assert_eq!(add_months(at(2020, 1, 31), 1), at(2020, 2, 29));
+        assert_eq!(add_months(at(2021, 1, 31), 1), at(2021, 2, 28));
+        assert_eq!(add_months(at(2021, 3, 1), -3), at(2020, 12, 1));
+        assert_eq!(
+            add_months(at(2021, 3, 1) + 5_000, 1),
+            at(2021, 4, 1) + 5_000
+        );
+    }
 
     fn fmt(pattern: &str, millis: i64) -> String {
         let mut out = String::new();
