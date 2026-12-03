@@ -31,10 +31,16 @@ from xml.etree import ElementTree as ET
 ZIP_SHA256 = "d9c10de5dafa781ddd4df72453f50af2f0c9c7ccfa0cbae99ed0be70a2ede22b"
 SCHEMA = "Tools/PDGF/config/tpc-di-schema.xml"
 DICT_ROOT = "Tools/PDGF/"
-DEFAULT_TABLES = "StatusType,TaxRate,Date,Time,BatchDate,HR,Customer,Prospect,Industry,TradeType"
+DEFAULT_TABLES = (
+    "StatusType,TaxRate,Date,Time,BatchDate,HR,CustomerMgmtHelper,Customer,Account,"
+    "Prospect,Industry,TradeType"
+)
 # Tables other tables reference: their ids and field positions matter, but only the fields
 # the ported tables read are generated; other generators become `Gen::Unsupported`.
-PARTIAL_TABLES = {"Customer"}
+PARTIAL_TABLES: set[str] = set()
+# `CustomerMgmt` is a composite of tables above with no fields of its own; its id seeds the
+# permutation that interleaves their updates, so the generated file records it.
+COMPOSITE_TABLES = ["CustomerMgmt"]
 CORE = Path(__file__).resolve().parent.parent / "crates" / "benchbox-datagen-core"
 
 HEADER = (
@@ -95,8 +101,32 @@ class Properties:
         # Integer literals become f64 literals (property reads are doubles in PDGF).
         return re.sub(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])", number, out)
 
+    CALENDAR_SHIFT = re.compile(
+        r"0;\s*result\s*=\s*pdgf\.util\.StaticHelper\.computeDate\(\(long\)\$\{(\w+)\},\s*"
+        r"java\.util\.Calendar\.YEAR,\s*(-?\d+)\)"
+    )
+
+    def calendar_shift(self, source: str) -> str | None:
+        """`computeDate(start, Calendar.YEAR, n)` of a constant datetime property: the same
+        month and day `n` years away, as a millisecond literal (UTC)."""
+        match = self.CALENDAR_SHIFT.fullmatch(source)
+        if not match:
+            return None
+        base_kind, base = self.defs[match.group(1)]
+        if base_kind != "datetime" or not re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", base):
+            sys.exit(f"computeDate base {match.group(1)} must be a constant datetime")
+        stamp = datetime.strptime(base, "%Y-%m-%d %H:%M:%S")
+        try:
+            stamp = stamp.replace(year=stamp.year + int(match.group(2)))
+        except ValueError:
+            sys.exit(f"computeDate of {base} lands on a day that does not exist")
+        return f"{int(stamp.replace(tzinfo=timezone.utc).timestamp() * 1000)}.0"
+
     def value(self, name: str) -> str:
         kind, source = self.defs[name]
+        shifted = self.calendar_shift(source)
+        if shifted is not None:
+            return shifted
         if kind == "datetime":
             if source.startswith("0;") or "result" in source:
                 sys.exit(f"property {name} runs Java code; not supported yet")
@@ -195,9 +225,18 @@ class Schema:
                 f"disable_rng: {self.flag(node, 'disableRng')} }}"
             )
         if kind == "NullGenerator":
-            if node.find("sameChoiceAs") is not None or node.get("sameChoiceAs"):
-                raise NotYet("Null sameChoiceAs not supported yet")
-            return f"Gen::Null {{ probability: {num('probability')}, inner: {sub()} }}"
+            same = node.find("sameChoiceAs")
+            same_rs = "None"
+            if same is not None:
+                same_rs = (
+                    f"Some(({self.field_names.index(same.get('field'))}, "
+                    f"{rust_str(same.get('generatorByID'))}))"
+                )
+            gid = f"Some({rust_str(node.get('id'))})" if node.get("id") else "None"
+            return (
+                f"Gen::Null {{ probability: {num('probability')}, same_choice_as: {same_rs}, "
+                f"id: {gid}, inner: {sub()} }}"
+            )
         if kind == "RandomAString":
             return (
                 f"Gen::RandomAString {{ min: {num('min') if self.text(node, 'min') is not None else '|_| 0.0'}, "
@@ -272,8 +311,39 @@ class Schema:
         if kind == "tpc.di.generators.ProspectAgencyIDGenerator":
             field = self.field_names.index(node.find("reference").get("field"))
             return f"Gen::ProspectAgencyId {{ field: {field} }}"
+        if kind == "UpdateActionTypeGenerator":
+            labels = [self.text(node, tag, default) for tag, default in (
+                ("newName", "NEW"), ("changeName", "CHANGE"), ("deleteName", "DELETE"))]
+            return "Gen::UpdateAction { labels: [" + ", ".join(rust_str(x) for x in labels) + "] }"
         if kind == "tpc.di.generators.CustMgmtUpdateActionTypeGenerator":
-            return "Gen::UpdateAction"
+            # Order: new/change/delete customer, then add/update/close account.
+            labels = [self.text(node, tag, default) for tag, default in (
+                ("newCustomer", "NEW"), ("changeCustomer", "UPDCUST"), ("deleteCustomer", "INACT"),
+                ("newAccount", "ADDACCT"), ("changeAccount", "UPDACCT"), ("deletAccount", "CLOSEACCT"))]
+            return "Gen::CustMgmtAction { labels: [" + ", ".join(rust_str(x) for x in labels) + "] }"
+        if kind == "CDCSequenceGenerator":
+            if self.flag(node, "substractHistoricalSize") == "true":
+                raise NotYet("CDCSequence substractHistoricalSize not supported yet")
+            return "Gen::CdcSequence"
+        if kind == "tpc.di.generators.CustomerIdGenerator":
+            return "Gen::CustomerId"
+        if kind == "tpc.di.generators.BirthdayGenerator":
+            ref = node.find("reference")
+            self.props.use("CMAcctDOBErrPct")
+            return (
+                f"Gen::Birthday {{ table: {rust_str(ref.get('table'))}, field: {rust_str(ref.get('field'))}, "
+                f"error_rate: {self.num_prop('CMAcctDOBErrPct')}, "
+                f"format: {rust_str(self.text(node, 'format'))} }}"
+            )
+        if kind == "tpc.di.generators.CustomerEmailGenerator":
+            refs = {r.get("id"): self.field_names.index(r.get("field")) for r in node.findall("reference")}
+            return (
+                f"Gen::CustomerEmail {{ dict: {self.dict_variant(self.text(node, 'file').strip())}, "
+                f"l_name: {refs['c_l_name']}, f_name: {refs['c_f_name']}, m_name: {refs['c_m_name']} }}"
+            )
+        if kind == "tpc.di.generators.RandomBrokerGenerator":
+            ref = node.find("reference")
+            return f"Gen::RandomBroker {{ table: {rust_str(ref.get('table'))}, field: {rust_str(ref.get('field'))} }}"
         if kind == "tpc.di.generators.HRJobIdGenerator":
             return f"Gen::HrJobId {{ broker_scale: {self.num_prop('HRBrokerScale')} }}"
         raise NotYet(f"generator {node.tag} not supported yet")
@@ -349,6 +419,11 @@ class Schema:
             for f in fields:
                 out.append(f"        {f},\n")
             out.append("    ],\n};\n\n")
+        for name in COMPOSITE_TABLES:
+            out.append(
+                f"/// Position of `{name}` in the schema file; PDGF seeds the table by it.\n"
+                f"pub(super) const {snake(name).upper()}_ID: i64 = {self.all_tables.index(name)};\n"
+            )
         return "".join(out)
 
 

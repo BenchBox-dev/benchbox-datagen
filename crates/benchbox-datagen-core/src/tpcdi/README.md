@@ -12,7 +12,8 @@ to know. It describes behaviour in plain words; no PDGF code is reproduced.
 | `rng.rs` | PDGF's counter-based random generator, the seed hierarchy and `java.util.Random` |
 | `java.rs` | UTC calendar arithmetic and `SimpleDateFormat` under PDGF's `us` locale |
 | `permutation.rs` | PDGF's affine `BijectivePermutation` |
-| `update.rs` | The update engine: which ids are new, changed or deleted per update, and each field's last-change update |
+| `update.rs` | The update engine: which ids are new, changed or deleted per update, the order of an update's rows, and each field's last-change update |
+| `custmgmt.rs` | Which customer an account belongs to, the `CustomerMgmt` scheduler and its XML template |
 | `dict.rs` | Dictionary files read the way PDGF reads them |
 | `model.rs` | The static shapes of tables and generators |
 | `generate.rs` | Preparing tables for a scale factor (a `World`) and evaluating a row, including references between tables |
@@ -125,6 +126,26 @@ part (update 0, `size` ids) and then updates 1..`updateLastID` of `minUpdateSize
   `DateTime` generator in such a table gives update `u` the slice
   `start + u * (end - start) / (updateLastID + 1)`, spread over the rows of that update.
 
+* **Order of an update's rows.** An update table that is not dumped (`UpdateScheduler`, as for
+  `Customer` and `Account`) writes `minUpdateSize` rows per update. One more affine
+  permutation per update, of the rows of the update and seeded `2 + hash(update + table seed)`,
+  says what each row is: a position below the new count is the next new id (new ids are taken
+  in the order their rows appear), then come the changed ids and then the deleted ones, each
+  in the order of the black box's lists. These permutations come from their own streams, so
+  the ones that choose changed and deleted ids are unaffected.
+* **Tables that start writing late.** `updateFirstID` does not change anything the black
+  box computes: it only decides which updates the scheduler writes. `Customer` and `Account`
+  start at the first update after `CustomerMgmt`'s last, and batch `n` is
+  `update + 1 - CMUpdateLastID`.
+* **`CDCSequenceGenerator`** is the row's position over all updates: the row in the update plus
+  the highest row id of the update before plus one (`hist - 1 + minUpdateSize * (update - 1)`).
+  It reads *rows*, not ids, which is why it differs from `c_id` by an offset that grows.
+* **`UpdateActionTypeGenerator`** labels by the row's action (`new`, `change`, `delete`).
+  The TPC-DI `CustMgmtUpdateActionTypeGenerator` has six labels: for `Customer` it follows
+  the action (`NEW`, `UPDCUST`, `INACT`) and for `Account` the account actions (`ADDACCT`,
+  `UPDACCT`, `CLOSEACCT`), also when the generator sits in another table's field and reads
+  the row's `CustomerMgmt` action.
+
 ## References between tables
 
 * A reference into an update table names an id and an update; the referenced field is
@@ -148,9 +169,75 @@ part (update 0, `size` ids) and then updates 1..`updateLastID` of `minUpdateSize
   function of the row, so it is memoised per row rather than cached as PDGF does.
 * The TPC-DI `ProspectReferenceGenerator` also records whether a customer matched
   (`id != -1`); the audit's `P_C_MATCHING` counts those rows.
+* **`Null` with `sameChoiceAs`** takes its null decision from another field's `Null`
+  generator (named by `generatorByID`) and draws nothing itself, whatever its own
+  `probability` says. PDGF regenerates the other field with that field's own seed and update
+  (a field's `fieldUpdateID`, so a phone's country code can follow a local number that last
+  changed in an earlier update) and reads the generator's cached decision. The decision only
+  exists when that generator ran; the schema only asks after the outer null did not fire, so
+  the cache is always fresh. The port keeps the decision per row instead of caching it.
+* **Same-table references** (`CustomerEmailGenerator`'s name fields, `sameChoiceAs`) read the
+  field's value for the same row and update, which is what the row's own column holds. A null
+  name reads as empty text and adds no dot to an e-mail address.
+* **`BirthdayGenerator`** takes the batch date from `BatchDate`: id 0 of update 0 while the
+  row's update is at most the historical updates (`CMUpdateLastID`), otherwise id and update
+  both `update - CMUpdateLastID`. Then `nextDouble` and `nextInt(36525) + 1` days decide
+  the date: normally a date up to a century before the batch date, with 0.1% each of dates
+  after it and of dates two centuries before. Because the batch date follows the row's *update*,
+  a customer that is changed later gets the birth date of the batch it is written in, though the
+  field "never" changes.
+* **`RandomBrokerGenerator`** (`Account.ca_b_id`) draws `nextDouble * brokers`, maps it through
+  the inverse of HR's job permutation and repeats while that employee's job code is null.
+* **A date generator without fixed step in an update table** (`CustomerMgmtHelper.ActionTS`)
+  spreads each update's slice of the range over the update's rows with a random
+  `SpreadGenerator`: one draw per row from a stream seeded with the field's update seed, each
+  step at least 1 and proportional to its draw. The row count is the scheduler's rows in the
+  update, not `minUpdateSize`.
+* A reference to a row of an all-new update table (a date from `BatchDate`) generates with the
+  row the id holds *within its update* (`id - maxID(update - 1) - 1`), which a time-based
+  generator needs.
 * `UpperLowerCase` sees a null value as the empty string and leaves it null. `Sequential` runs
   its sub-generators on one shared value and stream; `Probability` takes one `nextDouble` and
   picks the first cumulative sum above it.
+
+## `CustomerMgmt`: the historical customers and accounts
+
+`Batch1/CustomerMgmt.xml` is not a table of its own: it interleaves the first
+`CMUpdateLastID + 1` updates of `Customer` and `Account` (update 0 is the historical size).
+
+* **Which customer an account belongs to.** `Account` uses a black box that maps account ids to
+  customer ids. In an update the first accounts (as many as there are new customers) belong to
+  the new customers in order; the other accounts go to an existing customer, chosen by a
+  permutation per update of the customers that survive it (`hist + new * (update - 1) - deleted *
+  update` of them), mapped through `Customer`'s own chain of permutations after skipping the
+  `deleted` first positions. These permutations all come from one stream: the project seed's
+  first output, reseeded, in update order. The customer of an account follows the update that
+  *created* the account, also when the account is later changed or closed.
+* **The scheduler** takes, per update, the new accounts, then the changed and closed accounts
+  and the changed and deactivated customers, in that order, as the slots of a permutation of
+  the update's rows. That permutation is seeded with the update seed of field 0 of the
+  `CustomerMgmt` table (its table id is the position in the schema, counting the table
+  itself). The first `new customers` new accounts are `NEW` actions (a customer with its
+  first account), the rest `ADDACCT`; ids are taken in order of the rows.
+* `CustomerMgmtHelper` supplies each row's action type and timestamp, as the row `currentRow`
+  of the update, with a `rowsThisUpdate` of the scheduler's rows (not the table's size). Its
+  `getUpdate` is the all-new state. Customer and account states are the states of their ids
+  *as of the update*, with each field's own seed update; XML for `UPDCUST` and `UPDACCT` only
+  lists fields whose seed update is the update itself.
+* **Template quirks kept.** An empty `C_ADLINE1` of a new customer is `<C_ADLINE/>`; `ADDACCT`
+  and `UPDACCT` customer lines end `" >`; a closed account is `<Account CA_ID="n" />`.
+  `UPDCUST`'s code has faults that cannot show with this schema (a changed tax id is introduced
+  by a stray quote, the name block opens on first or last name only, a changed middle name is
+  written as an opening `C_F_NAME` closed by `C_M_NAME`); they are ported anyway so a changed
+  schema stays identical. The file is `<?xml ...?>`, the root element, every action, and
+  `</TPCDI:Actions>` with no final line end, which the row count of a golden counts as a line.
+* **Audit quirks.** `CustomerMgmt_audit.csv` is one file, opened for update 0, so dates are
+  judged against the first batch date for every row; a date counts as "too old" when it is
+  more than 3,155,760,000,000 ms (a Julian century) before it. The tier check of `UPDCUST`
+  rows never runs (a stray closing brace in the audit template ends the `NEW` branch's `if`
+  early), so only new customers' tiers count. `Customer_audit.csv` and `Account_audit.csv`
+  are per batch, with the batch date `FIRST_BATCH_DATE_START + update` days, and read the
+  values the files hold.
 
 ## Output
 

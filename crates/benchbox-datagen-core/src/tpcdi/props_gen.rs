@@ -14,8 +14,8 @@ pub(super) struct Props {
     pub(super) hr_scaling: f64,
     pub(super) percent_null: f64,
     pub(super) hr_broker_scale: f64,
-    pub(super) c_field_update_pct: f64,
-    pub(super) cm_acct_c_tier_err_pct: f64,
+    pub(super) cm_begin_date: f64,
+    pub(super) cm_end_date: f64,
     pub(super) cm_scaling: f64,
     pub(super) cm_final_row_count: f64,
     pub(super) c_insert_pct: f64,
@@ -26,11 +26,17 @@ pub(super) struct Props {
     pub(super) c_mmin_historical_size: f64,
     pub(super) cm_update_last_id: f64,
     pub(super) cm_historical_size: f64,
+    pub(super) c_field_update_pct: f64,
+    pub(super) cm_acct_c_tier_err_pct: f64,
+    pub(super) cm_acct_dob_err_pct: f64,
     pub(super) c_historical_size: f64,
     pub(super) c_update_pct: f64,
     pub(super) c_inact_pct: f64,
     pub(super) c_min_update_size: f64,
     pub(super) c_update_last_id: f64,
+    pub(super) a_field_update_pct: f64,
+    pub(super) a_update_pct: f64,
+    pub(super) a_inact_pct: f64,
     pub(super) p_hist_scaling: f64,
     pub(super) p_new_pct: f64,
     pub(super) p_match_pct: f64,
@@ -50,8 +56,8 @@ impl Props {
         let hr_scaling = 5.0;
         let percent_null = 0.05;
         let hr_broker_scale = 0.3;
-        let c_field_update_pct = 0.2;
-        let cm_acct_c_tier_err_pct = 0.001;
+        let cm_begin_date = 1183766400000.0;
+        let cm_end_date = first_batch_date_end;
         let cm_scaling = 5.0;
         let cm_final_row_count = (cm_scaling * sf).floor();
         let c_insert_pct = 0.7;
@@ -64,11 +70,17 @@ impl Props {
             ((cm_final_row_count - c_mmin_historical_size) / cm_rows_per_update).floor();
         let cm_historical_size =
             (cm_final_row_count - (cm_rows_per_update * cm_update_last_id)).floor();
+        let c_field_update_pct = 0.2;
+        let cm_acct_c_tier_err_pct = 0.001;
+        let cm_acct_dob_err_pct = 0.001;
         let c_historical_size = cm_historical_size;
         let c_update_pct = 0.2;
         let c_inact_pct = 0.1;
         let c_min_update_size = c_scaling * sf;
         let c_update_last_id = cm_update_last_id + number_of_incremental_batches;
+        let a_field_update_pct = 0.2;
+        let a_update_pct = 0.2;
+        let a_inact_pct = 0.1;
         let p_hist_scaling = 5.0;
         let p_new_pct = 0.3;
         let p_match_pct = 0.25;
@@ -86,8 +98,8 @@ impl Props {
             hr_scaling,
             percent_null,
             hr_broker_scale,
-            c_field_update_pct,
-            cm_acct_c_tier_err_pct,
+            cm_begin_date,
+            cm_end_date,
             cm_scaling,
             cm_final_row_count,
             c_insert_pct,
@@ -98,11 +110,17 @@ impl Props {
             c_mmin_historical_size,
             cm_update_last_id,
             cm_historical_size,
+            c_field_update_pct,
+            cm_acct_c_tier_err_pct,
+            cm_acct_dob_err_pct,
             c_historical_size,
             c_update_pct,
             c_inact_pct,
             c_min_update_size,
             c_update_last_id,
+            a_field_update_pct,
+            a_update_pct,
+            a_inact_pct,
             p_hist_scaling,
             p_new_pct,
             p_match_pct,

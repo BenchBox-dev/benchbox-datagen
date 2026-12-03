@@ -8,13 +8,49 @@
 //! function of the table seed, so any row's history can be recomputed on its own.
 
 use super::permutation::Permutation;
-use super::rng::{PdgfDefaultRandom, field_seed, row_seed, update_seed};
+use super::rng::{PdgfDefaultRandom, field_seed, hash, row_seed, update_seed};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Action {
     New,
     Change,
     Delete,
+}
+
+/// What a TPC-DI customer or account update does, which is finer than [`Action`]: the
+/// action label of `CustMgmtUpdateActionTypeGenerator` follows it (PDGF's
+/// `CustomerAccountBlackBox.CaACTION`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CaAction {
+    New,
+    UpdCust,
+    Inact,
+    AddAcct,
+    UpdAcct,
+    CloseAcct,
+}
+
+impl CaAction {
+    /// The position of this action's label in a `CustMgmtAction` label list.
+    pub(super) fn label_index(self) -> usize {
+        match self {
+            Self::New => 0,
+            Self::UpdCust => 1,
+            Self::Inact => 2,
+            Self::AddAcct => 3,
+            Self::UpdAcct => 4,
+            Self::CloseAcct => 5,
+        }
+    }
+
+    /// The action of an account row for the action of its update.
+    pub(super) fn of_account(action: Action) -> Self {
+        match action {
+            Action::New => Self::AddAcct,
+            Action::Change => Self::UpdAcct,
+            Action::Delete => Self::CloseAcct,
+        }
+    }
 }
 
 /// The last action that touched an id as of some update, and the update it happened in.
@@ -32,6 +68,11 @@ pub(super) struct Upd {
     pub(super) action: Action,
     pub(super) update_id: i32,
     pub(super) field_update_ids: Option<Vec<i32>>,
+    /// Set for the updates of `Account` and of `CustomerMgmt` rows.
+    pub(super) ca_action: Option<CaAction>,
+    /// Rows the scheduler writes in this update; spread generators divide the update's time
+    /// range among them. Zero when the update is not scheduled as a whole.
+    pub(super) rows_this_update: i64,
 }
 
 /// A chain of permutations in which each generation removes the ids it deletes from the
@@ -102,6 +143,11 @@ impl GrowingOffsetPermutation {
                 return value + self.offset_sums[g_];
             }
         }
+    }
+
+    /// Ids deleted going into the generation after `generation`.
+    pub(super) fn offset(&self, generation: i32) -> i64 {
+        self.offsets[generation as usize]
     }
 
     pub(super) fn size(&self, generation: i32) -> i64 {
@@ -182,6 +228,9 @@ pub(super) struct UpdateBlackBox {
     perm: GrowingOffsetPermutation,
     changed_offsets: Vec<i64>,
     all_new: bool,
+    /// Per update, the permutation that shuffles new, changed and deleted rows into the
+    /// order of the update's file.
+    update_lines: Vec<Permutation>,
 }
 
 /// What `UpdateBlackBox.initialize` reads from the table definition.
@@ -238,6 +287,12 @@ impl UpdateBlackBox {
         changed_offsets[updates - 1] = offsets[updates - 2];
         let mut rng = PdgfDefaultRandom::new(p.table_seed);
         let perm = GrowingOffsetPermutation::new(totals, offsets, &mut rng)?;
+        let mut update_lines = Vec::with_capacity(updates);
+        for update in 0..updates {
+            let rows = if update == 0 { p.hist_rows } else { min };
+            let seed = 2i64.wrapping_add(hash(update as i64 + p.table_seed));
+            update_lines.push(Permutation::new(rows, &mut PdgfDefaultRandom::new(seed))?);
+        }
         let field_seeds = (0..p.field_update_percentages.len())
             .map(|f| field_seed(p.table_seed, f as i64))
             .collect();
@@ -254,11 +309,68 @@ impl UpdateBlackBox {
             perm,
             changed_offsets,
             all_new: deleted == 0 && changed == 0,
+            update_lines,
         })
     }
 
     pub(super) fn last_update_id(&self) -> i32 {
         self.last_update_id
+    }
+
+    pub(super) fn changed_ids_count(&self, update: i32) -> i64 {
+        if update == 0 {
+            0
+        } else {
+            self.changed_per_update
+        }
+    }
+
+    pub(super) fn deleted_ids_count(&self, update: i32) -> i64 {
+        if update == 0 {
+            0
+        } else {
+            self.deleted_per_update
+        }
+    }
+
+    /// `getChangedID`: the `index`th id changed by `update`.
+    pub(super) fn changed_id(&self, update: i32, index: i64) -> i64 {
+        self.perm
+            .permutation(index + self.perm_offset(update - 1), update - 1)
+    }
+
+    /// `getDeletedID`: the `index`th id deleted by `update`.
+    pub(super) fn deleted_id(&self, update: i32, index: i64) -> i64 {
+        self.perm.permutation(index, update - 1)
+    }
+
+    /// The deletions of an update are the first positions of the previous generation.
+    fn perm_offset(&self, generation: i32) -> i64 {
+        self.perm.offset(generation)
+    }
+
+    /// `getInternalPermutation`.
+    pub(super) fn internal_permutation(&self) -> &GrowingOffsetPermutation {
+        &self.perm
+    }
+
+    /// The row of `update`'s file that the new, changed or deleted slot at `position` fills
+    /// (`updateLinesPermutation`): the slots are new ids in order, then changed ids, then
+    /// deleted ids.
+    pub(super) fn line_slot(&self, update: i32, row: i64) -> i64 {
+        self.update_lines[update as usize].permutation(row)
+    }
+
+    /// `DefaultRowIDProvider.getRowID` for a table whose updates are all new ids: the row
+    /// an id occupies in its update.
+    pub(super) fn row_in_update(&self, id: i64, update: i32) -> Result<i64, String> {
+        if update == 0 {
+            return Ok(id);
+        }
+        if !self.all_new {
+            return Err("row ids are only derived for tables whose updates are all new".to_owned());
+        }
+        Ok(id - self.max_id(update - 1) - 1)
     }
 
     pub(super) fn table_seed(&self) -> i64 {
@@ -275,6 +387,11 @@ impl UpdateBlackBox {
 
     pub(super) fn max_id(&self, update: i32) -> i64 {
         self.hist_rows - 1 + self.new_per_update * i64::from(update)
+    }
+
+    /// `getMaxRowID`: the last row of the table's output through `update`.
+    pub(super) fn max_row_id(&self, update: i32) -> i64 {
+        self.hist_rows - 1 + self.min_new_rows * i64::from(update)
     }
 
     pub(super) fn new_ids_count(&self, update: i32) -> i64 {
@@ -369,6 +486,8 @@ impl UpdateBlackBox {
             action: at.action,
             update_id: at.update_id,
             field_update_ids: None,
+            ca_action: None,
+            rows_this_update: 0,
         })
     }
 

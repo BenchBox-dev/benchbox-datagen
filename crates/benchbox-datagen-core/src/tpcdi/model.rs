@@ -91,8 +91,12 @@ pub(super) enum Gen {
         dict: Dict,
         disable_rng: bool,
     },
+    /// With `same_choice_as` the null decision is taken from another field's generator
+    /// (the one carrying that `id`) instead of drawing one.
     Null {
         probability: Num,
+        same_choice_as: Option<(usize, &'static str)>,
+        id: Option<&'static str>,
         inner: &'static Gen,
     },
     RandomAString {
@@ -147,8 +151,38 @@ pub(super) enum Gen {
     ProspectAgencyId {
         field: usize,
     },
-    /// The TPC-DI action label (`NEW`, `UPDCUST`, `INACT`) of the row's update.
-    UpdateAction,
+    /// PDGF's `UpdateActionTypeGenerator`: a label for new, changed or deleted rows.
+    UpdateAction {
+        labels: [&'static str; 3],
+    },
+    /// The TPC-DI action label of the row's update. Labels are in the order new, changed and
+    /// deleted customer, then added, updated and closed account.
+    CustMgmtAction {
+        labels: [&'static str; 6],
+    },
+    /// PDGF's `CDCSequenceGenerator`: the row's position in the table over all updates.
+    CdcSequence,
+    /// `Account.ca_c_id`: the customer the account belongs to.
+    CustomerId,
+    /// `Customer.c_dob`: a birthday relative to the batch date of the row's batch.
+    Birthday {
+        table: &'static str,
+        field: &'static str,
+        error_rate: Num,
+        format: &'static str,
+    },
+    /// `Customer.c_email_*`: `first.[middle.]last@provider` from the row's name fields.
+    CustomerEmail {
+        dict: Dict,
+        l_name: usize,
+        f_name: usize,
+        m_name: usize,
+    },
+    /// `Account.ca_b_id`: the id of a random HR employee holding the broker job.
+    RandomBroker {
+        table: &'static str,
+        field: &'static str,
+    },
     /// A generator no ported table needs yet; fails if it is ever run.
     Unsupported(&'static str),
     /// The TPC-DI plugin generator for `HR.employeejobcode`.
