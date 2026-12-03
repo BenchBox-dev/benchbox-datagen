@@ -5,9 +5,14 @@
 pub(super) enum Dict {
     FamilyNames,
     GivenNames,
+    TpcEAddressLine1,
+    TpcEAddressLine2,
+    TpcECities,
+    TpcEEmployers,
     TpcEIndustryId,
     TpcEIndustryName,
     TpcEIndustryScId,
+    TpcEProvinces,
     TpcEStatusId,
     TpcEStatusName,
     TpcETaxrateId,
@@ -15,6 +20,7 @@ pub(super) enum Dict {
     TpcETaxrateRate,
     TpcETradetypeId,
     TpcETradetypeName,
+    TpcEZipCodeCode,
 }
 
 impl Dict {
@@ -22,6 +28,14 @@ impl Dict {
         match self {
             Self::FamilyNames => include_bytes!("../../data/tpcdi/dicts/Family-Names.dict"),
             Self::GivenNames => include_bytes!("../../data/tpcdi/dicts/Given-Names.dict"),
+            Self::TpcEAddressLine1 => {
+                include_bytes!("../../data/tpcdi/dicts/tpc-e/address_line1.dict")
+            }
+            Self::TpcEAddressLine2 => {
+                include_bytes!("../../data/tpcdi/dicts/tpc-e/address_line2.dict")
+            }
+            Self::TpcECities => include_bytes!("../../data/tpcdi/dicts/tpc-e/cities.dict"),
+            Self::TpcEEmployers => include_bytes!("../../data/tpcdi/dicts/tpc-e/employers.dict"),
             Self::TpcEIndustryId => include_bytes!("../../data/tpcdi/dicts/tpc-e/industry_id.dict"),
             Self::TpcEIndustryName => {
                 include_bytes!("../../data/tpcdi/dicts/tpc-e/industry_name.dict")
@@ -29,6 +43,7 @@ impl Dict {
             Self::TpcEIndustryScId => {
                 include_bytes!("../../data/tpcdi/dicts/tpc-e/industry_sc_id.dict")
             }
+            Self::TpcEProvinces => include_bytes!("../../data/tpcdi/dicts/tpc-e/provinces.dict"),
             Self::TpcEStatusId => include_bytes!("../../data/tpcdi/dicts/tpc-e/status_id.dict"),
             Self::TpcEStatusName => include_bytes!("../../data/tpcdi/dicts/tpc-e/status_name.dict"),
             Self::TpcETaxrateId => include_bytes!("../../data/tpcdi/dicts/tpc-e/taxrate_id.dict"),
@@ -43,6 +58,9 @@ impl Dict {
             }
             Self::TpcETradetypeName => {
                 include_bytes!("../../data/tpcdi/dicts/tpc-e/tradetype_name.dict")
+            }
+            Self::TpcEZipCodeCode => {
+                include_bytes!("../../data/tpcdi/dicts/tpc-e/zip_code_code.dict")
             }
         }
     }

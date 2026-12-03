@@ -8,12 +8,12 @@ use std::thread;
 
 use sha2::{Digest, Sha256};
 
-use super::{WrittenFile, write_batch1_reference};
+use super::{WrittenFile, write_files};
 
 const GOLDENS: &str = include_str!("../../../../tests/data/tpcdi_digen_sha256.json");
 
 /// The files this module writes, as `Batch1/...` golden keys.
-const FILES: [&str; 14] = [
+const FILES: [&str; 23] = [
     "Batch1/StatusType.txt",
     "Batch1/StatusType_audit.csv",
     "Batch1/TaxRate.txt",
@@ -28,6 +28,15 @@ const FILES: [&str; 14] = [
     "Batch1/Industry_audit.csv",
     "Batch1/TradeType.txt",
     "Batch1/TradeType_audit.csv",
+    "Batch1/BatchDate.txt",
+    "Batch2/BatchDate.txt",
+    "Batch3/BatchDate.txt",
+    "Batch1/Prospect.csv",
+    "Batch1/Prospect_audit.csv",
+    "Batch2/Prospect.csv",
+    "Batch2/Prospect_audit.csv",
+    "Batch3/Prospect.csv",
+    "Batch3/Prospect_audit.csv",
 ];
 
 fn golden(scale: u32) -> BTreeMap<String, (String, u64)> {
@@ -50,7 +59,7 @@ fn golden(scale: u32) -> BTreeMap<String, (String, u64)> {
 
 fn generate(scale: u32, threads: usize) -> (tempfile::TempDir, Vec<WrittenFile>) {
     let dir = tempfile::tempdir().unwrap();
-    let written = write_batch1_reference(dir.path(), scale, threads).unwrap();
+    let written = write_files(dir.path(), scale, threads).unwrap();
     (dir, written)
 }
 
@@ -110,5 +119,5 @@ fn sf5_sf10_match_digen() {
 #[test]
 fn scale_factors_below_three_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(write_batch1_reference(dir.path(), 2, 1).is_err());
+    assert!(write_files(dir.path(), 2, 1).is_err());
 }

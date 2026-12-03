@@ -10,9 +10,33 @@ pub(super) struct Props {
     pub(super) one_day_in_milliseconds: f64,
     pub(super) first_batch_date_start: f64,
     pub(super) first_batch_date_end: f64,
+    pub(super) number_of_incremental_batches: f64,
     pub(super) hr_scaling: f64,
     pub(super) percent_null: f64,
     pub(super) hr_broker_scale: f64,
+    pub(super) c_field_update_pct: f64,
+    pub(super) cm_acct_c_tier_err_pct: f64,
+    pub(super) cm_scaling: f64,
+    pub(super) cm_final_row_count: f64,
+    pub(super) c_insert_pct: f64,
+    pub(super) c_scaling: f64,
+    pub(super) a_scaling: f64,
+    pub(super) cm_rows_per_update: f64,
+    pub(super) a_insert_pct: f64,
+    pub(super) c_mmin_historical_size: f64,
+    pub(super) cm_update_last_id: f64,
+    pub(super) cm_historical_size: f64,
+    pub(super) c_historical_size: f64,
+    pub(super) c_update_pct: f64,
+    pub(super) c_inact_pct: f64,
+    pub(super) c_min_update_size: f64,
+    pub(super) c_update_last_id: f64,
+    pub(super) p_hist_scaling: f64,
+    pub(super) p_new_pct: f64,
+    pub(super) p_match_pct: f64,
+    pub(super) p_inc_scaling: f64,
+    pub(super) p_updated_pct: f64,
+    pub(super) p_deleted_pct: f64,
 }
 
 impl Props {
@@ -22,9 +46,35 @@ impl Props {
         let one_day_in_milliseconds = 86400000.0;
         let first_batch_date_start = 1499385600000.0;
         let first_batch_date_end = 1499472000000.0;
+        let number_of_incremental_batches = 2.0;
         let hr_scaling = 5.0;
         let percent_null = 0.05;
         let hr_broker_scale = 0.3;
+        let c_field_update_pct = 0.2;
+        let cm_acct_c_tier_err_pct = 0.001;
+        let cm_scaling = 5.0;
+        let cm_final_row_count = (cm_scaling * sf).floor();
+        let c_insert_pct = 0.7;
+        let c_scaling = 0.005;
+        let a_scaling = 0.01;
+        let cm_rows_per_update = ((1.0 - c_insert_pct) * c_scaling * sf + (a_scaling * sf)).ceil();
+        let a_insert_pct = 0.7;
+        let c_mmin_historical_size = ((1.0 - a_insert_pct) * a_scaling * sf).floor();
+        let cm_update_last_id =
+            ((cm_final_row_count - c_mmin_historical_size) / cm_rows_per_update).floor();
+        let cm_historical_size =
+            (cm_final_row_count - (cm_rows_per_update * cm_update_last_id)).floor();
+        let c_historical_size = cm_historical_size;
+        let c_update_pct = 0.2;
+        let c_inact_pct = 0.1;
+        let c_min_update_size = c_scaling * sf;
+        let c_update_last_id = cm_update_last_id + number_of_incremental_batches;
+        let p_hist_scaling = 5.0;
+        let p_new_pct = 0.3;
+        let p_match_pct = 0.25;
+        let p_inc_scaling = c_scaling / p_match_pct;
+        let p_updated_pct = 0.4;
+        let p_deleted_pct = 1.0 - p_new_pct - p_updated_pct;
         Self {
             sf,
             date_begin_date,
@@ -32,9 +82,33 @@ impl Props {
             one_day_in_milliseconds,
             first_batch_date_start,
             first_batch_date_end,
+            number_of_incremental_batches,
             hr_scaling,
             percent_null,
             hr_broker_scale,
+            c_field_update_pct,
+            cm_acct_c_tier_err_pct,
+            cm_scaling,
+            cm_final_row_count,
+            c_insert_pct,
+            c_scaling,
+            a_scaling,
+            cm_rows_per_update,
+            a_insert_pct,
+            c_mmin_historical_size,
+            cm_update_last_id,
+            cm_historical_size,
+            c_historical_size,
+            c_update_pct,
+            c_inact_pct,
+            c_min_update_size,
+            c_update_last_id,
+            p_hist_scaling,
+            p_new_pct,
+            p_match_pct,
+            p_inc_scaling,
+            p_updated_pct,
+            p_deleted_pct,
         }
     }
 }

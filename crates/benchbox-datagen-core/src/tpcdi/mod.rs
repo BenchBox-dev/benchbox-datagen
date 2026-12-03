@@ -1,10 +1,11 @@
 //! TPC-DI data generation, byte-identical to DIGen 1.1.0 (PDGF v2.5).
 //!
 //! Built so far: the random-number and seeding primitives, the generator machinery PDGF's
-//! reference tables need, and the Batch 1 files of the tables that are generated row by
-//! row without the update engine: `HR`, `Date`, `Time`, `Industry`, `StatusType`,
-//! `TaxRate` and `TradeType`, each with its audit file. Nothing here is wired to the public
-//! API or the Python package yet, so the dead-code allowance below is temporary.
+//! tables need, the update engine, and the files of `HR`, `Date`, `Time`, `Industry`,
+//! `StatusType`, `TaxRate` and `TradeType` (Batch 1) and of `Prospect` and `BatchDate`
+//! (batches 1 to 3), each with its audit file where DIGen writes one. Nothing here is wired
+//! to the public API or the Python package yet, so the dead-code allowance below is
+//! temporary.
 //! See `README.md` in this directory for what the port learnt about PDGF.
 #![allow(dead_code)]
 
@@ -17,20 +18,23 @@ mod permutation;
 mod props_gen;
 pub(crate) mod rng;
 mod schema_gen;
+mod update;
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
+use std::ops::AddAssign;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use generate::{PreparedTable, Value};
+use generate::{Value, World};
 use model::{Props, TableDef};
+use update::{Action, Upd};
 
 /// DIGen's scale factors start at 3; PDGF is started with the scale factor times 1000.
 const MIN_SCALE_FACTOR: u32 = 3;
 const PDGF_SCALE_PER_DIGEN_SCALE: f64 = 1000.0;
-const ROWS_PER_CHUNK: i64 = 8192;
+const ROWS_PER_CHUNK: usize = 8192;
 /// PDGF's `DEFAULT_LINESEPARATOR`: every DIGen output file uses CRLF.
 const LINE_END: &[u8] = b"\r\n";
 const AUDIT_HEADER: &str = "DataSet, BatchID ,Date , Attribute , Value, DValue";
@@ -47,8 +51,17 @@ pub(crate) enum TpcdiError {
     Io(#[from] io::Error),
 }
 
-/// One generated chunk of rows: its index, the encoded lines, and its broker-job count.
-type Chunk = (usize, Vec<u8>, u64);
+impl From<&str> for TpcdiError {
+    fn from(message: &str) -> Self {
+        Self::Generate(message.to_owned())
+    }
+}
+
+impl From<String> for TpcdiError {
+    fn from(message: String) -> Self {
+        Self::Generate(message)
+    }
+}
 
 /// One file written for a table.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,13 +73,30 @@ pub(crate) struct WrittenFile {
     pub(crate) bytes: u64,
 }
 
-/// How a table appears in the output: its file extension, field delimiter, and whether its
-/// audit file also counts brokers.
+/// Counts the audit files keep, summed over chunks.
+#[derive(Debug, Clone, Copy, Default)]
+struct Counters {
+    /// HR rows whose job code is the broker job.
+    brokers: u64,
+    /// Prospect rows that matched a customer.
+    matched: u64,
+    /// Prospect rows whose agency id was created in this batch.
+    new: u64,
+}
+
+impl AddAssign for Counters {
+    fn add_assign(&mut self, other: Self) {
+        self.brokers += other.brokers;
+        self.matched += other.matched;
+        self.new += other.new;
+    }
+}
+
+/// How a table appears in the output: its file extension and field delimiter.
 struct Output {
     table: &'static TableDef,
     extension: &'static str,
     delimiter: u8,
-    counts_brokers: bool,
 }
 
 const fn plain(table: &'static TableDef) -> Output {
@@ -74,12 +104,11 @@ const fn plain(table: &'static TableDef) -> Output {
         table,
         extension: ".txt",
         delimiter: b'|',
-        counts_brokers: false,
     }
 }
 
-/// The Batch 1 tables ported so far, in schema order.
-fn outputs() -> [Output; 7] {
+/// The tables written once, in Batch 1: they are generated row by row without updates.
+fn batch1_outputs() -> [Output; 7] {
     [
         plain(&schema_gen::STATUS_TYPE),
         plain(&schema_gen::TAX_RATE),
@@ -89,17 +118,33 @@ fn outputs() -> [Output; 7] {
             table: &schema_gen::HR,
             extension: ".csv",
             delimiter: b',',
-            counts_brokers: true,
         },
         plain(&schema_gen::INDUSTRY),
         plain(&schema_gen::TRADE_TYPE),
     ]
 }
 
-/// Writes the Batch 1 files of the ported tables, and their audit files, under
-/// `out_dir/Batch1/`. `digen_scale` is DIGen's `-sf`; `threads` is the number of
-/// generator threads (the output does not depend on it).
-pub(crate) fn write_batch1_reference(
+/// Every table definition the ported tables read, `Customer` being only referenced.
+fn definitions() -> [&'static TableDef; 10] {
+    [
+        &schema_gen::STATUS_TYPE,
+        &schema_gen::TAX_RATE,
+        &schema_gen::DATE,
+        &schema_gen::TIME,
+        &schema_gen::BATCH_DATE,
+        &schema_gen::HR,
+        &schema_gen::CUSTOMER,
+        &schema_gen::PROSPECT,
+        &schema_gen::INDUSTRY,
+        &schema_gen::TRADE_TYPE,
+    ]
+}
+
+/// Writes the files of the ported tables under `out_dir`: the Batch 1 reference tables and
+/// `HR`, and `Prospect` and `BatchDate` for batches 1 to 3, each with its audit file where
+/// DIGen writes one. `digen_scale` is DIGen's `-sf`; `threads` is the number of generator
+/// threads (the output does not depend on it).
+pub(crate) fn write_files(
     out_dir: &Path,
     digen_scale: u32,
     threads: usize,
@@ -108,39 +153,169 @@ pub(crate) fn write_batch1_reference(
         return Err(TpcdiError::ScaleFactor(digen_scale));
     }
     let props = Props::new(f64::from(digen_scale) * PDGF_SCALE_PER_DIGEN_SCALE);
-    let batch_dir = out_dir.join("Batch1");
-    fs::create_dir_all(&batch_dir)?;
+    let world = World::new(&definitions(), &props)?;
     let mut written = Vec::new();
-    for output in outputs() {
-        let table = PreparedTable::new(output.table, &props).map_err(TpcdiError::Generate)?;
-        let (chunks, brokers) = generate_chunks(&table, &output, threads)?;
+    let batch_dir = |batch: usize| -> Result<std::path::PathBuf, TpcdiError> {
+        let dir = out_dir.join(format!("Batch{batch}"));
+        fs::create_dir_all(&dir)?;
+        Ok(dir)
+    };
+    for output in batch1_outputs() {
+        let table = world
+            .table(output.table.name)
+            .ok_or("table was not prepared")?;
+        let ids: Vec<i64> = (0..table.rows).collect();
+        let (chunks, counters) = run_chunks(ids.len(), threads, |range, bytes| {
+            let mut values = Vec::with_capacity(table.field_count());
+            let mut counters = Counters::default();
+            for &id in &ids[range] {
+                table.row(&world, id, &mut values)?;
+                if output.table.name == "HR"
+                    && values[HR_BROKER_JOB_FIELD] == Value::Long(HR_BROKER_JOB_ID)
+                {
+                    counters.brokers += 1;
+                }
+                encode(&values, output.delimiter, bytes);
+            }
+            Ok(counters)
+        })?;
         let name = table.name;
+        let dir = batch_dir(1)?;
         written.push(write_file(
-            &batch_dir,
+            &dir,
+            1,
             &format!("{name}{}", output.extension),
-            chunks.iter().map(Vec::as_slice),
+            &chunks,
         )?);
         let mut audit = format!("{AUDIT_HEADER}\r\n");
-        if output.counts_brokers {
-            audit.push_str(&format!("DimBroker,1,,HR_BROKERS,{brokers},\r\n"));
+        if name == "HR" {
+            audit.push_str(&format!(
+                "DimBroker,1,,HR_BROKERS,{},\r\n",
+                counters.brokers
+            ));
         }
         written.push(write_file(
-            &batch_dir,
+            &dir,
+            1,
             &format!("{name}_audit.csv"),
-            [audit.as_bytes()],
+            &[audit.into_bytes()],
         )?);
     }
+    write_batch_dates(&world, &batch_dir, &mut written)?;
+    write_prospect(&world, &batch_dir, threads, &mut written)?;
     Ok(written)
 }
 
-/// Generates the table's rows in chunks across `threads` threads; chunks come back in row
-/// order. The second value counts rows whose job code is the broker job.
-fn generate_chunks(
-    table: &PreparedTable,
-    output: &Output,
+fn encode(values: &[Value], delimiter: u8, out: &mut Vec<u8>) {
+    for (i, value) in values.iter().enumerate() {
+        if i > 0 {
+            out.push(delimiter);
+        }
+        value.write_to(out);
+    }
+    out.extend_from_slice(LINE_END);
+}
+
+/// `BatchDate.txt` of each batch: the one row the update creates.
+fn write_batch_dates(
+    world: &World,
+    batch_dir: &dyn Fn(usize) -> Result<std::path::PathBuf, TpcdiError>,
+    written: &mut Vec<WrittenFile>,
+) -> Result<(), TpcdiError> {
+    let table = world
+        .table("BatchDate")
+        .ok_or("BatchDate was not prepared")?;
+    let ubb = table.update_blackbox().ok_or("BatchDate has no updates")?;
+    for update in 0..=ubb.last_update_id() {
+        let mut bytes = Vec::new();
+        let mut values = Vec::new();
+        for index in 0..ubb.new_ids_count(update) {
+            let upd = Upd {
+                id: ubb.new_id(update, index),
+                action: Action::New,
+                update_id: update,
+                field_update_ids: Some(vec![update; table.field_count()]),
+            };
+            table.update_row(world, &upd, index, &mut values)?;
+            encode(&values, b'|', &mut bytes);
+        }
+        let batch = update as usize + 1;
+        written.push(write_file(
+            &batch_dir(batch)?,
+            batch,
+            "BatchDate.txt",
+            &[bytes],
+        )?);
+    }
+    Ok(())
+}
+
+/// `Prospect.csv` of each batch is a full dump of the table as of that update (ids that
+/// are deleted by the next update are already left out), with its audit counters.
+fn write_prospect(
+    world: &World,
+    batch_dir: &dyn Fn(usize) -> Result<std::path::PathBuf, TpcdiError>,
     threads: usize,
-) -> Result<(Vec<Vec<u8>>, u64), TpcdiError> {
-    let chunk_count = ((table.rows + ROWS_PER_CHUNK - 1) / ROWS_PER_CHUNK) as usize;
+    written: &mut Vec<WrittenFile>,
+) -> Result<(), TpcdiError> {
+    let table = world.table("Prospect").ok_or("Prospect was not prepared")?;
+    let ubb = table.update_blackbox().ok_or("Prospect has no updates")?;
+    for update in 0..=ubb.last_update_id() {
+        let ids: Vec<i64> = (0..=ubb.max_id(update))
+            .filter(|&id| !ubb.is_already_deleted(id, update))
+            .collect();
+        let (chunks, counters) = run_chunks(ids.len(), threads, |range, bytes| {
+            let mut values = Vec::with_capacity(table.field_count());
+            let mut counters = Counters::default();
+            for row in range {
+                let mut upd = ubb.update_of(ids[row], update)?;
+                upd.field_update_ids = Some(ubb.field_update_ids(&upd)?);
+                let info = table.update_row(world, &upd, row as i64, &mut values)?;
+                counters.matched += u64::from(info.matched);
+                counters.new += u64::from(
+                    upd.field_update_ids
+                        .as_ref()
+                        .is_some_and(|f| f[0] == update),
+                );
+                encode(&values, b',', bytes);
+            }
+            Ok(counters)
+        })?;
+        let batch = update as usize + 1;
+        let dir = batch_dir(batch)?;
+        written.push(write_file(&dir, batch, "Prospect.csv", &chunks)?);
+        let records = ids.len();
+        let mut audit = format!("{AUDIT_HEADER}\r\n");
+        for (attribute, value) in [
+            ("P_C_MATCHING", counters.matched),
+            ("P_RECORDS", records as u64),
+            ("P_NEW", counters.new),
+        ] {
+            audit.push_str(&format!("Prospect,{batch},,{attribute},{value},\r\n"));
+        }
+        written.push(write_file(
+            &dir,
+            batch,
+            "Prospect_audit.csv",
+            &[audit.into_bytes()],
+        )?);
+    }
+    Ok(())
+}
+
+/// Runs `work` over `count` items in chunks across `threads` threads. `work` appends the
+/// encoded rows of its item range to the buffer; chunks come back in item order, with the
+/// counters summed.
+fn run_chunks<F>(
+    count: usize,
+    threads: usize,
+    work: F,
+) -> Result<(Vec<Vec<u8>>, Counters), TpcdiError>
+where
+    F: Fn(std::ops::Range<usize>, &mut Vec<u8>) -> Result<Counters, String> + Sync,
+{
+    type Chunk = (usize, Vec<u8>, Counters);
+    let chunk_count = count.div_ceil(ROWS_PER_CHUNK);
     let next = AtomicUsize::new(0);
     let workers = threads.clamp(1, chunk_count.max(1));
     let results: Vec<Result<Vec<Chunk>, String>> = thread::scope(|scope| {
@@ -148,32 +323,16 @@ fn generate_chunks(
             .map(|_| {
                 scope.spawn(|| {
                     let mut done = Vec::new();
-                    let mut values = Vec::with_capacity(table.field_count());
                     loop {
                         let index = next.fetch_add(1, Ordering::Relaxed);
                         if index >= chunk_count {
                             return Ok(done);
                         }
-                        let first = index as i64 * ROWS_PER_CHUNK;
-                        let last = (first + ROWS_PER_CHUNK).min(table.rows);
+                        let first = index * ROWS_PER_CHUNK;
                         let mut bytes = Vec::new();
-                        let mut brokers = 0;
-                        for row in first..last {
-                            table.row(row, &mut values)?;
-                            if output.counts_brokers
-                                && values[HR_BROKER_JOB_FIELD] == Value::Long(HR_BROKER_JOB_ID)
-                            {
-                                brokers += 1;
-                            }
-                            for (i, value) in values.iter().enumerate() {
-                                if i > 0 {
-                                    bytes.push(output.delimiter);
-                                }
-                                value.write_to(&mut bytes);
-                            }
-                            bytes.extend_from_slice(LINE_END);
-                        }
-                        done.push((index, bytes, brokers));
+                        let counters =
+                            work(first..(first + ROWS_PER_CHUNK).min(count), &mut bytes)?;
+                        done.push((index, bytes, counters));
                     }
                 })
             })
@@ -188,20 +347,21 @@ fn generate_chunks(
     });
     let mut all = Vec::with_capacity(chunk_count);
     for result in results {
-        all.extend(result.map_err(TpcdiError::Generate)?);
+        all.extend(result?);
     }
     all.sort_unstable_by_key(|(index, ..)| *index);
-    let brokers = all.iter().map(|(.., brokers)| brokers).sum();
-    Ok((
-        all.into_iter().map(|(_, bytes, _)| bytes).collect(),
-        brokers,
-    ))
+    let mut total = Counters::default();
+    for (.., counters) in &all {
+        total += *counters;
+    }
+    Ok((all.into_iter().map(|(_, bytes, _)| bytes).collect(), total))
 }
 
-fn write_file<'a>(
+fn write_file(
     dir: &Path,
+    batch: usize,
     name: &str,
-    chunks: impl IntoIterator<Item = &'a [u8]>,
+    chunks: &[Vec<u8>],
 ) -> Result<WrittenFile, TpcdiError> {
     let mut writer = BufWriter::new(File::create(dir.join(name))?);
     let (mut rows, mut bytes) = (0u64, 0u64);
@@ -212,7 +372,7 @@ fn write_file<'a>(
     }
     writer.flush()?;
     Ok(WrittenFile {
-        path: format!("Batch1/{name}"),
+        path: format!("Batch{batch}/{name}"),
         rows,
         bytes,
     })

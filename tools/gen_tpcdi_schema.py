@@ -31,7 +31,10 @@ from xml.etree import ElementTree as ET
 ZIP_SHA256 = "d9c10de5dafa781ddd4df72453f50af2f0c9c7ccfa0cbae99ed0be70a2ede22b"
 SCHEMA = "Tools/PDGF/config/tpc-di-schema.xml"
 DICT_ROOT = "Tools/PDGF/"
-DEFAULT_TABLES = "StatusType,TaxRate,Date,Time,HR,Industry,TradeType"
+DEFAULT_TABLES = "StatusType,TaxRate,Date,Time,BatchDate,HR,Customer,Prospect,Industry,TradeType"
+# Tables other tables reference: their ids and field positions matter, but only the fields
+# the ported tables read are generated; other generators become `Gen::Unsupported`.
+PARTIAL_TABLES = {"Customer"}
 CORE = Path(__file__).resolve().parent.parent / "crates" / "benchbox-datagen-core"
 
 HEADER = (
@@ -48,6 +51,10 @@ def snake(name: str) -> str:
 
 def rust_str(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+class NotYet(Exception):
+    """A generator form the script does not know yet."""
 
 
 class Properties:
@@ -98,10 +105,12 @@ class Properties:
                 return self.expr(source, lambda p: p)
             stamp = datetime.strptime(source, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
             return f"{int(stamp.timestamp() * 1000)}.0"
-        if kind == "double":
+        if kind in ("double", "longUp", "longDown"):
             if "result" in source:
                 sys.exit(f"property {name} runs Java code; not supported yet")
-            return self.expr(source, lambda p: p)
+            value = self.expr(source, lambda p: p)
+            # PDGF compiles longUp/longDown as ceil/floor of a double expression.
+            return {"double": value, "longUp": f"({value}).ceil()", "longDown": f"({value}).floor()"}[kind]
         sys.exit(f"property {name}: type {kind} not supported yet")
 
     def render(self) -> str:
@@ -132,6 +141,7 @@ class Schema:
         self.tables = tables
         self.dicts: list[str] = []
         self.field_names: list[str] = []
+        self.partial = False
 
     @staticmethod
     def num(props: Properties, text: str) -> str:
@@ -156,6 +166,14 @@ class Schema:
         return "Dict::" + dict_name(path)
 
     def gen(self, node: ET.Element) -> str:
+        try:
+            return self.gen_node(node)
+        except NotYet as err:
+            if self.partial:
+                return f"Gen::Unsupported({rust_str(node.tag[4:])})"
+            sys.exit(str(err))
+
+    def gen_node(self, node: ET.Element) -> str:
         kind = node.tag[len("gen_") :]
         subs = self.gen_children(node)
         num = lambda tag: self.num(self.props, self.text(node, tag))  # noqa: E731
@@ -170,7 +188,7 @@ class Schema:
         if kind == "DictList":
             for tag in ("size", "unique", "separator"):
                 if node.find(tag) is not None:
-                    sys.exit(f"DictList <{tag}> not supported yet")
+                    raise NotYet(f"DictList <{tag}> not supported yet")
             file = self.text(node, "file").strip()
             return (
                 f"Gen::DictList {{ dict: {self.dict_variant(file)}, "
@@ -178,7 +196,7 @@ class Schema:
             )
         if kind == "NullGenerator":
             if node.find("sameChoiceAs") is not None or node.get("sameChoiceAs"):
-                sys.exit("Null sameChoiceAs not supported yet")
+                raise NotYet("Null sameChoiceAs not supported yet")
             return f"Gen::Null {{ probability: {num('probability')}, inner: {sub()} }}"
         if kind == "RandomAString":
             return (
@@ -198,7 +216,7 @@ class Schema:
         if kind == "DateTimeGenerator":
             for tag in ("historicalStartDate", "historicalEndDate", "historicalUpdateIDsCount"):
                 if node.find(tag) is not None:
-                    sys.exit(f"DateTime <{tag}> not supported yet")
+                    raise NotYet(f"DateTime <{tag}> not supported yet")
             return (
                 f"Gen::DateTime {{ start: {num('startDate')}, end: {num('endDate')}, "
                 f"format: {rust_str(self.text(node, 'outputFormat'))}, "
@@ -230,35 +248,104 @@ class Schema:
             return (
                 f"Gen::Switch {{ on: {sub()}, cases: &[{', '.join(cases)}], default: {dflt} }}"
             )
+        if kind == "SequentialGenerator":
+            if self.flag(node, "concatenateResults") == "true":
+                raise NotYet("Sequential concatenateResults not supported yet")
+            return "Gen::Sequential { subs: &[" + ", ".join(self.gen(c) for c in subs) + "] }"
+        if kind == "ProbabilityGenerator":
+            for tag in ("sameChoiceAs", "chunkSize", "disableRng"):
+                if node.find(tag) is not None:
+                    raise NotYet(f"Probability <{tag}> not supported yet")
+            choices = []
+            for choice in node.findall("probability"):
+                inner = self.gen_children(choice)[0]
+                choices.append(f"({self.num(self.props, choice.get('value'))}, {self.gen(inner)})")
+            return "Gen::Probability { choices: &[" + ", ".join(choices) + "] }"
+        if kind == "UpperLowerCaseGenerator":
+            mode = {"first_uppercase": "FirstUpper", "uppercase": "Upper", "lowercase": "Lower"}[
+                self.text(node, "mode").strip()
+            ]
+            inner = f"Some({sub()})" if subs else "None"
+            return f"Gen::UpperLower {{ mode: CaseMode::{mode}, inner: {inner} }}"
+        if kind in ("ReferenceGenerator", "tpc.di.generators.ProspectReferenceGenerator"):
+            return self.reference(node, subs, plugin=kind != "ReferenceGenerator")
+        if kind == "tpc.di.generators.ProspectAgencyIDGenerator":
+            field = self.field_names.index(node.find("reference").get("field"))
+            return f"Gen::ProspectAgencyId {{ field: {field} }}"
+        if kind == "tpc.di.generators.CustMgmtUpdateActionTypeGenerator":
+            return "Gen::UpdateAction"
         if kind == "tpc.di.generators.HRJobIdGenerator":
             return f"Gen::HrJobId {{ broker_scale: {self.num_prop('HRBrokerScale')} }}"
-        sys.exit(f"generator {node.tag} not supported yet")
+        raise NotYet(f"generator {node.tag} not supported yet")
+
+    def reference(self, node: ET.Element, subs: list, plugin: bool) -> str:
+        ref = node.find("reference")
+        table = ref.get("table") if ref is not None and ref.get("table") else None
+        refs = {
+            "table": f"Some({rust_str(table)})" if table else "None",
+            "field": rust_str(ref.get("field")),
+        }
+        choose = {"sameChoiceAs": "SameChoiceAs", "random": "Random", "globalUnique": "GlobalUnique"}[
+            node.get("choose")
+        ]
+        frm = {"": "None", "sameTimeFrame": "SameTimeFrame"}[node.get("from", "")]
+        same = node.find("sameChoiceAs")
+        same_rs = "None"
+        if same is not None:
+            same_rs = f"Some(({self.field_names.index(same.get('field'))}, {rust_str(same.get('generatorByID'))}))"
+        offset = self.num(self.props, node.get("updateIDOffset", "0"))
+        inner = f"Some(&{self.gen(subs[0])})" if subs else "None"
+        gid = f"Some({rust_str(node.get('id'))})" if node.get("id") else "None"
+        return (
+            f"Gen::Reference(RefDef {{ table: {refs['table']}, field: {refs['field']}, "
+            f"choose: Choose::{choose}, from: TimeFrame::{frm if frm != 'None' else 'Unset'}, "
+            f"update_id_offset: {offset}, same_choice_as: {same_rs}, inner: {inner}, "
+            f"id: {gid}, marks_match: {str(plugin).lower()} }})"
+        )
 
     def num_prop(self, name: str) -> str:
         return "|p| " + self.props.expr("${" + name + "}", lambda p: f"p.{p}")
 
     def render(self) -> str:
-        out = [HEADER, "use super::model::{FieldDef, Gen, TableDef};\n"]
+        out = [
+            HEADER,
+            "use super::model::{CaseMode, Choose, FieldDef, Gen, RefDef, TableDef, TimeFrame, UpdateDef};\n",
+        ]
         out.append("use super::dicts_gen::Dict;\n\n")
         for table in self.root.findall("table"):
             name = table.get("name")
             if name not in self.tables:
                 continue
-            if table.get("type") not in (None, ""):
+            if table.get("type") not in (None, "", "update"):
                 sys.exit(f"table {name} is type {table.get('type')}; not supported yet")
+            self.partial = name in PARTIAL_TABLES
             self.field_names = [f.get("name") for f in table.findall("field")]
             fields = []
             for field in table.findall("field"):
                 children = self.gen_children(field)
                 if len(children) != 1:
                     sys.exit(f"field {field.get('name')} has {len(children)} generators")
+                pct = self.num(self.props, field.get("updatePercentage", "100"))
                 fields.append(
-                    f"FieldDef {{ name: {rust_str(field.get('name'))}, generator: {self.gen(children[0])} }}"
+                    f"FieldDef {{ name: {rust_str(field.get('name'))}, update_percentage: {pct}, "
+                    f"generator: {self.gen(children[0])} }}"
                 )
             size = self.num(self.props, table.find("size").text)
             out.append(f"pub(super) static {snake(name).upper()}: TableDef = TableDef {{\n")
             out.append(f"    name: {rust_str(name)},\n    id: {self.all_tables.index(name)},\n")
-            out.append(f"    size: {size},\n    fields: &[\n")
+            out.append(f"    size: {size},\n")
+            if table.get("type") == "update":
+                parts = {t: self.num(self.props, table.find(t).text) for t in (
+                    "newPercentage", "changePercentage", "deletePercentage", "minUpdateSize", "updateLastID")}
+                out.append(
+                    "    update: Some(UpdateDef { "
+                    f"new_percentage: {parts['newPercentage']}, change_percentage: {parts['changePercentage']}, "
+                    f"delete_percentage: {parts['deletePercentage']}, min_update_size: {parts['minUpdateSize']}, "
+                    f"update_last_id: {parts['updateLastID']} }}),\n"
+                )
+            else:
+                out.append("    update: None,\n")
+            out.append("    fields: &[\n")
             for f in fields:
                 out.append(f"        {f},\n")
             out.append("    ],\n};\n\n")

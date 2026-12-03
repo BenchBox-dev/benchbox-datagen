@@ -16,13 +16,65 @@ pub(super) struct TableDef {
     /// Position of the table in the schema file; PDGF seeds tables by this id.
     pub(super) id: i64,
     pub(super) size: Num,
+    /// Present for tables of PDGF type `update`.
+    pub(super) update: Option<UpdateDef>,
     pub(super) fields: &'static [FieldDef],
+}
+
+/// How an update table grows and changes between updates.
+#[derive(Debug)]
+pub(super) struct UpdateDef {
+    pub(super) new_percentage: Num,
+    pub(super) change_percentage: Num,
+    pub(super) delete_percentage: Num,
+    pub(super) min_update_size: Num,
+    pub(super) update_last_id: Num,
 }
 
 #[derive(Debug)]
 pub(super) struct FieldDef {
     pub(super) name: &'static str,
+    /// Share of updates that change this field, as PDGF reads it (see the design note).
+    pub(super) update_percentage: Num,
     pub(super) generator: Gen,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CaseMode {
+    FirstUpper,
+    Upper,
+    Lower,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Choose {
+    SameChoiceAs,
+    Random,
+    GlobalUnique,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TimeFrame {
+    Unset,
+    SameTimeFrame,
+}
+
+/// A `ReferenceGenerator` (or the TPC-DI plugin subclass that also reports whether the
+/// reference matched).
+pub(super) struct RefDef {
+    /// Referenced table; `None` means the table the generator is in.
+    pub(super) table: Option<&'static str>,
+    pub(super) field: &'static str,
+    pub(super) choose: Choose,
+    pub(super) from: TimeFrame,
+    pub(super) update_id_offset: Num,
+    /// `sameChoiceAs`: the field of this table and the id of the generator in it whose
+    /// choice is reused.
+    pub(super) same_choice_as: Option<(usize, &'static str)>,
+    /// Generator run when the reference is invalid (no row could be chosen).
+    pub(super) inner: Option<&'static Gen>,
+    pub(super) id: Option<&'static str>,
+    pub(super) marks_match: bool,
 }
 
 /// One PDGF generator element. Nested generators draw from the same random stream as their
@@ -80,6 +132,25 @@ pub(super) enum Gen {
         cases: &'static [(&'static str, Gen)],
         default: Option<&'static Gen>,
     },
+    Sequential {
+        subs: &'static [Gen],
+    },
+    Probability {
+        choices: &'static [(Num, Gen)],
+    },
+    UpperLower {
+        mode: CaseMode,
+        inner: Option<&'static Gen>,
+    },
+    Reference(RefDef),
+    /// `Prospect.agencyid`: up to three leading characters of a field plus the row id.
+    ProspectAgencyId {
+        field: usize,
+    },
+    /// The TPC-DI action label (`NEW`, `UPDCUST`, `INACT`) of the row's update.
+    UpdateAction,
+    /// A generator no ported table needs yet; fails if it is ever run.
+    Unsupported(&'static str),
     /// The TPC-DI plugin generator for `HR.employeejobcode`.
     HrJobId {
         broker_scale: Num,
