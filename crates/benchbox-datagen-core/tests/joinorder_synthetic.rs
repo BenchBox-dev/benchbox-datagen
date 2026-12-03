@@ -5,8 +5,8 @@ use std::path::Path;
 
 use arrow::array::{Array, Int64Array, StringArray};
 use benchbox_datagen_core::{
-    Benchmark, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
-    table_schema, write_benchmark,
+    Benchmark, Format, GeneratorOptions, OutputRequest, TableRequest, key_ranges, record_batches,
+    row_counts, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
@@ -588,6 +588,7 @@ fn request(
         threads: threads.and_then(NonZeroUsize::new),
         parts,
         seed,
+        options: GeneratorOptions::default(),
         output_dir: dir.to_path_buf(),
     }
 }
@@ -623,6 +624,7 @@ fn table_request(table: &str, scale_factor: f64, seed: Option<u64>) -> TableRequ
         part: 1,
         parts: 1,
         seed,
+        options: GeneratorOptions::default(),
     }
 }
 
@@ -659,7 +661,7 @@ fn text_column(table: &str, scale_factor: f64, column: &str) -> Vec<Option<Strin
 #[test]
 fn row_counts_follow_the_legacy_scale_rules_at_every_supported_scale() {
     for scale_factor in [0.01, 0.1, 0.5, 1.0, 2.0, 10.0] {
-        let counts = row_counts(joinorder(), scale_factor).unwrap();
+        let counts = row_counts(joinorder(), scale_factor, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             counts.iter().map(|(table, _)| *table).collect::<Vec<_>>(),
             TABLES
@@ -670,7 +672,7 @@ fn row_counts_follow_the_legacy_scale_rules_at_every_supported_scale() {
             "sf={scale_factor}"
         );
     }
-    let at_one: Vec<u64> = row_counts(joinorder(), 1.0)
+    let at_one: Vec<u64> = row_counts(joinorder(), 1.0, &GeneratorOptions::Default)
         .unwrap()
         .iter()
         .map(|(_, rows)| *rows)
@@ -681,9 +683,9 @@ fn row_counts_follow_the_legacy_scale_rules_at_every_supported_scale() {
 
 #[test]
 fn generated_rows_equal_the_reported_counts_and_schemas() {
-    for (table, rows) in row_counts(joinorder(), 0.01).unwrap() {
+    for (table, rows) in row_counts(joinorder(), 0.01, &GeneratorOptions::Default).unwrap() {
         let reader = record_batches(&table_request(table, 0.01, None)).unwrap();
-        let schema = table_schema(joinorder(), table).unwrap();
+        let schema = table_schema(joinorder(), table, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             arrow::record_batch::RecordBatchReader::schema(&reader),
             schema
@@ -703,7 +705,7 @@ fn keys_are_dense_and_foreign_keys_stay_inside_their_ranges() {
             .collect();
         assert_eq!(ids, (1..=ids.len() as i64).collect::<Vec<_>>(), "{table}");
     }
-    let ranges = key_ranges(joinorder(), scale_factor).unwrap();
+    let ranges = key_ranges(joinorder(), scale_factor, &GeneratorOptions::Default).unwrap();
     let mut checked = 0;
     for range in ranges.iter().filter(|range| range.column != "id") {
         let observed: Vec<i64> = int_column(range.table, scale_factor, range.column)
@@ -954,9 +956,12 @@ fn parquet_parts_hold_the_rows_of_the_single_file() {
 #[test]
 fn scale_bounds_are_checked_before_metadata_and_output() {
     for scale in [0.009, 2e12, f64::MAX, f64::INFINITY, f64::NAN] {
-        assert!(row_counts(joinorder(), scale).is_err());
-        assert!(key_ranges(joinorder(), scale).is_err());
-        assert!(benchbox_datagen_core::table_scales(joinorder(), scale).is_err());
+        assert!(row_counts(joinorder(), scale, &GeneratorOptions::Default).is_err());
+        assert!(key_ranges(joinorder(), scale, &GeneratorOptions::Default).is_err());
+        assert!(
+            benchbox_datagen_core::table_scales(joinorder(), scale, &GeneratorOptions::Default)
+                .is_err()
+        );
         assert!(record_batches(&table_request("person_info", scale, None)).is_err());
         let dir = tempfile::tempdir().unwrap();
         assert!(
@@ -964,7 +969,7 @@ fn scale_bounds_are_checked_before_metadata_and_output() {
         );
     }
     for scale in [0.01, 1.0, 1e12] {
-        assert!(row_counts(joinorder(), scale).is_ok());
-        assert!(key_ranges(joinorder(), scale).is_ok());
+        assert!(row_counts(joinorder(), scale, &GeneratorOptions::Default).is_ok());
+        assert!(key_ranges(joinorder(), scale, &GeneratorOptions::Default).is_ok());
     }
 }

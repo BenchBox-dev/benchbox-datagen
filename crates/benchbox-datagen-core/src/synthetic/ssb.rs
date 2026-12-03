@@ -12,6 +12,7 @@ use super::calendar::{
 };
 use super::rng::{Draw, Stream};
 use super::{BLOCK_ROWS, Generator, Table, block_len};
+use crate::GeneratorOptions;
 use crate::generate::{KeyRange, key};
 use crate::schema::{self, Column, Int, Text};
 
@@ -212,15 +213,21 @@ impl Generator for Ssb {
         &["date", "customer", "supplier", "part", "lineorder"]
     }
 
-    fn schema(&self, table: &str) -> Option<SchemaRef> {
+    fn schema(&self, table: &str, _options: &GeneratorOptions) -> Option<SchemaRef> {
         SCHEMAS.get(table).cloned()
     }
 
-    fn row_count(&self, table: &str, scale_factor: f64) -> u64 {
+    fn row_count(&self, table: &str, scale_factor: f64, _options: &GeneratorOptions) -> u64 {
         row_count(table, scale_factor)
     }
 
-    fn open(&self, table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table> {
+    fn open(
+        &self,
+        table: &str,
+        scale_factor: f64,
+        seed: u64,
+        _options: &GeneratorOptions,
+    ) -> Arc<dyn Table> {
         open(table, scale_factor, seed)
     }
 
@@ -228,7 +235,7 @@ impl Generator for Ssb {
         table != "date"
     }
 
-    fn key_ranges(&self, scale_factor: f64) -> Vec<KeyRange> {
+    fn key_ranges(&self, scale_factor: f64, _options: &GeneratorOptions) -> Vec<KeyRange> {
         let rows = |table| row_count(table, scale_factor) as i64;
         let (customers, suppliers, parts) = (rows("customer"), rows("supplier"), rows("part"));
         let (first_date, last_date) = date_key_bounds();

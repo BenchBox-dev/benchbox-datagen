@@ -90,13 +90,24 @@ for file in files:
 ```
 
 `write_tables(benchmark, scale_factor, output_dir, format="parquet",
-compression=None, threads=None, parts=1, seed=None)` writes one `<table>.<format>` file per
+compression=None, threads=None, parts=1, seed=None, options=None)` writes one `<table>.<format>` file per
 table (`format` is `"parquet"` or `"tbl"`; Parquet compression is `"none"`,
 `"snappy"` (default), `"gzip"` or `"zstd"`; `.tbl` is uncompressed). With
 `parts > 1` each table except `nation` and `region` is split into
 `<table>.<format>.<part>` files (for example `lineitem.tbl.3`, the same shard naming BenchBox uses). `threads=None` uses every available CPU.
 `generate_table` takes the same `seed`. Seeded synthetic benchmarks (such as `ssb`, `clickbench`, and the other seeded generators) default to 42;
 passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
+
+Per-benchmark options are passed as `options`, a dict, to `generate_table`, `write_tables`,
+`row_counts`, `table_scales` and `key_ranges`; every call that describes or generates the
+same data must pass the same `options` (the row counts, schemas and key ranges follow them).
+Omitted or empty options select each benchmark's defaults, whose output is unchanged by
+this feature. Only `tpch_skew`, `vector_search` and `tsbs_devops` take options (below); an
+unknown option, a value of the wrong type, an out-of-range value, or options for any other
+benchmark raise `ValueError`. In Rust the same choice is `GeneratorOptions`, a field of
+`TableRequest` and `OutputRequest` and a parameter of `row_counts`, `table_schema`,
+`table_scales` and `key_ranges`; `GeneratorOptions::Default` selects the defaults and
+options for a different benchmark return `Error::OptionsMismatch`.
 
 ## Deterministic synthetic generators
 
@@ -323,12 +334,48 @@ scale factors whose row count would exceed `u64::MAX - 16_384`.
 `TPCHSkewDataGenerator` applied while the rows are produced (no intermediate files).
 Tables, columns, types, delimiter (`|`, `.tbl`, no header) and row counts are those of
 `tpch`; every table has the TPC-H row count at every supported scale factor, and
-`key_ranges` and `table_scales` equal the `tpch` values. The pass implements the legacy
+`key_ranges` and `table_scales` equal the `tpch` values. Without options the pass is the legacy
 default, the `moderate` preset (`skew_factor` 0.5, Zipfian, attribute and join skew on,
-temporal skew off), which is what `TPCHSkewBenchmark()` uses without arguments. The
-other presets (`none`, `light`, `heavy`, `extreme`, `realistic`) and custom
-`SkewConfiguration` objects are not available through the library (the generator takes
-only a scale factor and a seed).
+temporal skew off), which is what `TPCHSkewBenchmark()` uses without arguments.
+
+`options={"preset": ...}` selects one of the legacy `SkewPreset` values (`none`, `light`,
+`moderate`, `heavy`, `extreme`, `realistic`) with the parameters of
+`benchbox/core/tpch_skew/skew_config.py`; further keys override single parameters of the
+chosen preset, and keys without a preset start from the legacy `SkewConfiguration()`
+defaults (`skew_factor` 0.5, Zipfian, attribute and join skew on, temporal skew off, every
+skew 0). The keys are the legacy field names: `distribution_type` (`zipfian`, `normal`,
+`exponential`, `uniform`), `enable_attribute_skew`, `enable_join_skew`,
+`enable_temporal_skew`, `enable_hot_periods`, and the numbers `skew_factor`,
+`customer_nation_skew`, `customer_segment_skew`, `supplier_nation_skew`,
+`supplier_region_skew`, `part_brand_skew`, `part_type_skew`, `part_container_skew`,
+`order_priority_skew`, `order_status_skew`, `shipmode_skew`, `returnflag_skew`,
+`customer_order_skew`, `part_popularity_skew`, `supplier_volume_skew`, `partsupp_skew`,
+`lineitem_per_order_skew`, `order_date_skew`, `order_recency_skew`,
+`ship_date_seasonality`, `hot_period_intensity`, `concentration_start` and
+`concentration_end`. Every number must lie in 0 to 1 and `concentration_start` must not
+exceed `concentration_end` (the legacy configuration only warns). A skew of 0 leaves the
+column as `tpch` generates it. As in the legacy generator, `skew_factor`,
+`supplier_region_skew`, `order_status_skew`, `partsupp_skew`,
+`lineitem_per_order_skew`, `order_recency_skew`, `enable_hot_periods`,
+`hot_period_intensity` and the `concentration_*` values are accepted but change no
+column, and the legacy `enable_*` switches gate only the columns they gate there: join
+skews on `orders` and `lineitem` need `enable_join_skew`, `o_orderpriority`, `l_shipmode`
+and `l_returnflag` need `enable_attribute_skew`, `o_orderdate` and `l_shipdate` need
+`enable_temporal_skew`, and the `customer`, `supplier` and `part` columns follow their
+skew value alone.
+
+The columns beyond the moderate table below follow the same rules: `s_nationkey`
+(`supplier_nation_skew`, over 0-24), `p_container` (`part_container_skew`, the 25
+containers), `l_returnflag` (`returnflag_skew`, over `N`, `R`, `A`), and the dates
+`o_orderdate` (`order_date_skew`) and `l_shipdate` (`ship_date_seasonality`), which are
+drawn as `1992-01-01` plus `floor((1 - x) * 2556)` days, where `x = w / (w + 1)` and `w` is
+exponential with rate `0.5 + 4 * skew`. With another `distribution_type` an attribute's
+skew `s` gives a value in the domain from `x`: `normal` draws `x` from a normal with mean
+0.5 and standard deviation `max(0.05, 0.5 * (1 - s))`, clamped to 0 to 1; `exponential`
+uses `x = w / (w + 1)` with rate `0.5 + 4.5 * s`; `uniform` uses `x` uniform; the value is
+`floor(x * n)` clamped to the domain of `n` values. Presets other than `moderate` use only
+Zipfian columns, with `none` leaving every column as `tpch` generates it.
+
 TPC-H scale factors work as in `tpch`: there is no scale cap, memory does not grow with the
 scale factor (see below), and `partsupp` and `lineitem` need at least four suppliers
 (`int(10,000 * SF) >= 4`; smaller scale factors return `Error::TooFewSuppliers` from both
@@ -553,9 +600,16 @@ gate the frozen goldens in `crates/benchbox-datagen-core/tests/tsbs_devops.rs`.
 Only the `value_set` metric for `tags.team`, `tags.service`,
 `tags.service_version`, and `tags.service_environment` is excluded when there
 are exactly 10 hosts and the five legacy sets differ; every other statistic
-remains gated. Native generation supports the legacy default duration, interval,
-and start time only; the legacy `num_hosts`, `duration_days`,
-`interval_seconds`, and `start_time` overrides cannot be expressed.
+remains gated. The legacy `num_hosts`, `duration_days` and `interval_seconds`
+constructor options are the `options` keys of the same names: `num_hosts` replaces
+`max(10, floor(100 * SF))`, `duration_days` (1 to 36,500) and `interval_seconds` (1 up to
+the duration in seconds) give `T = duration_days * 86,400 / interval_seconds` timestamps
+per series (rounded down). Without options they are 2 days and 10 seconds, the values
+the tables above use. Zero or out-of-range values raise `ValueError` where the legacy
+generator treated `0` as unset. The diurnal factor follows the hour of day of each
+timestamp, the garbage-collection drop of `mem` stays every 360 steps, and the memory
+trend scales with the position in the series. The legacy `start_time` override cannot be
+expressed.
 The maximum scale factor is constrained by `floor(100 * SF)` hosts and the
 largest table's `34,560 * hosts` rows, with room for a final block boundary.
 
@@ -576,8 +630,10 @@ independent standard normal draws divided by the Euclidean norm of the row (unit
 length), drawn per block of 32,768 rows (`Table::block_rows`, 16 MiB of floats per block) from the `embedding` stream of its table.
 The normals come from the Marsaglia polar method; its logarithm is
 `libm::log`, so nothing depends on the platform's floating-point library. The
-dimension is fixed at 128 (the legacy `dimensions` constructor option is not a
-scale and is not supported). Delimited output is the legacy file form: `|`
+dimension defaults to 128 and is the `dimensions` option (1 to 65,536); the schema,
+the stream and the delimited output follow it, and blocks hold fewer rows than 32,768
+when `dimensions` exceeds 128 so a block stays about 16 MiB. An odd dimension discards
+the second normal of the last polar pair. Delimited output is the legacy file form: `|`
 delimiter, a header row, `.csv` extension, `[v1,v2,...]` vectors with each
 element at `%.6g`. `vector_queries` is a single small file and is never split
 into parts. The query vectors do not depend on the scale factor.

@@ -5,8 +5,8 @@ use std::path::Path;
 
 use arrow::array::{Array, Int64Array};
 use benchbox_datagen_core::{
-    Benchmark, Error, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
-    table_scales, table_schema, write_benchmark,
+    Benchmark, Error, Format, GeneratorOptions, OutputRequest, TableRequest, key_ranges,
+    record_batches, row_counts, table_scales, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
@@ -107,6 +107,7 @@ fn request(
         threads: threads.and_then(NonZeroUsize::new),
         parts,
         seed,
+        options: GeneratorOptions::default(),
         output_dir: dir.to_path_buf(),
     }
 }
@@ -142,6 +143,7 @@ fn table_request(table: &str, scale_factor: f64, seed: Option<u64>) -> TableRequ
         part: 1,
         parts: 1,
         seed,
+        options: GeneratorOptions::default(),
     }
 }
 
@@ -172,9 +174,9 @@ fn oversized_scales_are_rejected_by_metadata_stream_and_write_paths() {
     while (scale.next_up() * 2_500_000.0) as u64 <= max_uservisits {
         scale = scale.next_up();
     }
-    assert!(row_counts(amplab(), scale).is_ok());
-    assert!(table_scales(amplab(), scale).is_ok());
-    assert!(key_ranges(amplab(), scale).is_ok());
+    assert!(row_counts(amplab(), scale, &GeneratorOptions::Default).is_ok());
+    assert!(table_scales(amplab(), scale, &GeneratorOptions::Default).is_ok());
+    assert!(key_ranges(amplab(), scale, &GeneratorOptions::Default).is_ok());
     let first_batch = record_batches(&table_request("uservisits", scale, None))
         .unwrap()
         .next()
@@ -199,15 +201,15 @@ fn oversized_scales_are_rejected_by_metadata_stream_and_write_paths() {
 
     for invalid in [scale.next_up(), 4e13, f64::MAX] {
         assert!(matches!(
-            row_counts(amplab(), invalid),
+            row_counts(amplab(), invalid, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
         assert!(matches!(
-            table_scales(amplab(), invalid),
+            table_scales(amplab(), invalid, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
         assert!(matches!(
-            key_ranges(amplab(), invalid),
+            key_ranges(amplab(), invalid, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
         for table in TABLES {
@@ -235,7 +237,7 @@ fn row_counts_follow_the_legacy_scale_rules() {
         (0.000_001, [0, 0, 2]),
     ];
     for (scale_factor, rows) in expected {
-        let counts = row_counts(amplab(), scale_factor).unwrap();
+        let counts = row_counts(amplab(), scale_factor, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             counts.iter().map(|(table, _)| *table).collect::<Vec<_>>(),
             TABLES
@@ -249,9 +251,9 @@ fn row_counts_follow_the_legacy_scale_rules() {
 
 #[test]
 fn generated_rows_equal_the_reported_counts_and_schemas() {
-    for (table, rows) in row_counts(amplab(), 0.01).unwrap() {
+    for (table, rows) in row_counts(amplab(), 0.01, &GeneratorOptions::Default).unwrap() {
         let reader = record_batches(&table_request(table, 0.01, None)).unwrap();
-        let schema = table_schema(amplab(), table).unwrap();
+        let schema = table_schema(amplab(), table, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             arrow::record_batch::RecordBatchReader::schema(&reader),
             schema

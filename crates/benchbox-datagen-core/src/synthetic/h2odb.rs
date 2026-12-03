@@ -10,6 +10,7 @@ use arrow::record_batch::RecordBatch;
 use super::calendar::days_from_civil;
 use super::rng::{Stream, Weighted};
 use super::{Generator, Table, block_len};
+use crate::GeneratorOptions;
 use crate::generate::KeyRange;
 use crate::schema::{self, Column, DecimalTrimmed, Int, Text, Timestamp};
 
@@ -89,19 +90,25 @@ impl Generator for H2odb {
         &["trips"]
     }
 
-    fn schema(&self, table: &str) -> Option<SchemaRef> {
+    fn schema(&self, table: &str, _options: &GeneratorOptions) -> Option<SchemaRef> {
         SCHEMAS.get(table).cloned()
     }
 
-    fn row_count(&self, _table: &str, scale_factor: f64) -> u64 {
+    fn row_count(&self, _table: &str, scale_factor: f64, _options: &GeneratorOptions) -> u64 {
         trips(scale_factor)
     }
 
-    fn open(&self, _table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table> {
+    fn open(
+        &self,
+        _table: &str,
+        scale_factor: f64,
+        seed: u64,
+        _options: &GeneratorOptions,
+    ) -> Arc<dyn Table> {
         Arc::new(Trips::new(trips(scale_factor), seed))
     }
 
-    fn valid_scale(&self, scale_factor: f64) -> bool {
+    fn valid_scale(&self, scale_factor: f64, _options: &GeneratorOptions) -> bool {
         if !scale_factor.is_finite() || scale_factor <= 0.0 {
             return false;
         }
@@ -113,7 +120,7 @@ impl Generator for H2odb {
         true
     }
 
-    fn key_ranges(&self, _scale_factor: f64) -> Vec<KeyRange> {
+    fn key_ranges(&self, _scale_factor: f64, _options: &GeneratorOptions) -> Vec<KeyRange> {
         Vec::new()
     }
 }

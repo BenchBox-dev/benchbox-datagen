@@ -96,3 +96,122 @@ def test_too_few_suppliers_and_oversized_scales_are_rejected(tmp_path):
         with pytest.raises(ValueError, match="scale factor"):
             benchbox_datagen.write_tables("tpch_skew", scale, tmp_path, format="tbl")
     assert list(tmp_path.iterdir()) == []
+
+
+PRESETS = ["none", "light", "moderate", "heavy", "extreme", "realistic"]
+
+
+def table_hashes(tmp_path, name, options=None, scale=0.01):
+    stats = benchbox_datagen.write_tables("tpch_skew", scale, tmp_path / name, format="tbl", options=options)
+    return {stat.table: sha256(stat.path) for stat in stats}
+
+
+def lineitem(options, table="lineitem", scale=0.01):
+    reader = benchbox_datagen.generate_table("tpch_skew", table, scale, options=options)
+    return pa.RecordBatchReader.from_stream(reader).read_all()
+
+
+def test_the_moderate_preset_and_empty_options_are_the_default(tmp_path):
+    default = table_hashes(tmp_path, "default")
+    assert table_hashes(tmp_path, "empty", {}) == default
+    assert table_hashes(tmp_path, "moderate", {"preset": "moderate"}) == default
+
+
+def test_the_none_preset_is_the_tpch_stream(tmp_path):
+    plain = {s.table: sha256(s.path) for s in benchbox_datagen.write_tables("tpch", 0.01, tmp_path / "plain", format="tbl")}
+    assert table_hashes(tmp_path, "none", {"preset": "none"}) == plain
+
+
+@pytest.mark.parametrize("preset", ["light", "heavy", "extreme", "realistic"])
+def test_presets_skew_their_tables_and_are_deterministic(tmp_path, preset):
+    first = table_hashes(tmp_path, f"{preset}-1", {"preset": preset})
+    assert first == table_hashes(tmp_path, f"{preset}-2", {"preset": preset})
+    assert first != table_hashes(tmp_path, "default")
+    assert first["nation"] == table_hashes(tmp_path, "default")["nation"]
+
+
+def test_temporal_presets_draw_dates_between_1992_and_1998():
+    for preset in ("heavy", "extreme", "realistic"):
+        dates = lineitem({"preset": preset}, "orders").column("o_orderdate").to_pylist()
+        assert min(dates).isoformat() >= "1992-01-01" and max(dates).isoformat() <= "1998-12-31"
+    default = lineitem(None, "orders").column("o_orderdate").to_pylist()
+    realistic = lineitem({"preset": "realistic"}, "orders").column("o_orderdate").to_pylist()
+    assert default == realistic
+
+
+def test_supplier_container_and_returnflag_columns_follow_their_skews(tmp_path):
+    plain = benchbox_datagen.generate_table("tpch", "supplier", 0.01)
+    plain_nations = pa.RecordBatchReader.from_stream(plain).read_all().column("s_nationkey").to_pylist()
+    heavy = lineitem({"preset": "heavy"}, "supplier").column("s_nationkey").to_pylist()
+    assert heavy != plain_nations
+    containers = lineitem({"preset": "extreme"}, "part").column("p_container").to_pylist()
+    assert containers.count("SM CASE") / len(containers) > 0.1
+    flags = lineitem({"returnflag_skew": 0.8}).column("l_returnflag").to_pylist()
+    assert set(flags) <= {"N", "R", "A"} and flags.count("N") > flags.count("A")
+
+
+def test_custom_options_start_from_the_legacy_configuration_defaults(tmp_path):
+    plain = {s.table: sha256(s.path) for s in benchbox_datagen.write_tables("tpch", 0.01, tmp_path / "plain", format="tbl")}
+    custom = table_hashes(tmp_path, "custom", {"customer_nation_skew": 0.9})
+    assert custom["customer"] != plain["customer"]
+    assert {table: digest for table, digest in custom.items() if table != "customer"} == {
+        table: digest for table, digest in plain.items() if table != "customer"
+    }
+    assert table_hashes(tmp_path, "gated", {"preset": "heavy", "enable_join_skew": False})["lineitem"] != (
+        table_hashes(tmp_path, "heavy", {"preset": "heavy"})["lineitem"]
+    )
+
+
+@pytest.mark.parametrize("distribution", ["zipfian", "normal", "exponential", "uniform"])
+def test_every_distribution_keeps_values_inside_the_domain(distribution):
+    options = {"distribution_type": distribution, "customer_nation_skew": 0.7, "customer_segment_skew": 0.7}
+    customer = lineitem(options, "customer")
+    nations = customer.column("c_nationkey").to_pylist()
+    assert min(nations) >= 0 and max(nations) <= 24
+    assert set(customer.column("c_mktsegment").to_pylist()) <= {
+        "AUTOMOBILE",
+        "BUILDING",
+        "FURNITURE",
+        "HOUSEHOLD",
+        "MACHINERY",
+    }
+
+
+def test_row_counts_key_ranges_and_scales_do_not_depend_on_the_preset():
+    for preset in PRESETS:
+        options = {"preset": preset}
+        assert benchbox_datagen.row_counts("tpch_skew", 0.1, options=options) == benchbox_datagen.row_counts("tpch", 0.1)
+        assert benchbox_datagen.key_ranges("tpch_skew", 0.1, options=options) == benchbox_datagen.key_ranges("tpch", 0.1)
+        assert benchbox_datagen.table_scales("tpch_skew", 0.1, options=options) == benchbox_datagen.table_scales("tpch", 0.1)
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"preset": "severe"}, "unknown preset"),
+        ({"preset": 3}, "must be a string"),
+        ({"distribution_type": "pareto"}, "unknown distribution"),
+        ({"bogus": 1}, "unknown option"),
+        ({"part_brand_skew": 1.5}, "part_brand_skew.*between 0 and 1"),
+        ({"part_brand_skew": -0.1}, "between 0 and 1"),
+        ({"part_brand_skew": float("nan")}, "between 0 and 1"),
+        ({"part_brand_skew": "high"}, "must be a number"),
+        ({"part_brand_skew": True}, "must be a number"),
+        ({"enable_join_skew": 1}, "must be a bool"),
+        ({"concentration_start": 0.9, "concentration_end": 0.8}, "concentration_start"),
+    ],
+)
+def test_invalid_options_are_rejected_before_any_output(tmp_path, options, message):
+    with pytest.raises(ValueError, match=message):
+        benchbox_datagen.row_counts("tpch_skew", 0.01, options=options)
+    with pytest.raises(ValueError, match=message):
+        benchbox_datagen.generate_table("tpch_skew", "customer", 0.01, options=options)
+    with pytest.raises(ValueError, match=message):
+        benchbox_datagen.write_tables("tpch_skew", 0.01, tmp_path, format="tbl", options=options)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_options_for_other_benchmarks_are_rejected(tmp_path):
+    with pytest.raises(ValueError, match="takes no options"):
+        benchbox_datagen.row_counts("tpch", 0.01, options={"preset": "heavy"})
+    assert benchbox_datagen.row_counts("tpch", 0.01, options={}) == benchbox_datagen.row_counts("tpch", 0.01)

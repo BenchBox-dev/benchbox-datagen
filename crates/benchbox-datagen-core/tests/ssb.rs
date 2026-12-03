@@ -5,8 +5,8 @@ use std::path::Path;
 
 use arrow::array::{Array, Int64Array};
 use benchbox_datagen_core::{
-    Benchmark, Error, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
-    table_schema, write_benchmark,
+    Benchmark, Error, Format, GeneratorOptions, OutputRequest, TableRequest, key_ranges,
+    record_batches, row_counts, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
@@ -155,6 +155,7 @@ fn request(
         threads: threads.and_then(NonZeroUsize::new),
         parts,
         seed,
+        options: GeneratorOptions::default(),
         output_dir: dir.to_path_buf(),
     }
 }
@@ -190,6 +191,7 @@ fn table_request(table: &str, scale_factor: f64, seed: Option<u64>) -> TableRequ
         part: 1,
         parts: 1,
         seed,
+        options: GeneratorOptions::default(),
     }
 }
 
@@ -224,7 +226,7 @@ fn row_counts_follow_the_ssb_scale_rules_at_every_gate_scale() {
         (100.0, [2_556, 3_000_000, 200_000, 1_400_000, 600_000_000]),
     ];
     for (scale_factor, rows) in expected {
-        let counts = row_counts(ssb(), scale_factor).unwrap();
+        let counts = row_counts(ssb(), scale_factor, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             counts.iter().map(|(table, _)| *table).collect::<Vec<_>>(),
             TABLES
@@ -238,9 +240,9 @@ fn row_counts_follow_the_ssb_scale_rules_at_every_gate_scale() {
 
 #[test]
 fn generated_rows_equal_the_reported_counts_and_schemas() {
-    for (table, rows) in row_counts(ssb(), 0.01).unwrap() {
+    for (table, rows) in row_counts(ssb(), 0.01, &GeneratorOptions::Default).unwrap() {
         let reader = record_batches(&table_request(table, 0.01, None)).unwrap();
-        let schema = table_schema(ssb(), table).unwrap();
+        let schema = table_schema(ssb(), table, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             arrow::record_batch::RecordBatchReader::schema(&reader),
             schema
@@ -254,7 +256,7 @@ fn generated_rows_equal_the_reported_counts_and_schemas() {
 fn foreign_keys_resolve_and_orders_are_well_formed() {
     let dates: HashSet<i64> = int_column("date", 0.1, "d_datekey").into_iter().collect();
     assert_eq!(dates.len(), 2_556);
-    let ranges = key_ranges(ssb(), 0.1).unwrap();
+    let ranges = key_ranges(ssb(), 0.1, &GeneratorOptions::Default).unwrap();
     let range = |column: &str| ranges.iter().find(|r| r.column == column).unwrap();
     for (column, parent) in [
         ("lo_custkey", "c_custkey"),

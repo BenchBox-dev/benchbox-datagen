@@ -6,7 +6,8 @@ use std::path::Path;
 use arrow::array::{Array, Int64Array, StringArray};
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_core::{
-    Benchmark, Error, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
+    Benchmark, Error, Format, GeneratorOptions, OutputRequest, SkewDistribution, SkewPreset,
+    TableRequest, TpchSkewOptions, VectorSearchOptions, key_ranges, record_batches, row_counts,
     table_scales, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
@@ -31,15 +32,15 @@ fn scales_with_fewer_than_four_suppliers_are_rejected_for_the_linked_tables() {
                 ));
             }
             assert!(matches!(
-                row_counts(benchmark, scale),
+                row_counts(benchmark, scale, &GeneratorOptions::Default),
                 Err(Error::TooFewSuppliers { .. })
             ));
             assert!(matches!(
-                key_ranges(benchmark, scale),
+                key_ranges(benchmark, scale, &GeneratorOptions::Default),
                 Err(Error::TooFewSuppliers { .. })
             ));
             assert!(matches!(
-                table_scales(benchmark, scale),
+                table_scales(benchmark, scale, &GeneratorOptions::Default),
                 Err(Error::TooFewSuppliers { .. })
             ));
             let mut out_req = request(dir.path(), Format::Tbl, Some(1), 1, scale, None);
@@ -64,7 +65,7 @@ fn scales_with_fewer_than_four_suppliers_are_rejected_for_the_linked_tables() {
             }
         }
         for scale in [0.0004, 0.01, 0.1] {
-            assert!(row_counts(benchmark, scale).is_ok());
+            assert!(row_counts(benchmark, scale, &GeneratorOptions::Default).is_ok());
         }
     }
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
@@ -75,15 +76,15 @@ fn scale_bounds_are_checked_before_metadata_and_output() {
     let dir = tempfile::tempdir().unwrap();
     for scale in [0.0, -1.0, f64::NAN, f64::INFINITY, 2.5e10, 2.5e13, f64::MAX] {
         assert!(matches!(
-            row_counts(tpch_skew(), scale),
+            row_counts(tpch_skew(), scale, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
         assert!(matches!(
-            key_ranges(tpch_skew(), scale),
+            key_ranges(tpch_skew(), scale, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
         assert!(matches!(
-            table_scales(tpch_skew(), scale),
+            table_scales(tpch_skew(), scale, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
         assert!(matches!(
@@ -95,8 +96,8 @@ fn scale_bounds_are_checked_before_metadata_and_output() {
             Err(Error::InvalidScaleFactor(_))
         ));
     }
-    assert!(row_counts(tpch_skew(), 10.0).is_ok());
-    assert!(key_ranges(tpch_skew(), 1_000_000.0).is_ok());
+    assert!(row_counts(tpch_skew(), 10.0, &GeneratorOptions::Default).is_ok());
+    assert!(key_ranges(tpch_skew(), 1_000_000.0, &GeneratorOptions::Default).is_ok());
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
 }
 
@@ -351,6 +352,7 @@ fn request(
         threads: threads.and_then(NonZeroUsize::new),
         parts,
         seed,
+        options: GeneratorOptions::default(),
         output_dir: dir.to_path_buf(),
     }
 }
@@ -386,6 +388,7 @@ fn table_request(table: &str, scale_factor: f64, seed: Option<u64>) -> TableRequ
         part: 1,
         parts: 1,
         seed,
+        options: GeneratorOptions::default(),
     }
 }
 
@@ -430,31 +433,36 @@ const SKEWED: [(&str, &[&str]); 4] = [
 #[test]
 fn row_counts_equal_the_tpch_counts_and_schemas_at_every_gate_scale() {
     for scale_factor in [0.01, 0.1, 1.0, 10.0, 2.0, 0.5] {
-        let counts = row_counts(tpch_skew(), scale_factor).unwrap();
+        let counts = row_counts(tpch_skew(), scale_factor, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             counts.iter().map(|(table, _)| *table).collect::<Vec<_>>(),
             TABLES
         );
-        assert_eq!(counts, row_counts(Benchmark::Tpch, scale_factor).unwrap());
+        assert_eq!(
+            counts,
+            row_counts(Benchmark::Tpch, scale_factor, &GeneratorOptions::Default).unwrap()
+        );
     }
     let lineitem: Vec<_> = [0.01, 0.1, 1.0, 10.0]
         .into_iter()
-        .map(|scale_factor| row_counts(tpch_skew(), scale_factor).unwrap()[7].1)
+        .map(|scale_factor| {
+            row_counts(tpch_skew(), scale_factor, &GeneratorOptions::Default).unwrap()[7].1
+        })
         .collect();
     assert_eq!(lineitem, [60_175, 600_572, 6_001_215, 59_986_052]);
     for table in TABLES {
         assert_eq!(
-            table_schema(tpch_skew(), table).unwrap(),
-            table_schema(Benchmark::Tpch, table).unwrap()
+            table_schema(tpch_skew(), table, &GeneratorOptions::Default).unwrap(),
+            table_schema(Benchmark::Tpch, table, &GeneratorOptions::Default).unwrap()
         );
     }
 }
 
 #[test]
 fn generated_rows_equal_the_reported_counts_and_schemas() {
-    for (table, rows) in row_counts(tpch_skew(), 0.01).unwrap() {
+    for (table, rows) in row_counts(tpch_skew(), 0.01, &GeneratorOptions::Default).unwrap() {
         let reader = record_batches(&table_request(table, 0.01, None)).unwrap();
-        let schema = table_schema(tpch_skew(), table).unwrap();
+        let schema = table_schema(tpch_skew(), table, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             arrow::record_batch::RecordBatchReader::schema(&reader),
             schema
@@ -515,7 +523,7 @@ fn unskewed_tables_are_byte_identical_to_the_tpch_files() {
 
 #[test]
 fn skewed_keys_stay_inside_their_parent_ranges_and_concentrate_on_the_first_keys() {
-    let ranges = key_ranges(tpch_skew(), 0.1).unwrap();
+    let ranges = key_ranges(tpch_skew(), 0.1, &GeneratorOptions::Default).unwrap();
     let range = |table: &str, column: &str| {
         let found = ranges
             .iter()
@@ -774,4 +782,649 @@ fn parquet_parts_hold_the_rows_of_the_single_file() {
             expected.num_rows() as u64
         );
     }
+}
+
+fn skew_options(options: TpchSkewOptions) -> GeneratorOptions {
+    GeneratorOptions::TpchSkew(options)
+}
+
+fn preset(preset: SkewPreset) -> GeneratorOptions {
+    skew_options(TpchSkewOptions::preset(preset))
+}
+
+fn custom_options() -> TpchSkewOptions {
+    let mut options = TpchSkewOptions::custom();
+    options.distribution = SkewDistribution::Normal;
+    options.supplier_nation_skew = 0.6;
+    options.part_container_skew = 0.4;
+    options.returnflag_skew = 0.5;
+    options.customer_order_skew = 0.7;
+    options.enable_temporal_skew = true;
+    options.order_date_skew = 0.6;
+    options.ship_date_seasonality = 0.4;
+    options
+}
+
+fn option_cases() -> Vec<(&'static str, GeneratorOptions)> {
+    vec![
+        ("none", preset(SkewPreset::None)),
+        ("light", preset(SkewPreset::Light)),
+        ("moderate", preset(SkewPreset::Moderate)),
+        ("heavy", preset(SkewPreset::Heavy)),
+        ("extreme", preset(SkewPreset::Extreme)),
+        ("realistic", preset(SkewPreset::Realistic)),
+        ("custom", skew_options(custom_options())),
+    ]
+}
+
+fn option_request(
+    dir: &Path,
+    format: Format,
+    threads: Option<usize>,
+    parts: i32,
+    scale_factor: f64,
+    options: GeneratorOptions,
+) -> OutputRequest {
+    OutputRequest {
+        options,
+        ..request(dir, format, threads, parts, scale_factor, None)
+    }
+}
+
+fn option_table(table: &str, scale_factor: f64, options: GeneratorOptions) -> RecordBatch {
+    read(&TableRequest {
+        options,
+        ..table_request(table, scale_factor, None)
+    })
+}
+
+const OPTION_GOLDENS: &[(&str, &str, u64, &str)] = &[];
+
+#[test]
+fn option_goldens_are_frozen() {
+    for (name, options) in option_cases() {
+        let dir = tempfile::tempdir().unwrap();
+        let stats = write_benchmark(&option_request(
+            dir.path(),
+            Format::Tbl,
+            Some(3),
+            1,
+            0.01,
+            options,
+        ))
+        .unwrap();
+        assert_eq!(stats.len(), TABLES.len());
+        for stats in stats {
+            let hash = Sha256::digest(fs::read(&stats.path).unwrap())
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            let expected = OPTION_GOLDENS
+                .iter()
+                .find(|(n, t, ..)| *n == name && *t == stats.table)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "missing golden {name} {}: {} {hash}",
+                        stats.table, stats.rows
+                    )
+                });
+            assert_eq!(expected.2, stats.rows, "{name} {}", stats.table);
+            assert_eq!(expected.3, hash, "{name} {}", stats.table);
+        }
+    }
+}
+
+#[test]
+fn the_moderate_preset_is_the_default_output() {
+    for format in [Format::Tbl, Format::Parquet] {
+        let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
+        let default = digests(&request(dirs[0].path(), format, Some(2), 1, 0.01, None));
+        for (dir, options) in [
+            (&dirs[1], preset(SkewPreset::Moderate)),
+            (&dirs[2], skew_options(TpchSkewOptions::default())),
+        ] {
+            assert_eq!(
+                digests(&option_request(
+                    dir.path(),
+                    format,
+                    Some(2),
+                    1,
+                    0.01,
+                    options
+                )),
+                default,
+                "{format:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_none_preset_is_byte_identical_to_the_tpch_files() {
+    let (none, plain) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let skewed = digests(&option_request(
+        none.path(),
+        Format::Tbl,
+        Some(2),
+        1,
+        0.01,
+        preset(SkewPreset::None),
+    ));
+    let mut tpch_request = request(plain.path(), Format::Tbl, Some(2), 1, 0.01, None);
+    tpch_request.benchmark = Benchmark::Tpch;
+    assert_eq!(skewed, digests(&tpch_request));
+}
+
+#[test]
+fn option_files_are_identical_for_one_four_and_default_threads() {
+    for (name, options) in option_cases() {
+        for format in [Format::Tbl, Format::Parquet] {
+            let runs: Vec<_> = [Some(1), Some(4), None]
+                .into_iter()
+                .map(|threads| {
+                    let dir = tempfile::tempdir().unwrap();
+                    digests(&option_request(
+                        dir.path(),
+                        format,
+                        threads,
+                        1,
+                        0.01,
+                        options.clone(),
+                    ))
+                })
+                .collect();
+            assert_eq!(runs[0], runs[1], "{name} {format:?}");
+            assert_eq!(runs[0], runs[2], "{name} {format:?}");
+        }
+    }
+}
+
+#[test]
+fn option_parts_concatenate_to_the_single_file() {
+    for (name, options) in option_cases() {
+        let (whole, split) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        write_benchmark(&option_request(
+            whole.path(),
+            Format::Tbl,
+            Some(2),
+            1,
+            0.01,
+            options.clone(),
+        ))
+        .unwrap();
+        let stats = write_benchmark(&option_request(
+            split.path(),
+            Format::Tbl,
+            Some(3),
+            3,
+            0.01,
+            options,
+        ))
+        .unwrap();
+        for table in TABLES {
+            let joined: Vec<u8> = stats
+                .iter()
+                .filter(|stats| stats.table == table)
+                .flat_map(|file| fs::read(&file.path).unwrap())
+                .collect();
+            assert_eq!(
+                joined,
+                fs::read(whole.path().join(format!("{table}.tbl"))).unwrap(),
+                "{name} {table}"
+            );
+        }
+    }
+}
+
+type PresetSpec = (
+    SkewPreset,
+    f64,
+    SkewDistribution,
+    [bool; 3],
+    &'static [(&'static str, f64)],
+);
+
+#[test]
+fn presets_carry_the_legacy_parameters() {
+    let expected: [PresetSpec; 6] = [
+        (
+            SkewPreset::None,
+            0.0,
+            SkewDistribution::Uniform,
+            [false, false, false],
+            &[],
+        ),
+        (
+            SkewPreset::Light,
+            0.2,
+            SkewDistribution::Zipfian,
+            [true, true, false],
+            &[
+                ("customer_nation_skew", 0.2),
+                ("part_brand_skew", 0.2),
+                ("shipmode_skew", 0.15),
+                ("customer_order_skew", 0.2),
+                ("part_popularity_skew", 0.2),
+            ],
+        ),
+        (
+            SkewPreset::Moderate,
+            0.5,
+            SkewDistribution::Zipfian,
+            [true, true, false],
+            &[
+                ("customer_nation_skew", 0.5),
+                ("customer_segment_skew", 0.4),
+                ("part_brand_skew", 0.5),
+                ("part_type_skew", 0.3),
+                ("shipmode_skew", 0.4),
+                ("order_priority_skew", 0.3),
+                ("customer_order_skew", 0.5),
+                ("part_popularity_skew", 0.5),
+                ("supplier_volume_skew", 0.4),
+            ],
+        ),
+        (
+            SkewPreset::Heavy,
+            0.8,
+            SkewDistribution::Zipfian,
+            [true, true, true],
+            &[
+                ("customer_nation_skew", 0.8),
+                ("customer_segment_skew", 0.7),
+                ("supplier_nation_skew", 0.6),
+                ("part_brand_skew", 0.8),
+                ("part_type_skew", 0.6),
+                ("shipmode_skew", 0.7),
+                ("order_priority_skew", 0.5),
+                ("customer_order_skew", 0.8),
+                ("part_popularity_skew", 0.8),
+                ("supplier_volume_skew", 0.7),
+                ("lineitem_per_order_skew", 0.5),
+                ("order_date_skew", 0.6),
+                ("order_recency_skew", 0.5),
+            ],
+        ),
+        (
+            SkewPreset::Extreme,
+            1.0,
+            SkewDistribution::Zipfian,
+            [true, true, true],
+            &[
+                ("customer_nation_skew", 1.0),
+                ("customer_segment_skew", 0.9),
+                ("supplier_nation_skew", 0.9),
+                ("supplier_region_skew", 0.8),
+                ("part_brand_skew", 1.0),
+                ("part_type_skew", 0.8),
+                ("part_container_skew", 0.7),
+                ("shipmode_skew", 0.9),
+                ("order_priority_skew", 0.7),
+                ("customer_order_skew", 1.0),
+                ("part_popularity_skew", 1.0),
+                ("supplier_volume_skew", 0.9),
+                ("lineitem_per_order_skew", 0.7),
+                ("order_date_skew", 0.8),
+                ("order_recency_skew", 0.7),
+                ("hot_period_intensity", 0.8),
+            ],
+        ),
+        (
+            SkewPreset::Realistic,
+            0.6,
+            SkewDistribution::Zipfian,
+            [true, true, true],
+            &[
+                ("customer_nation_skew", 0.7),
+                ("customer_segment_skew", 0.5),
+                ("part_brand_skew", 0.8),
+                ("part_type_skew", 0.4),
+                ("shipmode_skew", 0.6),
+                ("customer_order_skew", 0.7),
+                ("part_popularity_skew", 0.8),
+                ("supplier_volume_skew", 0.6),
+                ("order_recency_skew", 0.6),
+                ("hot_period_intensity", 0.7),
+            ],
+        ),
+    ];
+    for (name, skew_factor, distribution, switches, values) in expected {
+        let mut options = TpchSkewOptions::preset(name);
+        assert_eq!(options.skew_factor, skew_factor, "{name:?}");
+        assert_eq!(options.distribution, distribution, "{name:?}");
+        assert_eq!(
+            [
+                options.enable_attribute_skew,
+                options.enable_join_skew,
+                options.enable_temporal_skew
+            ],
+            switches,
+            "{name:?}"
+        );
+        assert_eq!(
+            options.enable_hot_periods,
+            matches!(name, SkewPreset::Extreme | SkewPreset::Realistic),
+            "{name:?}"
+        );
+        let mut baseline = TpchSkewOptions::custom();
+        for (field, value) in values {
+            assert_eq!(
+                *options.float_option_mut(field).unwrap(),
+                *value,
+                "{name:?} {field}"
+            );
+            *baseline.float_option_mut(field).unwrap() = *value;
+        }
+        baseline.skew_factor = skew_factor;
+        baseline.distribution = distribution;
+        baseline.enable_attribute_skew = switches[0];
+        baseline.enable_join_skew = switches[1];
+        baseline.enable_temporal_skew = switches[2];
+        baseline.enable_hot_periods = options.enable_hot_periods;
+        assert_eq!(
+            options, baseline,
+            "{name:?}: every other parameter is the legacy default"
+        );
+    }
+    assert_eq!(
+        TpchSkewOptions::default(),
+        TpchSkewOptions::preset(SkewPreset::Moderate)
+    );
+    assert_eq!(SkewPreset::from_name("HEAVY"), Some(SkewPreset::Heavy));
+    assert_eq!(SkewPreset::from_name("severe"), None);
+}
+
+const FIRST_DAY: i32 = 8_035;
+const LAST_DAY: i32 = 10_591;
+
+fn days(batch: &RecordBatch, name: &str) -> Vec<i32> {
+    column::<arrow::array::Date32Array>(batch, name)
+        .values()
+        .to_vec()
+}
+
+fn strings(batch: &RecordBatch, name: &str) -> Vec<String> {
+    column::<StringArray>(batch, name)
+        .iter()
+        .map(|value| value.unwrap().to_owned())
+        .collect()
+}
+
+fn keys(batch: &RecordBatch, name: &str) -> Vec<i64> {
+    column::<Int64Array>(batch, name).values().to_vec()
+}
+
+#[test]
+fn temporal_presets_draw_dates_inside_the_tpch_calendar_and_gate_on_the_switch() {
+    let plain = option_table("orders", 0.01, GeneratorOptions::Default);
+    for name in [SkewPreset::Heavy, SkewPreset::Extreme] {
+        let orders = option_table("orders", 0.01, preset(name));
+        let dates = days(&orders, "o_orderdate");
+        assert!(
+            dates.iter().all(|day| (FIRST_DAY..=LAST_DAY).contains(day)),
+            "{name:?}"
+        );
+        assert_ne!(dates, days(&plain, "o_orderdate"), "{name:?}");
+        let early = dates.iter().filter(|day| **day < FIRST_DAY + 365).count();
+        let late = dates.iter().filter(|day| **day > LAST_DAY - 365).count();
+        assert!(late > early, "{name:?} concentrates on the last days");
+    }
+    let realistic = option_table("orders", 0.01, preset(SkewPreset::Realistic));
+    assert_eq!(days(&realistic, "o_orderdate"), days(&plain, "o_orderdate"));
+    let mut options = TpchSkewOptions::preset(SkewPreset::Heavy);
+    options.enable_temporal_skew = false;
+    let gated = option_table("orders", 0.01, skew_options(options));
+    assert_eq!(days(&gated, "o_orderdate"), days(&plain, "o_orderdate"));
+    let mut options = TpchSkewOptions::custom();
+    options.enable_temporal_skew = true;
+    options.ship_date_seasonality = 0.5;
+    let lineitem = option_table("lineitem", 0.01, skew_options(options));
+    let plain_lineitem = option_table("lineitem", 0.01, GeneratorOptions::Default);
+    let ship = days(&lineitem, "l_shipdate");
+    assert!(ship.iter().all(|day| (FIRST_DAY..=LAST_DAY).contains(day)));
+    assert_ne!(ship, days(&plain_lineitem, "l_shipdate"));
+    assert_eq!(
+        days(&lineitem, "l_receiptdate"),
+        days(&plain_lineitem, "l_receiptdate")
+    );
+}
+
+#[test]
+fn supplier_container_and_return_flag_skews_replace_only_their_columns() {
+    let plain_supplier = option_table("supplier", 0.01, GeneratorOptions::Default);
+    let supplier = option_table("supplier", 0.01, preset(SkewPreset::Heavy));
+    let nations = keys(&supplier, "s_nationkey");
+    assert!(nations.iter().all(|nation| (0..=24).contains(nation)));
+    assert_ne!(nations, keys(&plain_supplier, "s_nationkey"));
+    assert_eq!(
+        keys(&supplier, "s_suppkey"),
+        keys(&plain_supplier, "s_suppkey")
+    );
+    let plain_part = option_table("part", 0.01, GeneratorOptions::Default);
+    let part = option_table("part", 0.01, preset(SkewPreset::Extreme));
+    let containers = strings(&part, "p_container");
+    let first = containers.iter().filter(|name| *name == "SM CASE").count();
+    assert!(first * 10 > containers.len());
+    assert_eq!(strings(&part, "p_name"), strings(&plain_part, "p_name"));
+    let mut options = TpchSkewOptions::custom();
+    options.returnflag_skew = 0.8;
+    let flags = strings(
+        &option_table("lineitem", 0.01, skew_options(options)),
+        "l_returnflag",
+    );
+    assert!(
+        flags
+            .iter()
+            .all(|flag| matches!(flag.as_str(), "N" | "R" | "A"))
+    );
+    let count = |value: &str| flags.iter().filter(|flag| *flag == value).count();
+    assert!(count("N") > count("R") && count("R") > count("A"));
+}
+
+#[test]
+fn the_switches_gate_the_columns_they_gate_in_the_legacy_generator() {
+    let plain_orders = option_table("orders", 0.01, GeneratorOptions::Default);
+    let plain_lineitem = option_table("lineitem", 0.01, GeneratorOptions::Default);
+    let plain_customer = option_table("customer", 0.01, GeneratorOptions::Default);
+    let mut options = TpchSkewOptions::preset(SkewPreset::Heavy);
+    options.enable_join_skew = false;
+    let orders = option_table("orders", 0.01, skew_options(options));
+    let lineitem = option_table("lineitem", 0.01, skew_options(options));
+    assert_eq!(keys(&orders, "o_custkey"), keys(&plain_orders, "o_custkey"));
+    assert_eq!(
+        keys(&lineitem, "l_partkey"),
+        keys(&plain_lineitem, "l_partkey")
+    );
+    assert_eq!(
+        keys(&lineitem, "l_suppkey"),
+        keys(&plain_lineitem, "l_suppkey")
+    );
+    assert_ne!(
+        strings(&orders, "o_orderpriority"),
+        strings(&plain_orders, "o_orderpriority")
+    );
+    let mut options = TpchSkewOptions::preset(SkewPreset::Heavy);
+    options.enable_attribute_skew = false;
+    let orders = option_table("orders", 0.01, skew_options(options));
+    let lineitem = option_table("lineitem", 0.01, skew_options(options));
+    let customer = option_table("customer", 0.01, skew_options(options));
+    assert_eq!(
+        strings(&orders, "o_orderpriority"),
+        strings(&plain_orders, "o_orderpriority")
+    );
+    assert_eq!(
+        strings(&lineitem, "l_shipmode"),
+        strings(&plain_lineitem, "l_shipmode")
+    );
+    assert_ne!(
+        keys(&customer, "c_nationkey"),
+        keys(&plain_customer, "c_nationkey"),
+        "customer columns follow their skew value alone"
+    );
+}
+
+#[test]
+fn every_distribution_stays_inside_the_domain_with_its_own_shape() {
+    let segments = [
+        "AUTOMOBILE",
+        "BUILDING",
+        "FURNITURE",
+        "HOUSEHOLD",
+        "MACHINERY",
+    ];
+    let shape = |distribution| {
+        let mut options = TpchSkewOptions::custom();
+        options.distribution = distribution;
+        options.customer_segment_skew = 0.9;
+        options.customer_nation_skew = 0.9;
+        let customer = option_table("customer", 0.1, skew_options(options));
+        assert!(
+            keys(&customer, "c_nationkey")
+                .iter()
+                .all(|nation| (0..=24).contains(nation))
+        );
+        let values = strings(&customer, "c_mktsegment");
+        assert!(
+            values
+                .iter()
+                .all(|value| segments.contains(&value.as_str()))
+        );
+        segments.map(|segment| values.iter().filter(|value| *value == segment).count())
+    };
+    let rows = 15_000;
+    let zipfian = shape(SkewDistribution::Zipfian);
+    assert!(zipfian[0] > zipfian[1] && zipfian[1] > zipfian[4]);
+    let normal = shape(SkewDistribution::Normal);
+    assert!((normal[2] + normal[3]) * 100 > rows * 90, "{normal:?}");
+    let exponential = shape(SkewDistribution::Exponential);
+    assert!(
+        exponential[0] > exponential[1] && exponential[1] > exponential[2],
+        "{exponential:?}"
+    );
+    let uniform = shape(SkewDistribution::Uniform);
+    assert!(
+        uniform.iter().all(|count| (2_400..=3_600).contains(count)),
+        "{uniform:?}"
+    );
+}
+
+#[test]
+fn out_of_range_options_are_rejected_before_any_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cases = Vec::new();
+    for (name, value) in [("part_brand_skew", 1.5), ("order_date_skew", -0.1)] {
+        let mut options = TpchSkewOptions::custom();
+        *options.float_option_mut(name).unwrap() = value;
+        cases.push((skew_options(options), name));
+    }
+    for name in [
+        "customer_nation_skew",
+        "hot_period_intensity",
+        "skew_factor",
+    ] {
+        let mut options = TpchSkewOptions::custom();
+        *options.float_option_mut(name).unwrap() = f64::NAN;
+        cases.push((skew_options(options), name));
+    }
+    let mut options = TpchSkewOptions::custom();
+    options.concentration_start = 0.9;
+    options.concentration_end = 0.8;
+    cases.push((skew_options(options), "concentration_start"));
+    for (options, option) in cases {
+        let invalid = |error: Option<Error>| {
+            matches!(
+                error,
+                Some(Error::InvalidOption { benchmark: "tpch_skew", option: ref found, .. })
+                    if found == option
+            )
+        };
+        assert!(
+            invalid(row_counts(tpch_skew(), 0.01, &options).err()),
+            "{option}"
+        );
+        assert!(
+            invalid(key_ranges(tpch_skew(), 0.01, &options).err()),
+            "{option}"
+        );
+        assert!(
+            invalid(table_scales(tpch_skew(), 0.01, &options).err()),
+            "{option}"
+        );
+        assert!(
+            invalid(table_schema(tpch_skew(), "orders", &options).err()),
+            "{option}"
+        );
+        assert!(
+            invalid(
+                record_batches(&TableRequest {
+                    options: options.clone(),
+                    ..table_request("orders", 0.01, None)
+                })
+                .err()
+            ),
+            "{option}"
+        );
+        assert!(
+            invalid(
+                write_benchmark(&option_request(
+                    dir.path(),
+                    Format::Tbl,
+                    Some(1),
+                    1,
+                    0.01,
+                    options
+                ))
+                .err()
+            ),
+            "{option}"
+        );
+    }
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn skew_options_do_not_change_counts_scales_or_key_ranges() {
+    for (_, options) in option_cases() {
+        assert_eq!(
+            row_counts(tpch_skew(), 0.1, &options).unwrap(),
+            row_counts(Benchmark::Tpch, 0.1, &GeneratorOptions::Default).unwrap()
+        );
+        assert_eq!(
+            key_ranges(tpch_skew(), 0.1, &options).unwrap(),
+            key_ranges(Benchmark::Tpch, 0.1, &GeneratorOptions::Default).unwrap()
+        );
+        assert_eq!(
+            table_scales(tpch_skew(), 0.1, &options).unwrap(),
+            table_scales(Benchmark::Tpch, 0.1, &GeneratorOptions::Default).unwrap()
+        );
+        for table in TABLES {
+            let rows = row_counts(tpch_skew(), 0.01, &options).unwrap();
+            let generated: usize = record_batches(&TableRequest {
+                options: options.clone(),
+                ..table_request(table, 0.01, None)
+            })
+            .unwrap()
+            .map(|batch| batch.unwrap().num_rows())
+            .sum();
+            assert_eq!(
+                generated as u64,
+                rows.iter().find(|(name, _)| *name == table).unwrap().1,
+                "{table}"
+            );
+        }
+    }
+}
+
+#[test]
+fn skew_options_for_another_benchmark_are_rejected() {
+    let options = preset(SkewPreset::Heavy);
+    assert!(matches!(
+        row_counts(Benchmark::Tpch, 0.01, &options),
+        Err(Error::OptionsMismatch { .. })
+    ));
+    let vector = GeneratorOptions::VectorSearch(VectorSearchOptions::default());
+    assert!(matches!(
+        row_counts(tpch_skew(), 0.01, &vector),
+        Err(Error::OptionsMismatch { .. })
+    ));
 }

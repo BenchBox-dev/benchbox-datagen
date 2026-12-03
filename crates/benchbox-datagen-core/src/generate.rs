@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use arrow::datatypes::SchemaRef;
 
 use crate::synthetic::{self, Generator, Table};
-use crate::{BatchReader, Benchmark, Error, pipeline, schema, tpcds, tpch};
+use crate::{BatchReader, Benchmark, Error, GeneratorOptions, pipeline, schema, tpcds, tpch};
 
 #[derive(Debug, Clone)]
 pub(crate) enum Slice {
@@ -22,11 +22,11 @@ pub(crate) enum Slice {
     },
 }
 
-pub(crate) fn schema(benchmark: Benchmark, table: &str) -> SchemaRef {
+pub(crate) fn schema(benchmark: Benchmark, table: &str, options: &GeneratorOptions) -> SchemaRef {
     match benchmark {
         Benchmark::Tpch => schema::tpch(table),
         Benchmark::Tpcds => schema::tpcds(table),
-        Benchmark::Synthetic(id) => id.generator().schema(table),
+        Benchmark::Synthetic(id) => id.generator().schema(table, options),
     }
     .expect("every table of every benchmark has a schema")
 }
@@ -86,13 +86,20 @@ pub(crate) fn part_slice(
     part: i32,
     parts: i32,
     seed: u64,
+    options: &GeneratorOptions,
 ) -> Slice {
     match benchmark {
         Benchmark::Tpch => Slice::Tpch { part, parts },
         Benchmark::Tpcds => Slice::Tpcds(tpcds::part_range(table, scale_factor, part, parts)),
-        Benchmark::Synthetic(id) => {
-            synthetic_part(id.generator(), table, scale_factor, part, parts, seed)
-        }
+        Benchmark::Synthetic(id) => synthetic_part(
+            id.generator(),
+            table,
+            scale_factor,
+            part,
+            parts,
+            seed,
+            options,
+        ),
     }
 }
 
@@ -122,8 +129,9 @@ pub(crate) fn synthetic_part(
     part: i32,
     parts: i32,
     seed: u64,
+    options: &GeneratorOptions,
 ) -> Slice {
-    let source = generator.open(table, scale_factor, seed);
+    let source = generator.open(table, scale_factor, seed, options);
     let (start, end) = if generator.splittable(table) {
         synthetic::part_rows(source.rows(), part, parts)
     } else if part == 1 {
@@ -144,8 +152,9 @@ pub(crate) fn synthetic_plan(
     scale_factor: f64,
     chunk_rows: Option<u64>,
     seed: u64,
+    options: &GeneratorOptions,
 ) -> Vec<Slice> {
-    let source = generator.open(table, scale_factor, seed);
+    let source = generator.open(table, scale_factor, seed, options);
     let total = source.rows();
     let block_rows = source.block_rows();
     let step = chunk_rows.map_or(block_rows, |rows| {
@@ -187,6 +196,7 @@ pub(crate) fn plan(
     scale_factor: f64,
     chunk_rows: Option<u64>,
     seed: u64,
+    options: &GeneratorOptions,
 ) -> Vec<Slice> {
     match benchmark {
         Benchmark::Tpch => {
@@ -218,9 +228,14 @@ pub(crate) fn plan(
             }
             slices
         }
-        Benchmark::Synthetic(id) => {
-            synthetic_plan(id.generator(), table, scale_factor, chunk_rows, seed)
-        }
+        Benchmark::Synthetic(id) => synthetic_plan(
+            id.generator(),
+            table,
+            scale_factor,
+            chunk_rows,
+            seed,
+            options,
+        ),
     }
 }
 
@@ -231,9 +246,13 @@ pub struct TableScale {
     pub source_rows: u64,
 }
 
-pub(crate) fn table_scales(benchmark: Benchmark, scale_factor: f64) -> Vec<TableScale> {
+pub(crate) fn table_scales(
+    benchmark: Benchmark,
+    scale_factor: f64,
+    options: &GeneratorOptions,
+) -> Vec<TableScale> {
     match benchmark {
-        Benchmark::Synthetic(id) => id.generator().table_scales(scale_factor),
+        Benchmark::Synthetic(id) => id.generator().table_scales(scale_factor, options),
         Benchmark::Tpch | Benchmark::Tpcds => benchmark
             .tables()
             .iter()
@@ -263,6 +282,7 @@ pub(crate) fn table_scales(benchmark: Benchmark, scale_factor: f64) -> Vec<Table
 pub(crate) fn row_counts(
     benchmark: Benchmark,
     scale_factor: f64,
+    options: &GeneratorOptions,
     workers: usize,
     cancel: &AtomicBool,
 ) -> Result<Vec<(&'static str, u64)>, Error> {
@@ -273,7 +293,7 @@ pub(crate) fn row_counts(
             let rows = match benchmark {
                 Benchmark::Tpch => tpch::row_count(table, scale_factor),
                 Benchmark::Tpcds => tpcds_row_count(table, scale_factor, workers, cancel)?,
-                Benchmark::Synthetic(id) => id.generator().row_count(table, scale_factor),
+                Benchmark::Synthetic(id) => id.generator().row_count(table, scale_factor, options),
             };
             Ok((*table, rows))
         })
@@ -298,7 +318,14 @@ fn tpcds_row_count(
     if !generated {
         return Ok(tpcds::source_rows(table, scale_factor));
     }
-    let slices = plan(Benchmark::Tpcds, table, scale_factor, Some(25_000), 0);
+    let slices = plan(
+        Benchmark::Tpcds,
+        table,
+        scale_factor,
+        Some(25_000),
+        0,
+        &GeneratorOptions::Default,
+    );
     let mut total = 0;
     pipeline::ordered(
         slices.len(),
@@ -341,11 +368,15 @@ fn tpch_order_key(index: i64) -> i64 {
     ((index >> 3) << 5) + (index & 7)
 }
 
-pub(crate) fn key_ranges(benchmark: Benchmark, scale_factor: f64) -> Vec<KeyRange> {
+pub(crate) fn key_ranges(
+    benchmark: Benchmark,
+    scale_factor: f64,
+    options: &GeneratorOptions,
+) -> Vec<KeyRange> {
     match benchmark {
         Benchmark::Tpch => tpch_key_ranges(scale_factor),
         Benchmark::Tpcds => tpcds_key_ranges(scale_factor),
-        Benchmark::Synthetic(id) => id.generator().key_ranges(scale_factor),
+        Benchmark::Synthetic(id) => id.generator().key_ranges(scale_factor, options),
     }
 }
 

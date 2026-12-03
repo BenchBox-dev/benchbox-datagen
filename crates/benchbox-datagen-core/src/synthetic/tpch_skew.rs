@@ -1,6 +1,6 @@
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
-use arrow::array::{Array, ArrayRef, Int64Array, StringArray};
+use arrow::array::{Array, ArrayRef, Date32Array, Int64Array, StringArray};
 use arrow::compute::{cast, concat};
 use arrow::datatypes::{DataType, SchemaRef};
 use arrow::record_batch::RecordBatch;
@@ -9,7 +9,7 @@ use tpchgen::generators::OrderGenerator;
 use super::rng::{Draw, Stream};
 use super::{BLOCK_ROWS, Generator, Table, block_len};
 use crate::generate::{self, KeyRange, Slice, TableScale, key};
-use crate::{Benchmark, schema, tpch};
+use crate::{Benchmark, Error, GeneratorOptions, schema, tpch};
 
 const BENCHMARK: &str = "tpch_skew";
 const CHUNK_DRIVER_UNITS: u64 = 512;
@@ -58,6 +58,360 @@ const TYPES: [&str; 20] = [
 ];
 const PRIORITIES: [&str; 5] = ["1-URGENT", "2-HIGH", "3-MEDIUM", "4-NOT SPECIFIED", "5-LOW"];
 const SHIP_MODES: [&str; 7] = ["REG AIR", "AIR", "RAIL", "SHIP", "TRUCK", "MAIL", "FOB"];
+const CONTAINERS: [&str; 25] = [
+    "SM CASE",
+    "SM BOX",
+    "SM BAG",
+    "SM JAR",
+    "SM PACK",
+    "MED CASE",
+    "MED BOX",
+    "MED BAG",
+    "MED JAR",
+    "MED PACK",
+    "LG CASE",
+    "LG BOX",
+    "LG BAG",
+    "LG JAR",
+    "LG PACK",
+    "JUMBO CASE",
+    "JUMBO BOX",
+    "JUMBO BAG",
+    "JUMBO JAR",
+    "JUMBO PACK",
+    "WRAP CASE",
+    "WRAP BOX",
+    "WRAP BAG",
+    "WRAP JAR",
+    "WRAP PACK",
+];
+const RETURN_FLAGS: [&str; 3] = ["N", "R", "A"];
+const FIRST_DATE_DAYS: i64 = 8_035;
+const DATE_SPAN_DAYS: u64 = 2_556;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkewDistribution {
+    Zipfian,
+    Normal,
+    Exponential,
+    Uniform,
+}
+
+impl SkewDistribution {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Zipfian => "zipfian",
+            Self::Normal => "normal",
+            Self::Exponential => "exponential",
+            Self::Uniform => "uniform",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [
+            Self::Zipfian,
+            Self::Normal,
+            Self::Exponential,
+            Self::Uniform,
+        ]
+        .into_iter()
+        .find(|distribution| distribution.name().eq_ignore_ascii_case(name))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkewPreset {
+    None,
+    Light,
+    Moderate,
+    Heavy,
+    Extreme,
+    Realistic,
+}
+
+impl SkewPreset {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Light => "light",
+            Self::Moderate => "moderate",
+            Self::Heavy => "heavy",
+            Self::Extreme => "extreme",
+            Self::Realistic => "realistic",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [
+            Self::None,
+            Self::Light,
+            Self::Moderate,
+            Self::Heavy,
+            Self::Extreme,
+            Self::Realistic,
+        ]
+        .into_iter()
+        .find(|preset| preset.name().eq_ignore_ascii_case(name))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TpchSkewOptions {
+    pub skew_factor: f64,
+    pub distribution: SkewDistribution,
+    pub enable_attribute_skew: bool,
+    pub enable_join_skew: bool,
+    pub enable_temporal_skew: bool,
+    pub customer_nation_skew: f64,
+    pub customer_segment_skew: f64,
+    pub supplier_nation_skew: f64,
+    pub supplier_region_skew: f64,
+    pub part_brand_skew: f64,
+    pub part_type_skew: f64,
+    pub part_container_skew: f64,
+    pub order_priority_skew: f64,
+    pub order_status_skew: f64,
+    pub shipmode_skew: f64,
+    pub returnflag_skew: f64,
+    pub customer_order_skew: f64,
+    pub part_popularity_skew: f64,
+    pub supplier_volume_skew: f64,
+    pub partsupp_skew: f64,
+    pub lineitem_per_order_skew: f64,
+    pub order_date_skew: f64,
+    pub order_recency_skew: f64,
+    pub ship_date_seasonality: f64,
+    pub enable_hot_periods: bool,
+    pub hot_period_intensity: f64,
+    pub concentration_start: f64,
+    pub concentration_end: f64,
+}
+
+impl Default for TpchSkewOptions {
+    fn default() -> Self {
+        Self::preset(SkewPreset::Moderate)
+    }
+}
+
+impl TpchSkewOptions {
+    pub fn custom() -> Self {
+        Self {
+            skew_factor: 0.5,
+            distribution: SkewDistribution::Zipfian,
+            enable_attribute_skew: true,
+            enable_join_skew: true,
+            enable_temporal_skew: false,
+            customer_nation_skew: 0.0,
+            customer_segment_skew: 0.0,
+            supplier_nation_skew: 0.0,
+            supplier_region_skew: 0.0,
+            part_brand_skew: 0.0,
+            part_type_skew: 0.0,
+            part_container_skew: 0.0,
+            order_priority_skew: 0.0,
+            order_status_skew: 0.0,
+            shipmode_skew: 0.0,
+            returnflag_skew: 0.0,
+            customer_order_skew: 0.0,
+            part_popularity_skew: 0.0,
+            supplier_volume_skew: 0.0,
+            partsupp_skew: 0.0,
+            lineitem_per_order_skew: 0.0,
+            order_date_skew: 0.0,
+            order_recency_skew: 0.0,
+            ship_date_seasonality: 0.0,
+            enable_hot_periods: false,
+            hot_period_intensity: 0.5,
+            concentration_start: 0.7,
+            concentration_end: 1.0,
+        }
+    }
+
+    pub fn preset(preset: SkewPreset) -> Self {
+        let base = Self::custom();
+        match preset {
+            SkewPreset::None => Self {
+                skew_factor: 0.0,
+                distribution: SkewDistribution::Uniform,
+                enable_attribute_skew: false,
+                enable_join_skew: false,
+                enable_temporal_skew: false,
+                ..base
+            },
+            SkewPreset::Light => Self {
+                skew_factor: 0.2,
+                customer_nation_skew: 0.2,
+                part_brand_skew: 0.2,
+                shipmode_skew: 0.15,
+                customer_order_skew: 0.2,
+                part_popularity_skew: 0.2,
+                ..base
+            },
+            SkewPreset::Moderate => Self {
+                skew_factor: 0.5,
+                customer_nation_skew: 0.5,
+                customer_segment_skew: 0.4,
+                part_brand_skew: 0.5,
+                part_type_skew: 0.3,
+                shipmode_skew: 0.4,
+                order_priority_skew: 0.3,
+                customer_order_skew: 0.5,
+                part_popularity_skew: 0.5,
+                supplier_volume_skew: 0.4,
+                ..base
+            },
+            SkewPreset::Heavy => Self {
+                skew_factor: 0.8,
+                customer_nation_skew: 0.8,
+                customer_segment_skew: 0.7,
+                supplier_nation_skew: 0.6,
+                part_brand_skew: 0.8,
+                part_type_skew: 0.6,
+                shipmode_skew: 0.7,
+                order_priority_skew: 0.5,
+                customer_order_skew: 0.8,
+                part_popularity_skew: 0.8,
+                supplier_volume_skew: 0.7,
+                lineitem_per_order_skew: 0.5,
+                order_date_skew: 0.6,
+                order_recency_skew: 0.5,
+                enable_temporal_skew: true,
+                ..base
+            },
+            SkewPreset::Extreme => Self {
+                skew_factor: 1.0,
+                customer_nation_skew: 1.0,
+                customer_segment_skew: 0.9,
+                supplier_nation_skew: 0.9,
+                supplier_region_skew: 0.8,
+                part_brand_skew: 1.0,
+                part_type_skew: 0.8,
+                part_container_skew: 0.7,
+                shipmode_skew: 0.9,
+                order_priority_skew: 0.7,
+                customer_order_skew: 1.0,
+                part_popularity_skew: 1.0,
+                supplier_volume_skew: 0.9,
+                lineitem_per_order_skew: 0.7,
+                order_date_skew: 0.8,
+                order_recency_skew: 0.7,
+                enable_hot_periods: true,
+                hot_period_intensity: 0.8,
+                enable_temporal_skew: true,
+                ..base
+            },
+            SkewPreset::Realistic => Self {
+                skew_factor: 0.6,
+                customer_nation_skew: 0.7,
+                customer_segment_skew: 0.5,
+                part_brand_skew: 0.8,
+                part_type_skew: 0.4,
+                shipmode_skew: 0.6,
+                customer_order_skew: 0.7,
+                part_popularity_skew: 0.8,
+                supplier_volume_skew: 0.6,
+                order_recency_skew: 0.6,
+                enable_hot_periods: true,
+                hot_period_intensity: 0.7,
+                enable_temporal_skew: true,
+                ..base
+            },
+        }
+    }
+
+    pub fn float_option_mut(&mut self, name: &str) -> Option<&mut f64> {
+        Some(match name {
+            "skew_factor" => &mut self.skew_factor,
+            "customer_nation_skew" => &mut self.customer_nation_skew,
+            "customer_segment_skew" => &mut self.customer_segment_skew,
+            "supplier_nation_skew" => &mut self.supplier_nation_skew,
+            "supplier_region_skew" => &mut self.supplier_region_skew,
+            "part_brand_skew" => &mut self.part_brand_skew,
+            "part_type_skew" => &mut self.part_type_skew,
+            "part_container_skew" => &mut self.part_container_skew,
+            "order_priority_skew" => &mut self.order_priority_skew,
+            "order_status_skew" => &mut self.order_status_skew,
+            "shipmode_skew" => &mut self.shipmode_skew,
+            "returnflag_skew" => &mut self.returnflag_skew,
+            "customer_order_skew" => &mut self.customer_order_skew,
+            "part_popularity_skew" => &mut self.part_popularity_skew,
+            "supplier_volume_skew" => &mut self.supplier_volume_skew,
+            "partsupp_skew" => &mut self.partsupp_skew,
+            "lineitem_per_order_skew" => &mut self.lineitem_per_order_skew,
+            "order_date_skew" => &mut self.order_date_skew,
+            "order_recency_skew" => &mut self.order_recency_skew,
+            "ship_date_seasonality" => &mut self.ship_date_seasonality,
+            "hot_period_intensity" => &mut self.hot_period_intensity,
+            "concentration_start" => &mut self.concentration_start,
+            "concentration_end" => &mut self.concentration_end,
+            _ => return None,
+        })
+    }
+
+    pub fn flag_option_mut(&mut self, name: &str) -> Option<&mut bool> {
+        Some(match name {
+            "enable_attribute_skew" => &mut self.enable_attribute_skew,
+            "enable_join_skew" => &mut self.enable_join_skew,
+            "enable_temporal_skew" => &mut self.enable_temporal_skew,
+            "enable_hot_periods" => &mut self.enable_hot_periods,
+            _ => return None,
+        })
+    }
+
+    fn float_options(&self) -> [(&'static str, f64); 23] {
+        [
+            ("skew_factor", self.skew_factor),
+            ("customer_nation_skew", self.customer_nation_skew),
+            ("customer_segment_skew", self.customer_segment_skew),
+            ("supplier_nation_skew", self.supplier_nation_skew),
+            ("supplier_region_skew", self.supplier_region_skew),
+            ("part_brand_skew", self.part_brand_skew),
+            ("part_type_skew", self.part_type_skew),
+            ("part_container_skew", self.part_container_skew),
+            ("order_priority_skew", self.order_priority_skew),
+            ("order_status_skew", self.order_status_skew),
+            ("shipmode_skew", self.shipmode_skew),
+            ("returnflag_skew", self.returnflag_skew),
+            ("customer_order_skew", self.customer_order_skew),
+            ("part_popularity_skew", self.part_popularity_skew),
+            ("supplier_volume_skew", self.supplier_volume_skew),
+            ("partsupp_skew", self.partsupp_skew),
+            ("lineitem_per_order_skew", self.lineitem_per_order_skew),
+            ("order_date_skew", self.order_date_skew),
+            ("order_recency_skew", self.order_recency_skew),
+            ("ship_date_seasonality", self.ship_date_seasonality),
+            ("hot_period_intensity", self.hot_period_intensity),
+            ("concentration_start", self.concentration_start),
+            ("concentration_end", self.concentration_end),
+        ]
+    }
+
+    fn validate(&self) -> Result<(), Error> {
+        let invalid = |option: &str, message: String| Error::InvalidOption {
+            benchmark: BENCHMARK,
+            option: option.into(),
+            message,
+        };
+        for (name, value) in self.float_options() {
+            if !(0.0..=1.0).contains(&value) {
+                return Err(invalid(
+                    name,
+                    format!("must be between 0 and 1, got {value}"),
+                ));
+            }
+        }
+        if self.concentration_start > self.concentration_end {
+            return Err(invalid(
+                "concentration_start",
+                format!(
+                    "must not exceed concentration_end ({}), got {}",
+                    self.concentration_end, self.concentration_start
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
 
 #[derive(Debug)]
 struct Zipf {
@@ -118,40 +472,149 @@ impl Zipf {
 }
 
 #[derive(Debug)]
-enum Replacement {
-    Keys(Zipf),
-    Words(Zipf, &'static [&'static str]),
+enum Sampler {
+    Zipf(Zipf),
+    Normal {
+        std: f64,
+        first: i64,
+        count: u64,
+    },
+    Exponential {
+        rate: f64,
+        invert: bool,
+        first: i64,
+        count: u64,
+    },
+    Uniform {
+        first: i64,
+        count: u64,
+    },
+}
+
+impl Sampler {
+    fn new(distribution: SkewDistribution, skew: f64, first: i64, last: i64) -> Self {
+        let count = (last - first + 1).max(1) as u64;
+        match distribution {
+            SkewDistribution::Zipfian => Self::Zipf(Zipf::new(skew, first, last)),
+            SkewDistribution::Normal => Self::Normal {
+                std: (0.5 * (1.0 - skew)).max(0.05),
+                first,
+                count,
+            },
+            SkewDistribution::Exponential => Self::Exponential {
+                rate: 0.5 + skew * 4.5,
+                invert: false,
+                first,
+                count,
+            },
+            SkewDistribution::Uniform => Self::Uniform { first, count },
+        }
+    }
+
+    fn recency(skew: f64, first: i64, count: u64) -> Self {
+        Self::Exponential {
+            rate: 0.5 + skew * 4.0,
+            invert: true,
+            first,
+            count,
+        }
+    }
+
+    fn project(unit: f64, first: i64, count: u64) -> i64 {
+        let value = libm::floor(unit * count as f64 + first as f64) as i64;
+        value.clamp(first, first + count as i64 - 1)
+    }
+
+    fn sample(&self, draw: &mut Draw) -> i64 {
+        match self {
+            Self::Zipf(zipf) => zipf.sample(draw),
+            Self::Normal { std, first, count } => {
+                let normal = loop {
+                    let u = draw.unit_f64() * 2.0 - 1.0;
+                    let v = draw.unit_f64() * 2.0 - 1.0;
+                    let s = u * u + v * v;
+                    if s < 1.0 && s > 0.0 {
+                        break u * (-2.0 * libm::log(s) / s).sqrt();
+                    }
+                };
+                Self::project((0.5 + std * normal).clamp(0.0, 1.0), *first, *count)
+            }
+            Self::Exponential {
+                rate,
+                invert,
+                first,
+                count,
+            } => {
+                let wait = -libm::log(1.0 - draw.unit_f64()) / rate;
+                let unit = wait / (wait + 1.0);
+                let unit = if *invert { 1.0 - unit } else { unit };
+                Self::project(unit, *first, *count)
+            }
+            Self::Uniform { first, count } => Self::project(draw.unit_f64(), *first, *count),
+        }
+    }
+}
+
+#[derive(Debug)]
+enum Domain {
+    Keys,
+    Words(&'static [&'static str]),
+    Days,
 }
 
 #[derive(Debug)]
 struct Skew {
     column: &'static str,
-    replacement: Replacement,
+    domain: Domain,
+    sampler: Sampler,
 }
 
 impl Skew {
-    fn keys(column: &'static str, skew: f64, first: i64, last: i64) -> Self {
+    fn keys(
+        column: &'static str,
+        distribution: SkewDistribution,
+        skew: f64,
+        first: i64,
+        last: i64,
+    ) -> Self {
         Self {
             column,
-            replacement: Replacement::Keys(Zipf::new(skew, first, last)),
+            domain: Domain::Keys,
+            sampler: Sampler::new(distribution, skew, first, last),
         }
     }
 
-    fn words(column: &'static str, skew: f64, words: &'static [&'static str]) -> Self {
+    fn words(
+        column: &'static str,
+        distribution: SkewDistribution,
+        skew: f64,
+        words: &'static [&'static str],
+    ) -> Self {
         Self {
             column,
-            replacement: Replacement::Words(Zipf::new(skew, 0, words.len() as i64 - 1), words),
+            domain: Domain::Words(words),
+            sampler: Sampler::new(distribution, skew, 0, words.len() as i64 - 1),
+        }
+    }
+
+    fn days(column: &'static str, skew: f64) -> Self {
+        Self {
+            column,
+            domain: Domain::Days,
+            sampler: Sampler::recency(skew, FIRST_DATE_DAYS, DATE_SPAN_DAYS),
         }
     }
 
     fn column(&self, stream: &Stream, block: u64, rows: usize) -> ArrayRef {
         let mut draw = stream.block(block);
-        match &self.replacement {
-            Replacement::Keys(zipf) => Arc::new(Int64Array::from_iter_values(
-                (0..rows).map(|_| zipf.sample(&mut draw)),
+        let values = (0..rows).map(|_| self.sampler.sample(&mut draw));
+        match &self.domain {
+            Domain::Keys => Arc::new(Int64Array::from_iter_values(values)),
+            Domain::Words(words) => Arc::new(StringArray::from_iter_values(
+                values.map(|value| words[value as usize]),
             )),
-            Replacement::Words(zipf, words) => Arc::new(StringArray::from_iter_values(
-                (0..rows).map(|_| words[zipf.sample(&mut draw) as usize]),
+            Domain::Days => Arc::new(Date32Array::from_iter_values(
+                values.map(|value| value as i32),
             )),
         }
     }
@@ -161,27 +624,133 @@ fn domain(base: u64, scale_factor: f64) -> i64 {
     ((base as f64 * scale_factor) as i64).max(1)
 }
 
-fn skews(table: &str, scale_factor: f64) -> Vec<Skew> {
+fn skews(table: &str, scale_factor: f64, options: &TpchSkewOptions) -> Vec<Skew> {
+    let distribution = options.distribution;
+    let attributes = options.enable_attribute_skew;
+    let joins = options.enable_join_skew;
+    let temporal = options.enable_temporal_skew;
+    let mut skews = Vec::new();
     match table {
-        "customer" => vec![
-            Skew::keys("c_nationkey", 0.5, 0, NATIONS - 1),
-            Skew::words("c_mktsegment", 0.4, &SEGMENTS),
-        ],
-        "part" => vec![
-            Skew::words("p_brand", 0.5, &BRANDS),
-            Skew::words("p_type", 0.3, &TYPES),
-        ],
-        "orders" => vec![
-            Skew::keys("o_custkey", 0.5, 1, domain(CUSTOMERS_SCALE, scale_factor)),
-            Skew::words("o_orderpriority", 0.3, &PRIORITIES),
-        ],
-        "lineitem" => vec![
-            Skew::keys("l_partkey", 0.5, 1, domain(PARTS_SCALE, scale_factor)),
-            Skew::keys("l_suppkey", 0.4, 1, domain(SUPPLIERS_SCALE, scale_factor)),
-            Skew::words("l_shipmode", 0.4, &SHIP_MODES),
-        ],
-        _ => Vec::new(),
+        "customer" => {
+            if options.customer_nation_skew > 0.0 {
+                skews.push(Skew::keys(
+                    "c_nationkey",
+                    distribution,
+                    options.customer_nation_skew,
+                    0,
+                    NATIONS - 1,
+                ));
+            }
+            if options.customer_segment_skew > 0.0 {
+                skews.push(Skew::words(
+                    "c_mktsegment",
+                    distribution,
+                    options.customer_segment_skew,
+                    &SEGMENTS,
+                ));
+            }
+        }
+        "supplier" => {
+            if options.supplier_nation_skew > 0.0 {
+                skews.push(Skew::keys(
+                    "s_nationkey",
+                    distribution,
+                    options.supplier_nation_skew,
+                    0,
+                    NATIONS - 1,
+                ));
+            }
+        }
+        "part" => {
+            if options.part_brand_skew > 0.0 {
+                skews.push(Skew::words(
+                    "p_brand",
+                    distribution,
+                    options.part_brand_skew,
+                    &BRANDS,
+                ));
+            }
+            if options.part_type_skew > 0.0 {
+                skews.push(Skew::words(
+                    "p_type",
+                    distribution,
+                    options.part_type_skew,
+                    &TYPES,
+                ));
+            }
+            if options.part_container_skew > 0.0 {
+                skews.push(Skew::words(
+                    "p_container",
+                    distribution,
+                    options.part_container_skew,
+                    &CONTAINERS,
+                ));
+            }
+        }
+        "orders" => {
+            if joins && options.customer_order_skew > 0.0 {
+                skews.push(Skew::keys(
+                    "o_custkey",
+                    distribution,
+                    options.customer_order_skew,
+                    1,
+                    domain(CUSTOMERS_SCALE, scale_factor),
+                ));
+            }
+            if attributes && options.order_priority_skew > 0.0 {
+                skews.push(Skew::words(
+                    "o_orderpriority",
+                    distribution,
+                    options.order_priority_skew,
+                    &PRIORITIES,
+                ));
+            }
+            if temporal && options.order_date_skew > 0.0 {
+                skews.push(Skew::days("o_orderdate", options.order_date_skew));
+            }
+        }
+        "lineitem" => {
+            if joins && options.part_popularity_skew > 0.0 {
+                skews.push(Skew::keys(
+                    "l_partkey",
+                    distribution,
+                    options.part_popularity_skew,
+                    1,
+                    domain(PARTS_SCALE, scale_factor),
+                ));
+            }
+            if joins && options.supplier_volume_skew > 0.0 {
+                skews.push(Skew::keys(
+                    "l_suppkey",
+                    distribution,
+                    options.supplier_volume_skew,
+                    1,
+                    domain(SUPPLIERS_SCALE, scale_factor),
+                ));
+            }
+            if attributes && options.shipmode_skew > 0.0 {
+                skews.push(Skew::words(
+                    "l_shipmode",
+                    distribution,
+                    options.shipmode_skew,
+                    &SHIP_MODES,
+                ));
+            }
+            if attributes && options.returnflag_skew > 0.0 {
+                skews.push(Skew::words(
+                    "l_returnflag",
+                    distribution,
+                    options.returnflag_skew,
+                    &RETURN_FLAGS,
+                ));
+            }
+            if temporal && options.ship_date_seasonality > 0.0 {
+                skews.push(Skew::days("l_shipdate", options.ship_date_seasonality));
+            }
+        }
+        _ => {}
     }
+    skews
 }
 
 const MAX_LINEITEM_PARTS: u64 = 65_536;
@@ -317,9 +886,9 @@ struct SkewedTable {
 }
 
 impl SkewedTable {
-    fn new(table: &'static str, scale_factor: f64, seed: u64) -> Self {
+    fn new(table: &'static str, scale_factor: f64, seed: u64, options: &TpchSkewOptions) -> Self {
         let schema = schema::tpch(table).expect("every TPC-H table has a schema");
-        let skews = skews(table, scale_factor)
+        let skews = skews(table, scale_factor, options)
             .into_iter()
             .map(|skew| {
                 let index = schema
@@ -442,11 +1011,22 @@ impl Generator for TpchSkew {
         &TABLES
     }
 
-    fn schema(&self, table: &str) -> Option<SchemaRef> {
+    fn schema(&self, table: &str, _options: &GeneratorOptions) -> Option<SchemaRef> {
         schema::tpch(table)
     }
 
-    fn valid_scale(&self, scale_factor: f64) -> bool {
+    fn check_options(&self, options: &GeneratorOptions) -> Result<(), Error> {
+        match options {
+            GeneratorOptions::Default => Ok(()),
+            GeneratorOptions::TpchSkew(options) => options.validate(),
+            other => Err(Error::OptionsMismatch {
+                benchmark: Benchmark::Synthetic(super::SyntheticId::of(BENCHMARK)),
+                options: other.kind(),
+            }),
+        }
+    }
+
+    fn valid_scale(&self, scale_factor: f64, _options: &GeneratorOptions) -> bool {
         if !scale_factor.is_finite() || scale_factor <= 0.0 {
             return false;
         }
@@ -454,7 +1034,7 @@ impl Generator for TpchSkew {
         parts.is_finite() && parts <= MAX_PART_DOMAIN as f64
     }
 
-    fn row_count(&self, table: &str, scale_factor: f64) -> u64 {
+    fn row_count(&self, table: &str, scale_factor: f64, _options: &GeneratorOptions) -> u64 {
         match table_name(table) {
             "lineitem" => cached_lineitem_layout(scale_factor)
                 .map_or_else(|| tpch::row_count("lineitem", scale_factor), |l| l.rows()),
@@ -462,15 +1042,26 @@ impl Generator for TpchSkew {
         }
     }
 
-    fn open(&self, table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table> {
-        Arc::new(SkewedTable::new(table_name(table), scale_factor, seed))
+    fn open(
+        &self,
+        table: &str,
+        scale_factor: f64,
+        seed: u64,
+        options: &GeneratorOptions,
+    ) -> Arc<dyn Table> {
+        Arc::new(SkewedTable::new(
+            table_name(table),
+            scale_factor,
+            seed,
+            &options.tpch_skew(),
+        ))
     }
 
     fn splittable(&self, table: &str) -> bool {
         !matches!(table, "nation" | "region")
     }
 
-    fn key_ranges(&self, scale_factor: f64) -> Vec<KeyRange> {
+    fn key_ranges(&self, scale_factor: f64, _options: &GeneratorOptions) -> Vec<KeyRange> {
         let rows = |table| tpch::row_count(table, scale_factor) as i64;
         let (parts, suppliers, customers, orders) = (
             rows("part"),
@@ -497,11 +1088,11 @@ impl Generator for TpchSkew {
         ]
     }
 
-    fn table_scales(&self, scale_factor: f64) -> Vec<TableScale> {
+    fn table_scales(&self, scale_factor: f64, options: &GeneratorOptions) -> Vec<TableScale> {
         TABLES
             .iter()
             .map(|table| {
-                let rows = self.row_count(table, scale_factor);
+                let rows = self.row_count(table, scale_factor, options);
                 TableScale {
                     table,
                     id_count: rows,
@@ -557,7 +1148,7 @@ mod tests {
 
     #[test]
     fn skewed_supplier_keys_preserve_legacy_rank_projection() {
-        let skew = Skew::keys("l_suppkey", 0.4, 1, 10_000);
+        let skew = Skew::keys("l_suppkey", SkewDistribution::Zipfian, 0.4, 1, 10_000);
         let stream = Stream::new("tpch_skew", "lineitem", "l_suppkey", 42);
         let column = skew.column(&stream, 0, 65_536);
         let keys = column

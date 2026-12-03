@@ -10,6 +10,7 @@ use arrow::record_batch::RecordBatch;
 use super::calendar::{civil_from_days, days_from_civil};
 use super::delimited::TextFormat;
 use super::{BLOCK_ROWS, Generator, Table, block_len};
+use crate::GeneratorOptions;
 use crate::generate::{KeyRange, key};
 use crate::schema::{self, Column, Date, Decimal128, Int, Text};
 
@@ -508,15 +509,21 @@ impl Generator for Coffeeshop {
         &["dim_locations", "dim_products", "order_lines"]
     }
 
-    fn schema(&self, table: &str) -> Option<SchemaRef> {
+    fn schema(&self, table: &str, _options: &GeneratorOptions) -> Option<SchemaRef> {
         SCHEMAS.get(table).cloned()
     }
 
-    fn row_count(&self, table: &str, scale_factor: f64) -> u64 {
+    fn row_count(&self, table: &str, scale_factor: f64, _options: &GeneratorOptions) -> u64 {
         row_count(table, scale_factor)
     }
 
-    fn open(&self, table: &str, scale_factor: f64, _seed: u64) -> Arc<dyn Table> {
+    fn open(
+        &self,
+        table: &str,
+        scale_factor: f64,
+        _seed: u64,
+        _options: &GeneratorOptions,
+    ) -> Arc<dyn Table> {
         match table {
             "dim_locations" => Arc::new(DimLocations),
             "dim_products" => Arc::new(DimProducts),
@@ -525,7 +532,7 @@ impl Generator for Coffeeshop {
         }
     }
 
-    fn valid_scale(&self, scale_factor: f64) -> bool {
+    fn valid_scale(&self, scale_factor: f64, _options: &GeneratorOptions) -> bool {
         let scaled = ORDERS_PER_SCALE * scale_factor;
         scale_factor.is_finite()
             && scale_factor > 0.0
@@ -541,7 +548,7 @@ impl Generator for Coffeeshop {
         TextFormat::csv(b',', false)
     }
 
-    fn key_ranges(&self, _scale_factor: f64) -> Vec<KeyRange> {
+    fn key_ranges(&self, _scale_factor: f64, _options: &GeneratorOptions) -> Vec<KeyRange> {
         let seeds = &*SEEDS;
         let record_ids = |ids: &mut dyn Iterator<Item = i64>| {
             ids.fold((i64::MAX, i64::MIN), |(low, high), id| {
@@ -802,7 +809,7 @@ mod tests {
 
     fn max_valid_scale() -> f64 {
         let mut scale = MAX_ORDERS as f64 / ORDERS_PER_SCALE;
-        while !Coffeeshop.valid_scale(scale) {
+        while !Coffeeshop.valid_scale(scale, &GeneratorOptions::Default) {
             scale = scale.next_down();
         }
         scale
@@ -811,14 +818,14 @@ mod tests {
     #[test]
     fn valid_scale_rejects_overflowing_scales_and_accepts_max_boundary() {
         let max = max_valid_scale();
-        assert!(Coffeeshop.valid_scale(max));
-        assert!(!Coffeeshop.valid_scale(max.next_up()));
-        assert!(!Coffeeshop.valid_scale(4e11));
-        assert!(!Coffeeshop.valid_scale(1e13));
-        assert!(!Coffeeshop.valid_scale(f64::MAX));
-        assert!(!Coffeeshop.valid_scale(f64::INFINITY));
-        assert!(!Coffeeshop.valid_scale(0.0));
-        assert!(!Coffeeshop.valid_scale(-1.0));
+        assert!(Coffeeshop.valid_scale(max, &GeneratorOptions::Default));
+        assert!(!Coffeeshop.valid_scale(max.next_up(), &GeneratorOptions::Default));
+        assert!(!Coffeeshop.valid_scale(4e11, &GeneratorOptions::Default));
+        assert!(!Coffeeshop.valid_scale(1e13, &GeneratorOptions::Default));
+        assert!(!Coffeeshop.valid_scale(f64::MAX, &GeneratorOptions::Default));
+        assert!(!Coffeeshop.valid_scale(f64::INFINITY, &GeneratorOptions::Default));
+        assert!(!Coffeeshop.valid_scale(0.0, &GeneratorOptions::Default));
+        assert!(!Coffeeshop.valid_scale(-1.0, &GeneratorOptions::Default));
 
         let table = OrderLines::new(max);
         let last_block = table.rows().div_ceil(table.block_rows()) - 1;

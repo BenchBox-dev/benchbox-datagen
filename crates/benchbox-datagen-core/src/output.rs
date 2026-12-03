@@ -15,7 +15,7 @@ use benchbox_datagen_writers::{
 use parquet::errors::ParquetError;
 
 use crate::generate;
-use crate::{Benchmark, Error, conformed, pipeline, validate_scale_factor};
+use crate::{Benchmark, Error, GeneratorOptions, conformed, pipeline, validate_scale_factor};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -53,6 +53,7 @@ pub struct OutputRequest {
     pub threads: Option<NonZeroUsize>,
     pub parts: i32,
     pub seed: Option<u64>,
+    pub options: GeneratorOptions,
     pub output_dir: PathBuf,
 }
 
@@ -139,7 +140,7 @@ fn write_with(
     cancel: &AtomicBool,
     chunk_rows: Option<u64>,
 ) -> Result<Vec<FileStats>, Error> {
-    validate_scale_factor(request.benchmark, request.scale_factor)?;
+    validate_scale_factor(request.benchmark, &request.options, request.scale_factor)?;
     if request.parts < 1 {
         return Err(Error::InvalidParts(request.parts));
     }
@@ -162,6 +163,7 @@ fn write_with(
     let job = TableJob {
         benchmark: request.benchmark,
         seed,
+        options: &request.options,
         scale_factor: request.scale_factor,
         format: request.format,
         compression,
@@ -204,6 +206,7 @@ fn write_with(
 struct TableJob<'a> {
     benchmark: Benchmark,
     seed: u64,
+    options: &'a GeneratorOptions,
     scale_factor: f64,
     format: Format,
     compression: Compression,
@@ -277,6 +280,7 @@ impl TableJob<'_> {
             part,
             parts,
             self.seed,
+            self.options,
         );
         generate::warm(&slice, self.cancel)?;
         match self.format {
@@ -295,7 +299,13 @@ impl TableJob<'_> {
                 .map_err(|e| io_error(path, e))
             }
             Format::Parquet => {
-                let reader = conformed(self.benchmark, table, self.scale_factor, &slice);
+                let reader = conformed(
+                    self.benchmark,
+                    table,
+                    self.scale_factor,
+                    self.options,
+                    &slice,
+                );
                 if self.bounded(table) {
                     let sink = Cancellable {
                         inner: BufWriter::new(file),
@@ -350,6 +360,7 @@ impl TableJob<'_> {
             self.scale_factor,
             self.chunk_rows,
             self.seed,
+            self.options,
         );
         let file = self.create(&path)?;
         let (workers, window) = if self.bounded(table) {
@@ -388,7 +399,7 @@ impl TableJob<'_> {
                 rows
             }
             Format::Parquet => {
-                let schema = generate::schema(self.benchmark, table);
+                let schema = generate::schema(self.benchmark, table, self.options);
                 let mut writer = ParquetTableWriter::new(
                     BufWriter::new(file),
                     schema,
@@ -403,9 +414,15 @@ impl TableJob<'_> {
                     self.cancel,
                     || Error::Cancelled,
                     |index| {
-                        conformed(self.benchmark, table, self.scale_factor, &slices[index])
-                            .collect::<Result<Vec<RecordBatch>, _>>()
-                            .map_err(|e| encode_error(&path, e))
+                        conformed(
+                            self.benchmark,
+                            table,
+                            self.scale_factor,
+                            self.options,
+                            &slices[index],
+                        )
+                        .collect::<Result<Vec<RecordBatch>, _>>()
+                        .map_err(|e| encode_error(&path, e))
                     },
                     |batches: Vec<RecordBatch>| {
                         for batch in batches {
@@ -449,6 +466,7 @@ mod tests {
             threads: NonZeroUsize::new(threads),
             parts,
             seed: None,
+            options: GeneratorOptions::default(),
             output_dir: dir.to_path_buf(),
         }
     }
@@ -482,7 +500,7 @@ mod tests {
         let single = written(&request(one.path(), Format::Tbl, 1, 1, 0.01));
         let many = written(&request(four.path(), Format::Tbl, 4, 1, 0.01));
         assert_eq!(hashes(&single), hashes(&many));
-        let counts = row_counts(Benchmark::Tpch, 0.01).unwrap();
+        let counts = row_counts(Benchmark::Tpch, 0.01, &GeneratorOptions::Default).unwrap();
         for ((stats, bytes), (table, rows)) in single.iter().zip(counts) {
             assert_eq!(stats.table, table);
             assert_eq!(stats.rows, rows, "{table}");
@@ -530,14 +548,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let files = write_benchmark(&request(dir.path(), Format::Parquet, 2, 1, 0.1)).unwrap();
         assert_eq!(files.len(), 8);
-        let counts = row_counts(Benchmark::Tpch, 0.1).unwrap();
+        let counts = row_counts(Benchmark::Tpch, 0.1, &GeneratorOptions::Default).unwrap();
         for (file, (table, rows)) in files.iter().zip(counts) {
             assert_eq!(file.rows, rows, "{table}");
             let builder =
                 ParquetRecordBatchReaderBuilder::try_new(File::open(&file.path).unwrap()).unwrap();
             assert_eq!(
                 builder.schema().fields(),
-                table_schema(Benchmark::Tpch, table).unwrap().fields(),
+                table_schema(Benchmark::Tpch, table, &GeneratorOptions::Default)
+                    .unwrap()
+                    .fields(),
                 "{table}"
             );
             assert!(
@@ -583,7 +603,7 @@ mod tests {
     fn parquet_parts_write_one_file_per_part() {
         let dir = tempfile::tempdir().unwrap();
         let files = write_benchmark(&request(dir.path(), Format::Parquet, 3, 3, 0.01)).unwrap();
-        let counts = row_counts(Benchmark::Tpch, 0.01).unwrap();
+        let counts = row_counts(Benchmark::Tpch, 0.01, &GeneratorOptions::Default).unwrap();
         for (table, rows) in counts {
             let parts: Vec<_> = files.iter().filter(|file| file.table == table).collect();
             let single = matches!(table, "nation" | "region");
@@ -669,6 +689,7 @@ mod tests {
             let job = TableJob {
                 benchmark: Benchmark::Tpcds,
                 seed: 0,
+                options: &GeneratorOptions::Default,
                 scale_factor: 1.0,
                 format,
                 compression: Compression::None,
@@ -689,7 +710,18 @@ mod tests {
                 while step.is_multiple_of(2) || step.is_multiple_of(3) {
                     step += 1;
                 }
-                assert!(generate::plan(Benchmark::Tpcds, table, 1.0, Some(step), 0).len() > 1);
+                assert!(
+                    generate::plan(
+                        Benchmark::Tpcds,
+                        table,
+                        1.0,
+                        Some(step),
+                        0,
+                        &GeneratorOptions::Default
+                    )
+                    .len()
+                        > 1
+                );
                 assert_eq!(
                     write(table, format, step),
                     write(table, format, u64::MAX / 2),

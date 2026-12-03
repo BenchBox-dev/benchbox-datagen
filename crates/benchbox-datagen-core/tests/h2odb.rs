@@ -5,8 +5,8 @@ use std::path::Path;
 use arrow::array::{Array, Decimal128Array, Int64Array, StringArray, TimestampMicrosecondArray};
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_core::{
-    Benchmark, Error, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
-    table_scales, table_schema, write_benchmark,
+    Benchmark, Error, Format, GeneratorOptions, OutputRequest, TableRequest, key_ranges,
+    record_batches, row_counts, table_scales, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
@@ -53,6 +53,7 @@ fn request(
         threads: threads.and_then(NonZeroUsize::new),
         parts,
         seed,
+        options: GeneratorOptions::default(),
         output_dir: dir.to_path_buf(),
     }
 }
@@ -88,6 +89,7 @@ fn table_request(scale_factor: f64, part: i32, parts: i32, seed: Option<u64>) ->
         part,
         parts,
         seed,
+        options: GeneratorOptions::default(),
     }
 }
 
@@ -137,7 +139,7 @@ fn row_counts_are_closed_form_in_the_scale_factor() {
         (1e-9, 1),
     ] {
         assert_eq!(
-            row_counts(h2odb(), scale_factor).unwrap(),
+            row_counts(h2odb(), scale_factor, &GeneratorOptions::Default).unwrap(),
             vec![("trips", rows)]
         );
     }
@@ -148,7 +150,7 @@ fn generated_rows_equal_the_reported_counts_and_schema() {
     let reader = record_batches(&table_request(0.01, 1, 1, None)).unwrap();
     assert_eq!(
         arrow::record_batch::RecordBatchReader::schema(&reader),
-        table_schema(h2odb(), "trips").unwrap()
+        table_schema(h2odb(), "trips", &GeneratorOptions::Default).unwrap()
     );
     let generated: usize = reader.map(|batch| batch.unwrap().num_rows()).sum();
     assert_eq!(generated, 100_000);
@@ -379,15 +381,15 @@ fn parquet_parts_hold_the_rows_of_the_single_file() {
 #[test]
 fn scale_bounds_are_checked_before_metadata_and_output() {
     let mut max_scale = ((1_u64 << 53) as f64) / 10_000_000.0;
-    while row_counts(h2odb(), max_scale).is_err() {
+    while row_counts(h2odb(), max_scale, &GeneratorOptions::Default).is_err() {
         max_scale = max_scale.next_down();
     }
-    while row_counts(h2odb(), max_scale.next_up()).is_ok() {
+    while row_counts(h2odb(), max_scale.next_up(), &GeneratorOptions::Default).is_ok() {
         max_scale = max_scale.next_up();
     }
-    assert!(row_counts(h2odb(), max_scale).is_ok());
-    assert!(table_scales(h2odb(), max_scale).is_ok());
-    assert!(key_ranges(h2odb(), max_scale).is_ok());
+    assert!(row_counts(h2odb(), max_scale, &GeneratorOptions::Default).is_ok());
+    assert!(table_scales(h2odb(), max_scale, &GeneratorOptions::Default).is_ok());
+    assert!(key_ranges(h2odb(), max_scale, &GeneratorOptions::Default).is_ok());
 
     let dir = tempfile::tempdir().unwrap();
     for scale in [
@@ -400,15 +402,15 @@ fn scale_bounds_are_checked_before_metadata_and_output() {
         f64::MAX,
     ] {
         assert!(matches!(
-            row_counts(h2odb(), scale),
+            row_counts(h2odb(), scale, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
         assert!(matches!(
-            table_scales(h2odb(), scale),
+            table_scales(h2odb(), scale, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
         assert!(matches!(
-            key_ranges(h2odb(), scale),
+            key_ranges(h2odb(), scale, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
         assert!(matches!(
