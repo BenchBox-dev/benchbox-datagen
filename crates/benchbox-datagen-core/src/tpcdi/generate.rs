@@ -10,6 +10,7 @@
 //! References to other tables regenerate the referenced row's field the same way.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use super::custmgmt::AccountMap;
 use super::java::{Civil, DatePattern, MILLIS_PER_DAY};
@@ -107,6 +108,8 @@ struct RefNode {
     unique: Vec<Permutation>,
 }
 
+type SpreadCache = Mutex<HashMap<(i32, i64), Arc<Vec<i64>>>>;
+
 #[derive(Debug)]
 enum Node {
     Id {
@@ -158,6 +161,7 @@ enum Node {
         per_update: i64,
         field_seed: i64,
         pattern: DatePattern,
+        spreads: SpreadCache,
     },
     DetailFromDate {
         field: usize,
@@ -655,14 +659,33 @@ impl PreparedTable {
                 per_update,
                 field_seed,
                 pattern,
+                spreads,
             } => {
                 let upd = gc.upd.ok_or("a spread date needs an update row")?;
                 let count = upd.rows_this_update;
-                let spread = time_spread(
-                    count,
-                    *per_update,
-                    PdgfDefaultRandom::new(update_seed(*field_seed, i64::from(gc.update_id))),
-                )?;
+                let cached = spreads
+                    .lock()
+                    .map_err(|_| "spread cache poisoned")?
+                    .get(&(gc.update_id, count))
+                    .cloned();
+                let spread = match cached {
+                    Some(spread) => spread,
+                    None => {
+                        let spread = Arc::new(time_spread(
+                            count,
+                            *per_update,
+                            PdgfDefaultRandom::new(update_seed(
+                                *field_seed,
+                                i64::from(gc.update_id),
+                            )),
+                        )?);
+                        spreads
+                            .lock()
+                            .map_err(|_| "spread cache poisoned")?
+                            .insert((gc.update_id, count), Arc::clone(&spread));
+                        spread
+                    }
+                };
                 let offset = *spread
                     .get(usize::try_from(gc.cur_row).map_err(|_| "spread row is negative")?)
                     .ok_or("spread row is beyond the update")?;
@@ -1037,6 +1060,7 @@ fn build(
                     per_update: (end - start) / i64::from(ubb.last_update_id() + 1),
                     field_seed: field_seed(cx.table_seed, cx.field as i64),
                     pattern,
+                    spreads: Mutex::default(),
                 },
                 None => {
                     if !fixed_step {
