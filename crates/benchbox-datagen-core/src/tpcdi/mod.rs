@@ -2,8 +2,9 @@
 //!
 //! Built so far: the random-number and seeding primitives, the generator machinery PDGF's
 //! tables need, the update engine, and the files of `HR`, `Date`, `Time`, `Industry`,
-//! `StatusType`, `TaxRate`, `TradeType` and `CustomerMgmt` (Batch 1), of `Prospect` and
-//! `BatchDate` (batches 1 to 3) and of `Customer` and `Account` (batches 2 and 3), each with
+//! `StatusType`, `TaxRate`, `TradeType`, `CustomerMgmt` and the quarterly `FINWIRE` files
+//! (Batch 1), of `Prospect` and `BatchDate` (batches 1 to 3) and of `Customer` and `Account`
+//! (batches 2 and 3), each with
 //! its audit file where DIGen writes one. Nothing here is wired to the public API or the
 //! Python package yet, so the dead-code allowance below is temporary.
 //! See `README.md` in this directory for what the port learnt about PDGF.
@@ -12,6 +13,7 @@
 mod custmgmt;
 mod dict;
 mod dicts_gen;
+mod finwire;
 mod generate;
 mod java;
 mod model;
@@ -134,7 +136,7 @@ fn batch1_outputs() -> [Output; 7] {
 }
 
 /// Every table definition the ported tables read, `Customer` being only referenced.
-fn definitions() -> [&'static TableDef; 12] {
+fn definitions() -> [&'static TableDef; 15] {
     [
         &schema_gen::STATUS_TYPE,
         &schema_gen::TAX_RATE,
@@ -148,11 +150,15 @@ fn definitions() -> [&'static TableDef; 12] {
         &schema_gen::PROSPECT,
         &schema_gen::INDUSTRY,
         &schema_gen::TRADE_TYPE,
+        &schema_gen::FINWIRE_CMP,
+        &schema_gen::FINWIRE_SEC,
+        &schema_gen::FINWIRE_FIN,
     ]
 }
 
 /// Writes the files of the ported tables under `out_dir`: the Batch 1 reference tables and
-/// `HR` and `CustomerMgmt`, and `Prospect`, `BatchDate`, `Customer` and `Account` for the
+/// `HR`, `CustomerMgmt` and the quarterly `FINWIRE` files, and `Prospect`, `BatchDate`,
+/// `Customer` and `Account` for the
 /// batches DIGen writes them for, each with its audit file where DIGen writes one.
 /// `digen_scale` is DIGen's `-sf`; `threads` is the number of generator threads (the output
 /// does not depend on it).
@@ -217,6 +223,7 @@ pub(crate) fn write_files(
     write_prospect(&world, &batch_dir, threads, &mut written)?;
     write_customer_mgmt(&world, &props, &batch_dir, threads, &mut written)?;
     write_customer_account(&world, &props, &batch_dir, threads, &mut written)?;
+    finwire::write_finwire(&world, &batch_dir, threads, &mut written)?;
     Ok(written)
 }
 

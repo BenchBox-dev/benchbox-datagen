@@ -14,6 +14,7 @@ to know. It describes behaviour in plain words; no PDGF code is reproduced.
 | `permutation.rs` | PDGF's affine `BijectivePermutation` |
 | `update.rs` | The update engine: which ids are new, changed or deleted per update, the order of an update's rows, and each field's last-change update |
 | `custmgmt.rs` | Which customer an account belongs to, the `CustomerMgmt` scheduler and its XML template |
+| `finwire.rs` | The `FINWIRE` merge of companies, securities and financial reports into quarterly files, their fixed-width rows and audit files |
 | `dict.rs` | Dictionary files read the way PDGF reads them |
 | `model.rs` | The static shapes of tables and generators |
 | `generate.rs` | Preparing tables for a scale factor (a `World`) and evaluating a row, including references between tables |
@@ -238,6 +239,75 @@ part (update 0, `size` ids) and then updates 1..`updateLastID` of `minUpdateSize
   early), so only new customers' tiers count. `Customer_audit.csv` and `Account_audit.csv`
   are per batch, with the batch date `FIRST_BATCH_DATE_START + update` days, and read the
   values the files hold.
+
+## `FINWIRE`: the quarterly files
+
+`Batch1/FINWIRE<year>Q<n>` (203 files from `FINWIRE1967Q1` to `FINWIRE2017Q3`, each with a
+`_audit.csv`) is one composite table of three update tables: companies (`CMP`), securities
+(`SEC`) and financial reports (`FIN`). Update `u` of the composite is one quarter, starting at
+1967; the file of update `u` is year `1967 + u / 4`, quarter `u % 4 + 1`.
+
+* **What a quarter holds.** Update 0 has only the historical companies. Update `u > 0` has the
+  companies of update `u`, the securities of update `u - 1` and one report for every company
+  that existed after update `u - 1` (the companies' existing-id count, not their new ones).
+  The row count is the sum, and the generators that spread rows over the quarter use it.
+* **Row order.** All reports come first. The companies and securities that remain are then
+  interleaved: while both have rows left, one `nextDouble` times the rows still to write
+  chooses a company when it falls below the companies left, else a security; once one kind is
+  used up the other follows. The stream is the *company table's* seed, advanced by the update
+  number and used as a new seed, so every quarter restarts it.
+* **Which id a row is.** In an update-0 table (the companies of quarter 0, and also the
+  securities of update 0, which belong to quarter 1) a row is its own id. Otherwise the
+  table's per-update permutation gives a slot, and the slot *is* the index: a slot below the
+  new count is that index of the new ids, then changed ids, then deleted ones. This differs
+  from the `Customer` and `Account` scheduler, where new ids are taken in the order their
+  rows appear. The update a row is generated for is its table's own: securities and reports
+  run one update behind the composite, which `FinwirePTSGenerator`'s `updateIDOffset` of 1 adds
+  back.
+* **Report ids.** `FinWireFinBlackBox` has no ids of its own. A report is new in the update it
+  is written for, with ids running on from a total that starts at the first update's row
+  count (not that count minus one), so the first id of every later update skips one number. A
+  report's fields all use that update's seed.
+* **`PermutationReferenceGenerator`** (a report's company, by name or CIK). One permutation per
+  update but the last, of the companies that exist after that update, seeded from the
+  *referencing field's* update seed (the name and the CIK sit in one field, so both
+  alternatives use the same permutation and a company is always the same company). The row's
+  position in the composite file picks the company, which is the report's own index because
+  reports come first. Asking for more rows than there are companies is an error in PDGF.
+* **`FinwirePTSGenerator`.** A quarter's rows are spread over its seconds, from midnight on its
+  first day to 23:59:59 on its last (the last quarter ends at the first batch date's end).
+  The offsets are the random spread used for `CustomerMgmt` times: one draw per row, each step
+  at least 1 ms, then scaled to fill the range. All three tables seed the draws from the
+  *company table's* `PTS` field and the quarter, so a quarter's rows form one increasing series
+  whichever table a row comes from. A row takes the offset at its position in the composite file.
+* **`FoundingDateGenerator`.** The row's own `PTS` is read (no draws). The date is a whole
+  number of days after 1850-01-01, up to a year before the `PTS`, from one sample
+  `trunc(r * days + r)`. A company's founding date is nulled first (5%, one draw); a
+  security's first trade dates never are.
+* **Decimals and padding.** `DoubleGenerator` and `ComputeGenerator` (and the one
+  `FormulaGenerator`, `generator[0] / generator[1]`, which is the same division) round to the
+  given places in PDGF's default `HALF_EVEN` fast form: scale, then round up past one half
+  when the integer part is even and round half up when it is odd. The rounded value is what
+  later fields compute with (`roundPlainValue` is on), so `Earnings`, `EPS`, `DilutedEPS` and
+  `Margin` use the earlier columns as written, not full precision. The text has a decimal
+  point and at least one digit before it (`0.05`). `DilutedShOut` rounds to 0 places and is
+  written as an integer. `PaddingGenerator` pads (or cuts) the text only: the child's number
+  stays readable, which is how a column can be a computed number for later fields and a padded
+  string in the file.
+* **`ConvertNumberToStringGenerator`.** A security's symbol is its id in base 26 with `A` as
+  zero, 15 places wide.
+* **References to a table without updates.** A company's industry is a random id of
+  `Industry` taken as `sample(0, rows - 1)` (one draw, inclusive), from the historical part
+  (`from="historical"`).
+* **Fixed-width rows.** The composite is written with padding on and no delimiter: every value is
+  padded on the right with spaces to the `size` of its field, never cut, and a null is all
+  spaces. Fields of size 0 (`CoNameOrCIK`) are not padded; the generator pads them itself.
+* **Audit.** Each quarter's `_audit.csv` counts its rows by the first letter of the record type
+  (`S` securities, `C` companies, `F` reports); the three `_DUP` values are always `-1`.
+* **Which schema.** DIGen reads `tpc-di-schema.xml`. `tpc-di-schema-noComments.xml` in the
+  same folder is an older copy that differs in `FINWIRE-cmp`, `FINWIRE-fin` and other
+  tables (it uses `ComputeGenerator` where the real schema has a formula, and nulls take
+  their probability as a child element), so the port reads only the commented file.
 
 ## Output
 

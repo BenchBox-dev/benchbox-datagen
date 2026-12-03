@@ -43,50 +43,103 @@ pub(super) struct Props {
     pub(super) p_inc_scaling: f64,
     pub(super) p_updated_pct: f64,
     pub(super) p_deleted_pct: f64,
+    pub(super) fw_begin_date: f64,
+    pub(super) fw_end_date: f64,
+    pub(super) fwsp_rating_err_pct: f64,
+    pub(super) fwcmp_scaling: f64,
+    pub(super) one_quarter_in_milliseconds: f64,
+    pub(super) fw_quarters: f64,
+    pub(super) fwcm_ps_per_quarter: f64,
+    pub(super) fw_cmp_hist_size: f64,
+    pub(super) fw_cmp_new_percentage: f64,
+    pub(super) fw_cmp_change_percentage: f64,
+    pub(super) fw_cmp_delete_percentage: f64,
+    pub(super) fw_cmp_min_update_size: f64,
+    pub(super) fw_cmp_update_last_id: f64,
+    pub(super) fwcik_pct: f64,
+    pub(super) fwsec_scaling: f64,
+    pub(super) fwse_cs_per_quarter: f64,
+    pub(super) fw_sec_hist_size: f64,
+    pub(super) fw_sec_min_update_size: f64,
+    pub(super) fw_sec_update_last_id: f64,
+    pub(super) fw_fin_hist_size: f64,
+    pub(super) fw_fin_new_percentage: f64,
+    pub(super) fw_fin_change_percentage: f64,
+    pub(super) fw_fin_delete_percentage: f64,
+    pub(super) fw_fin_min_update_size: f64,
+    pub(super) fw_fin_update_last_id: f64,
 }
 
 impl Props {
     pub(super) fn new(sf: f64) -> Self {
-        let date_begin_date = -631152000000.0;
-        let date_end_date = 1609459200000.0;
-        let one_day_in_milliseconds = 86400000.0;
-        let first_batch_date_start = 1499385600000.0;
-        let first_batch_date_end = 1499472000000.0;
-        let number_of_incremental_batches = 2.0;
-        let hr_scaling = 5.0;
-        let percent_null = 0.05;
-        let hr_broker_scale = 0.3;
-        let cm_begin_date = 1183766400000.0;
-        let cm_end_date = first_batch_date_end;
-        let cm_scaling = 5.0;
-        let cm_final_row_count = (cm_scaling * sf).floor();
-        let c_insert_pct = 0.7;
-        let c_scaling = 0.005;
-        let a_scaling = 0.01;
-        let cm_rows_per_update = ((1.0 - c_insert_pct) * c_scaling * sf + (a_scaling * sf)).ceil();
-        let a_insert_pct = 0.7;
-        let c_mmin_historical_size = ((1.0 - a_insert_pct) * a_scaling * sf).floor();
-        let cm_update_last_id =
+        let date_begin_date: f64 = -631152000000.0;
+        let date_end_date: f64 = 1609459200000.0;
+        let one_day_in_milliseconds: f64 = 86400000.0;
+        let first_batch_date_start: f64 = 1499385600000.0;
+        let first_batch_date_end: f64 = 1499472000000.0;
+        let number_of_incremental_batches: f64 = 2.0;
+        let hr_scaling: f64 = 5.0;
+        let percent_null: f64 = 0.05;
+        let hr_broker_scale: f64 = 0.3;
+        let cm_begin_date: f64 = 1183766400000.0;
+        let cm_end_date: f64 = first_batch_date_end;
+        let cm_scaling: f64 = 5.0;
+        let cm_final_row_count: f64 = (cm_scaling * sf).floor();
+        let c_insert_pct: f64 = 0.7;
+        let c_scaling: f64 = 0.005;
+        let a_scaling: f64 = 0.01;
+        let cm_rows_per_update: f64 =
+            ((1.0 - c_insert_pct) * c_scaling * sf + (a_scaling * sf)).ceil();
+        let a_insert_pct: f64 = 0.7;
+        let c_mmin_historical_size: f64 = ((1.0 - a_insert_pct) * a_scaling * sf).floor();
+        let cm_update_last_id: f64 =
             ((cm_final_row_count - c_mmin_historical_size) / cm_rows_per_update).floor();
-        let cm_historical_size =
+        let cm_historical_size: f64 =
             (cm_final_row_count - (cm_rows_per_update * cm_update_last_id)).floor();
-        let c_field_update_pct = 0.2;
-        let cm_acct_c_tier_err_pct = 0.001;
-        let cm_acct_dob_err_pct = 0.001;
-        let c_historical_size = cm_historical_size;
-        let c_update_pct = 0.2;
-        let c_inact_pct = 0.1;
-        let c_min_update_size = c_scaling * sf;
-        let c_update_last_id = cm_update_last_id + number_of_incremental_batches;
-        let a_field_update_pct = 0.2;
-        let a_update_pct = 0.2;
-        let a_inact_pct = 0.1;
-        let p_hist_scaling = 5.0;
-        let p_new_pct = 0.3;
-        let p_match_pct = 0.25;
-        let p_inc_scaling = c_scaling / p_match_pct;
-        let p_updated_pct = 0.4;
-        let p_deleted_pct = 1.0 - p_new_pct - p_updated_pct;
+        let c_field_update_pct: f64 = 0.2;
+        let cm_acct_c_tier_err_pct: f64 = 0.001;
+        let cm_acct_dob_err_pct: f64 = 0.001;
+        let c_historical_size: f64 = cm_historical_size;
+        let c_update_pct: f64 = 0.2;
+        let c_inact_pct: f64 = 0.1;
+        let c_min_update_size: f64 = c_scaling * sf;
+        let c_update_last_id: f64 = cm_update_last_id + number_of_incremental_batches;
+        let a_field_update_pct: f64 = 0.2;
+        let a_update_pct: f64 = 0.2;
+        let a_inact_pct: f64 = 0.1;
+        let p_hist_scaling: f64 = 5.0;
+        let p_new_pct: f64 = 0.3;
+        let p_match_pct: f64 = 0.25;
+        let p_inc_scaling: f64 = c_scaling / p_match_pct;
+        let p_updated_pct: f64 = 0.4;
+        let p_deleted_pct: f64 = 1.0 - p_new_pct - p_updated_pct;
+        let fw_begin_date: f64 = -94694400000.0;
+        let fw_end_date: f64 = first_batch_date_end;
+        let fwsp_rating_err_pct: f64 = 0.1;
+        let fwcmp_scaling: f64 = 0.5;
+        let one_quarter_in_milliseconds: f64 = 7889400000.0;
+        let fw_quarters: f64 = ((fw_end_date - fw_begin_date) / one_quarter_in_milliseconds).ceil();
+        let fwcm_ps_per_quarter: f64 = (fwcmp_scaling * sf / fw_quarters).floor();
+        let fw_cmp_hist_size: f64 =
+            fwcmp_scaling * sf - ((fw_quarters - 1.0) * fwcm_ps_per_quarter);
+        let fw_cmp_new_percentage: f64 = 97.0;
+        let fw_cmp_change_percentage: f64 = 1.0;
+        let fw_cmp_delete_percentage: f64 = 2.0;
+        let fw_cmp_min_update_size: f64 = fwcm_ps_per_quarter;
+        let fw_cmp_update_last_id: f64 = fw_quarters - 1.0;
+        let fwcik_pct: f64 = 0.5;
+        let fwsec_scaling: f64 = 0.8;
+        let fwse_cs_per_quarter: f64 = (fwsec_scaling * sf / (fw_quarters - 1.0)).floor();
+        let fw_sec_hist_size: f64 =
+            fwsec_scaling * sf - ((fw_quarters - 2.0) * fwse_cs_per_quarter);
+        let fw_sec_min_update_size: f64 = fwse_cs_per_quarter;
+        let fw_sec_update_last_id: f64 = fw_quarters - 1.0;
+        let fw_fin_hist_size: f64 = 1.0;
+        let fw_fin_new_percentage: f64 = 100.0;
+        let fw_fin_change_percentage: f64 = 0.0;
+        let fw_fin_delete_percentage: f64 = 0.0;
+        let fw_fin_min_update_size: f64 = 1.0;
+        let fw_fin_update_last_id: f64 = fw_quarters - 1.0;
         Self {
             sf,
             date_begin_date,
@@ -127,6 +180,31 @@ impl Props {
             p_inc_scaling,
             p_updated_pct,
             p_deleted_pct,
+            fw_begin_date,
+            fw_end_date,
+            fwsp_rating_err_pct,
+            fwcmp_scaling,
+            one_quarter_in_milliseconds,
+            fw_quarters,
+            fwcm_ps_per_quarter,
+            fw_cmp_hist_size,
+            fw_cmp_new_percentage,
+            fw_cmp_change_percentage,
+            fw_cmp_delete_percentage,
+            fw_cmp_min_update_size,
+            fw_cmp_update_last_id,
+            fwcik_pct,
+            fwsec_scaling,
+            fwse_cs_per_quarter,
+            fw_sec_hist_size,
+            fw_sec_min_update_size,
+            fw_sec_update_last_id,
+            fw_fin_hist_size,
+            fw_fin_new_percentage,
+            fw_fin_change_percentage,
+            fw_fin_delete_percentage,
+            fw_fin_min_update_size,
+            fw_fin_update_last_id,
         }
     }
 }

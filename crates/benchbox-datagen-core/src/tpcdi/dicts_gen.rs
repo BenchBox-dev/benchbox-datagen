@@ -12,6 +12,7 @@ pub(super) enum Dict {
     TpcEIndustryId,
     TpcEIndustryName,
     TpcEIndustryScId,
+    TpcELastNames,
     TpcEMailProvider,
     TpcEProvinces,
     TpcEStatusId,
@@ -44,6 +45,7 @@ impl Dict {
             Self::TpcEIndustryScId => {
                 include_bytes!("../../data/tpcdi/dicts/tpc-e/industry_sc_id.dict")
             }
+            Self::TpcELastNames => include_bytes!("../../data/tpcdi/dicts/tpc-e/last_names.dict"),
             Self::TpcEMailProvider => {
                 include_bytes!("../../data/tpcdi/dicts/tpc-e/mail_provider.dict")
             }

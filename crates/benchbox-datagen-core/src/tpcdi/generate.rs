@@ -13,7 +13,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use super::custmgmt::AccountMap;
-use super::java::{Civil, DatePattern, MILLIS_PER_DAY};
+use super::finwire::merged_rows;
+use super::java::{
+    Civil, DatePattern, MILLIS_PER_DAY, days_from_civil, decimal_text, pow10, scaled_long_half_even,
+};
 use super::model::{CaseMode, Choose, Gen, Props, RefDef, TableDef, TimeFrame};
 use super::permutation::Permutation;
 use super::rng::{
@@ -41,6 +44,12 @@ pub(super) enum Value {
         millis: i64,
         text: String,
     },
+    /// A decimal or padded number: its plain value (what other generators compute with) and
+    /// the text written to the file.
+    Number {
+        plain: f64,
+        text: String,
+    },
 }
 
 impl Value {
@@ -48,7 +57,9 @@ impl Value {
     pub(super) fn write_to(&self, out: &mut Vec<u8>) {
         match self {
             Value::Null => {}
-            Value::Text(text) | Value::Date { text, .. } => out.extend_from_slice(text.as_bytes()),
+            Value::Text(text) | Value::Date { text, .. } | Value::Number { text, .. } => {
+                out.extend_from_slice(text.as_bytes())
+            }
             Value::Long(value) => {
                 out.extend_from_slice(itoa::Buffer::new().format(*value).as_bytes())
             }
@@ -67,7 +78,9 @@ impl Value {
     pub(super) fn to_text(&self) -> Option<String> {
         match self {
             Value::Null => None,
-            Value::Text(text) | Value::Date { text, .. } => Some(text.clone()),
+            Value::Text(text) | Value::Date { text, .. } | Value::Number { text, .. } => {
+                Some(text.clone())
+            }
             Value::Long(value) => Some(value.to_string()),
             Value::Bool(value) => Some(value.to_string()),
         }
@@ -218,12 +231,63 @@ enum Node {
         brokers: i64,
         permutation: Permutation,
     },
+    Padding {
+        size: usize,
+        character: char,
+        pad_to_left: bool,
+        inner: Box<Node>,
+    },
+    Double {
+        min: f64,
+        max: f64,
+        places: Option<u32>,
+    },
+    Compute {
+        operator: char,
+        left: Box<Node>,
+        right: Box<Node>,
+        places: Option<u32>,
+    },
+    ConvertNumber {
+        size: usize,
+        characters: Vec<char>,
+        inner: Box<Node>,
+    },
+    PermutationReference(Box<PermutationRef>),
+    FinwirePts(Box<PtsNode>),
+    FoundingDate {
+        /// The row's `PTS` field.
+        field: usize,
+        start: i64,
+        pattern: DatePattern,
+    },
     Unsupported(&'static str),
+}
+
+/// A `PermutationReferenceGenerator`: per update of the referencing table, a permutation of
+/// the ids the referenced table has then.
+#[derive(Debug)]
+struct PermutationRef {
+    table: usize,
+    field: usize,
+    /// The field this generator lives in; its update selects the permutation.
+    parent_field: usize,
+    permutations: Vec<Permutation>,
+}
+
+/// A `FinwirePTSGenerator`: each quarter's rows are spread over the quarter's time range.
+#[derive(Debug)]
+struct PtsNode {
+    pattern: DatePattern,
+    update_id_offset: i32,
+    /// Per update of the merged table: the start of its quarter and the offset of each row.
+    quarters: Vec<(i64, Vec<i64>)>,
 }
 
 #[derive(Debug)]
 struct Field {
     name: &'static str,
+    size: usize,
     seed: i64,
     node: Node,
 }
@@ -349,6 +413,7 @@ impl World {
                     .map_err(|e| format!("{}.{}: {e}", def.name, field.name))?;
                 fields.push(Field {
                     name: field.name,
+                    size: field.size,
                     seed: field_seed,
                     node,
                 });
@@ -415,6 +480,11 @@ impl PreparedTable {
 
     pub(super) fn field_name(&self, field: usize) -> &'static str {
         self.fields[field].name
+    }
+
+    /// The `size` of a field: fixed-width output pads to it.
+    pub(super) fn field_size(&self, field: usize) -> usize {
+        self.fields[field].size
     }
 
     pub(super) fn update_blackbox(&self) -> Option<&UpdateBlackBox> {
@@ -861,6 +931,139 @@ impl PreparedTable {
                     }
                 };
             }
+            Node::Padding {
+                size,
+                character,
+                pad_to_left,
+                inner,
+            } => {
+                self.eval(world, inner, rng, gc, ctx, cur)?;
+                let text = cur.to_text().ok_or("Padding needs a value to pad")?;
+                let length = text.chars().count();
+                let padded = match length.cmp(size) {
+                    std::cmp::Ordering::Equal => text,
+                    std::cmp::Ordering::Greater => text.chars().take(*size).collect(),
+                    std::cmp::Ordering::Less => {
+                        let fill: String = std::iter::repeat_n(*character, size - length).collect();
+                        if *pad_to_left {
+                            fill + &text
+                        } else {
+                            text + &fill
+                        }
+                    }
+                };
+                // Only the text changes; the number the child produced stays readable.
+                *cur = match std::mem::replace(cur, Value::Null) {
+                    Value::Long(n) => Value::Number {
+                        plain: n as f64,
+                        text: padded,
+                    },
+                    Value::Number { plain, .. } => Value::Number {
+                        plain,
+                        text: padded,
+                    },
+                    Value::Date { millis, .. } => Value::Date {
+                        millis,
+                        text: padded,
+                    },
+                    _ => Value::Text(padded),
+                };
+            }
+            Node::Double { min, max, places } => {
+                let value = min + rng.next_double() * (max - min);
+                *cur = decimal_value(value, *places);
+            }
+            Node::Compute {
+                operator,
+                left,
+                right,
+                places,
+            } => {
+                self.eval(world, left, rng, gc, ctx, cur)?;
+                let Some(a) = plain_number(cur) else {
+                    *cur = Value::Text("NAN".to_owned());
+                    return Ok(());
+                };
+                self.eval(world, right, rng, gc, ctx, cur)?;
+                let Some(b) = plain_number(cur) else {
+                    *cur = Value::Text("NAN".to_owned());
+                    return Ok(());
+                };
+                let result = match operator {
+                    '+' => a + b,
+                    '-' => a - b,
+                    '*' => a * b,
+                    '/' => a / b,
+                    _ => a % b,
+                };
+                *cur = decimal_value(result, *places);
+            }
+            Node::ConvertNumber {
+                size,
+                characters,
+                inner,
+            } => {
+                self.eval(world, inner, rng, gc, ctx, cur)?;
+                let number = plain_number(cur).ok_or("ConvertNumber needs a number")? as i64;
+                *cur = Value::Text(number_to_characters(number, *size, characters));
+            }
+            Node::PermutationReference(p) => {
+                let upd = gc
+                    .upd
+                    .ok_or("a permutation reference needs an update row")?;
+                let update = upd
+                    .field_update_ids
+                    .as_ref()
+                    .map_or(gc.update_id, |ids| ids[p.parent_field]);
+                let target = &world.tables[p.table];
+                let ubb = target
+                    .ubb
+                    .as_ref()
+                    .ok_or("permutation reference into a table without updates")?;
+                let permutation = usize::try_from(update)
+                    .ok()
+                    .and_then(|u| p.permutations.get(u))
+                    .ok_or_else(|| format!("no permutation for update {update}"))?;
+                if gc.cur_row >= ubb.existing_count(update) {
+                    return Err(format!(
+                        "permutation exhausted: row {} of update {update}",
+                        gc.cur_row
+                    ));
+                }
+                let id = ubb.existing_id(permutation.permutation(gc.cur_row), update);
+                let state = ubb.update_of(id, update)?;
+                *cur = target.referenced_value(world, p.field, &state)?;
+            }
+            Node::FinwirePts(p) => {
+                let update = gc.update_id + p.update_id_offset;
+                let (start, spread) = usize::try_from(update)
+                    .ok()
+                    .and_then(|u| p.quarters.get(u))
+                    .ok_or_else(|| format!("no quarter for update {update}"))?;
+                let offset = usize::try_from(gc.cur_row)
+                    .ok()
+                    .and_then(|row| spread.get(row))
+                    .ok_or("the row is not in its update's spread")?;
+                let millis = start + offset;
+                let mut text = String::new();
+                p.pattern.format(millis, &mut text);
+                *cur = Value::Date { millis, text };
+            }
+            Node::FoundingDate {
+                field,
+                start,
+                pattern,
+            } => {
+                let Value::Date { millis, .. } = self.eval_field(world, *field, gc, ctx)? else {
+                    return Err("FoundingDate needs the row's PTS date".to_owned());
+                };
+                let days = (millis - 365 * MILLIS_PER_DAY - start) / MILLIS_PER_DAY;
+                let days = i32::try_from(days).map_err(|_| "founding date range too wide")?;
+                let date = start + i64::from(sample_int(0, days, rng)) * MILLIS_PER_DAY;
+                let mut text = String::new();
+                pattern.format(date, &mut text);
+                *cur = Value::Date { millis: date, text };
+            }
             Node::Unsupported(name) => return Err(format!("generator {name} is not ported yet")),
         }
         Ok(())
@@ -878,10 +1081,7 @@ impl PreparedTable {
         ctx: &mut RowCtx,
     ) -> Result<Value, String> {
         let target = &world.tables[r.table];
-        let target_ubb = target
-            .ubb
-            .as_ref()
-            .ok_or("reference into a table without updates")?;
+        let target_ubb = target.ubb.as_ref();
         let (id, update) = match r.choose {
             Choose::SameChoiceAs => {
                 let (field, generator) = r.same_choice_as.ok_or("sameChoiceAs without a source")?;
@@ -891,17 +1091,28 @@ impl PreparedTable {
                     .get(generator)
                     .map_or((i64::from(i32::MIN), -1), |c| (c.id, c.update))
             }
-            Choose::Random => {
-                let update = self.time_frame_update(r, target_ubb.last_update_id(), gc)?;
-                (target_ubb.random_existing_id(rng, update), update)
+            Choose::Random => match target_ubb {
+                Some(ubb) => {
+                    let update = self.time_frame_update(r, ubb.last_update_id(), gc)?;
+                    (ubb.random_existing_id(rng, update), update)
+                }
+                None => (sample_long(0, target.rows - 1, rng), 0),
+            },
+            Choose::GlobalUnique => {
+                let ubb = target_ubb.ok_or("globalUnique needs an update table")?;
+                self.choose_unique(r, ubb, gc)?
             }
-            Choose::GlobalUnique => self.choose_unique(r, target_ubb, gc)?,
         };
         let mut used_update = update;
         let value = if update >= 0 {
-            let upd = target_ubb.update_of(id, update)?;
-            used_update = upd.update_id;
-            target.referenced_value(world, r.field, &upd)?
+            match target_ubb {
+                Some(ubb) => {
+                    let upd = ubb.update_of(id, update)?;
+                    used_update = upd.update_id;
+                    target.referenced_value(world, r.field, &upd)?
+                }
+                None => target.plain_value(world, r.field, id)?,
+            }
         } else if let Some(inner) = &r.inner {
             let mut cur = Value::Null;
             self.eval(world, inner, rng, gc, ctx, &mut cur)?;
@@ -927,7 +1138,10 @@ impl PreparedTable {
     /// `sameTimeFrame`: the referenced table's update that lines up with the update that
     /// produced the current field, shifted by the generator's offset.
     fn time_frame_update(&self, r: &RefNode, last: i32, gc: &Gc<'_>) -> Result<i32, String> {
-        if r.from != TimeFrame::SameTimeFrame {
+        if r.from == TimeFrame::Historical {
+            return Ok(0);
+        }
+        if r.from != TimeFrame::Same {
             return Err("this reference needs a time frame".to_owned());
         }
         let own = gc
@@ -1196,7 +1410,185 @@ fn build(
             }
         }
         Gen::Unsupported(name) => Node::Unsupported(name),
+        Gen::Padding {
+            size,
+            character,
+            pad_to_left,
+            inner,
+        } => Node::Padding {
+            size: usize::try_from(int(*size) as i64).map_err(|_| "Padding needs a size")?,
+            character: *character,
+            pad_to_left: *pad_to_left,
+            inner: Box::new(child(inner, 0)?),
+        },
+        Gen::Double { min, max, places } => Node::Double {
+            min: min(cx.props),
+            max: max(cx.props),
+            places: *places,
+        },
+        Gen::Compute {
+            operator,
+            left,
+            right,
+            places,
+        } => Node::Compute {
+            operator: *operator,
+            left: Box::new(child(left, 0)?),
+            right: Box::new(child(right, 1)?),
+            places: *places,
+        },
+        Gen::ConvertNumber {
+            size,
+            characters,
+            inner,
+        } => Node::ConvertNumber {
+            size: usize::try_from(int(*size) as i64).map_err(|_| "ConvertNumber needs a size")?,
+            characters: characters.chars().collect(),
+            inner: Box::new(child(inner, 0)?),
+        },
+        Gen::PermutationReference {
+            table: referenced,
+            field,
+        } => {
+            let (target, field_index) = locate(cx, referenced, field)?;
+            let theirs = cx.ubbs[target]
+                .as_ref()
+                .ok_or("a permutation reference needs an update table")?;
+            // One permutation per update but the last, each seeded from the referencing
+            // field's update seed and sized by the ids the referenced table has then.
+            let seed = field_seed(cx.table_seed, cx.field as i64);
+            let permutations = (0..theirs.last_update_id())
+                .map(|update| {
+                    let mut rng = PdgfDefaultRandom::new(update_seed(seed, i64::from(update)));
+                    Permutation::new(theirs.existing_count(update), &mut rng)
+                })
+                .collect::<Result<_, _>>()?;
+            Node::PermutationReference(Box::new(PermutationRef {
+                table: target,
+                field: field_index,
+                parent_field: cx.field,
+                permutations,
+            }))
+        }
+        Gen::FinwirePts {
+            reference,
+            start,
+            end,
+            format,
+            update_id_offset,
+        } => Node::FinwirePts(Box::new(build_pts(
+            cx,
+            table,
+            *reference,
+            (start(cx.props) as i64, end(cx.props) as i64),
+            format,
+            update_id_offset(cx.props).floor() as i32,
+        )?)),
+        Gen::FoundingDate {
+            field,
+            start,
+            format,
+        } => Node::FoundingDate {
+            field: *field,
+            start: *start,
+            pattern: DatePattern::parse(format)?,
+        },
     })
+}
+
+/// The quarters of a `FinwirePTSGenerator`: update `u` of the merged table is the quarter
+/// `u` after the one holding `start`, and its rows are spread over the quarter's seconds
+/// (the last quarter ends at `end`). Every FINWIRE table spreads with the stream of the
+/// referenced field (the company table's `PTS`), so one update's rows get one spread.
+fn build_pts(
+    cx: &BuildCtx<'_>,
+    table: usize,
+    reference: Option<(&'static str, &'static str)>,
+    (start, end): (i64, i64),
+    format: &str,
+    update_id_offset: i32,
+) -> Result<PtsNode, String> {
+    let find = |name: &str| {
+        let index = cx.defs.iter().position(|d| d.name == name);
+        index
+            .and_then(|i| cx.ubbs[i].as_ref())
+            .ok_or_else(|| format!("{name} was not prepared"))
+    };
+    let (companies, securities) = (find("FINWIRE-cmp")?, find("FINWIRE-sec")?);
+    let (seed_table, seed_field) = match reference {
+        Some((table, field)) => locate(cx, table, field)?,
+        None => (table, cx.field),
+    };
+    let seed = field_seed(
+        table_seed(PROJECT_SEED, cx.defs[seed_table].id),
+        seed_field as i64,
+    );
+    let first_year = Civil::from_millis(start).year;
+    let mut quarters = Vec::new();
+    for update in 0..=companies.last_update_id() {
+        let year = first_year + i64::from(update / 4);
+        let (first_month, last_month, last_day) =
+            [(1, 3, 31), (4, 6, 30), (7, 9, 30), (10, 12, 31)][update as usize % 4];
+        let quarter_start = days_from_civil(year, first_month, 1) * MILLIS_PER_DAY;
+        // The generator's calendar ends a quarter at 23:59:59 on its last day.
+        let quarter_end =
+            (days_from_civil(year, last_month, last_day) * MILLIS_PER_DAY + 86_399_000).min(end);
+        let rows = merged_rows(companies, securities, update);
+        let rng = PdgfDefaultRandom::new(update_seed(seed, i64::from(update)));
+        quarters.push((
+            quarter_start,
+            time_spread(rows, quarter_end - quarter_start, rng)?,
+        ));
+    }
+    Ok(PtsNode {
+        pattern: DatePattern::parse(format)?,
+        update_id_offset,
+        quarters,
+    })
+}
+
+/// A decimal generator's result: rounded to `places` and kept as a scaled integer, or the
+/// plain double when no places are given (never written to a file).
+fn decimal_value(value: f64, places: Option<u32>) -> Value {
+    match places {
+        Some(places) => {
+            let scaled = scaled_long_half_even(value, places);
+            Value::Number {
+                plain: scaled as f64 / pow10(places) as f64,
+                text: decimal_text(scaled, places),
+            }
+        }
+        None => Value::Number {
+            plain: value,
+            text: value.to_string(),
+        },
+    }
+}
+
+/// What a generator reads from a value with `getPlainValue()`: only numbers (and dates,
+/// which are numbers of milliseconds) have one.
+fn plain_number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Long(n) => Some(*n as f64),
+        Value::Number { plain, .. } => Some(*plain),
+        Value::Date { millis, .. } => Some(*millis as f64),
+        _ => None,
+    }
+}
+
+/// `ConvertNumberToStringGenerator.numberToCharacters`: `number` in base `characters.len()`,
+/// most significant digit first, padded with the first character to `size` places.
+fn number_to_characters(mut number: i64, size: usize, characters: &[char]) -> String {
+    let base = characters.len() as i64;
+    let mut out = vec![characters[0]; size];
+    for slot in out.iter_mut().rev() {
+        if number <= 0 {
+            break;
+        }
+        *slot = characters[(number % base) as usize];
+        number /= base;
+    }
+    out.into_iter().collect()
 }
 
 /// The index of a table and of one of its fields, by name.

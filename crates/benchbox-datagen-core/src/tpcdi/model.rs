@@ -34,6 +34,8 @@ pub(super) struct UpdateDef {
 #[derive(Debug)]
 pub(super) struct FieldDef {
     pub(super) name: &'static str,
+    /// The field's `size`: fixed-width output pads values to it.
+    pub(super) size: usize,
     /// Share of updates that change this field, as PDGF reads it (see the design note).
     pub(super) update_percentage: Num,
     pub(super) generator: Gen,
@@ -56,7 +58,10 @@ pub(super) enum Choose {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TimeFrame {
     Unset,
-    SameTimeFrame,
+    /// The update of the referencing field (`sameTimeFrame`).
+    Same,
+    /// Always the historical part (update 0).
+    Historical,
 }
 
 /// A `ReferenceGenerator` (or the TPC-DI plugin subclass that also reports whether the
@@ -188,6 +193,55 @@ pub(super) enum Gen {
     /// The TPC-DI plugin generator for `HR.employeejobcode`.
     HrJobId {
         broker_scale: Num,
+    },
+    /// PDGF's `PaddingGenerator`: pads (or cuts) the child's text to `size` characters. The
+    /// child's number, if any, is kept for readers of the plain value.
+    Padding {
+        size: Num,
+        character: char,
+        pad_to_left: bool,
+        inner: &'static Gen,
+    },
+    /// PDGF's `DoubleGenerator`; with `places` the value is rounded and kept as a scaled integer.
+    Double {
+        min: Num,
+        max: Num,
+        places: Option<u32>,
+    },
+    /// PDGF's `ComputeGenerator`: `left operator right` over the children's plain values.
+    Compute {
+        operator: char,
+        left: &'static Gen,
+        right: &'static Gen,
+        places: Option<u32>,
+    },
+    /// PDGF's `ConvertNumberToStringGenerator`: the child's number written in the digits of
+    /// `characters`, `size` places wide.
+    ConvertNumber {
+        size: Num,
+        characters: &'static str,
+        inner: &'static Gen,
+    },
+    /// PDGF's `PermutationReferenceGenerator`: every row of an update takes a different
+    /// existing row of the referenced update table.
+    PermutationReference {
+        table: &'static str,
+        field: &'static str,
+    },
+    /// The TPC-DI plugin's `FinwirePTSGenerator`: the timestamp of a row of a quarter's file.
+    FinwirePts {
+        reference: Option<(&'static str, &'static str)>,
+        start: Num,
+        end: Num,
+        format: &'static str,
+        update_id_offset: Num,
+    },
+    /// The TPC-DI plugin's `FoundingDateGenerator`: a date from `start` to a year before the
+    /// row's `PTS`.
+    FoundingDate {
+        field: usize,
+        start: i64,
+        format: &'static str,
     },
 }
 
