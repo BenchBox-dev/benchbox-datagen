@@ -1024,7 +1024,7 @@ impl PreparedTable {
                     .ok()
                     .and_then(|u| p.permutations.get(u))
                     .ok_or_else(|| format!("no permutation for update {update}"))?;
-                if gc.cur_row > ubb.existing_count(update) {
+                if gc.cur_row >= ubb.existing_count(update) {
                     return Err(format!(
                         "permutation exhausted: row {} of update {update}",
                         gc.cur_row
