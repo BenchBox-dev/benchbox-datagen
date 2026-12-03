@@ -222,7 +222,6 @@ pub(super) struct UpdateBlackBox {
     deleted_per_update: i64,
     changed_per_update: i64,
     last_update_id: i32,
-    table_seed: i64,
     field_seeds: Vec<i64>,
     field_update_pcts: Vec<f64>,
     perm: GrowingOffsetPermutation,
@@ -313,7 +312,6 @@ impl UpdateBlackBox {
             deleted_per_update: deleted,
             changed_per_update: changed,
             last_update_id: p.last_update_id,
-            table_seed: p.table_seed,
             field_seeds,
             field_update_pcts: p.field_update_percentages,
             perm,
@@ -436,10 +434,6 @@ impl UpdateBlackBox {
             return Err("row ids are only derived for tables whose updates are all new".to_owned());
         }
         Ok(id - self.max_id(update - 1) - 1)
-    }
-
-    pub(super) fn table_seed(&self) -> i64 {
-        self.table_seed
     }
 
     pub(super) fn rows_in_update(&self, update: i32) -> i64 {

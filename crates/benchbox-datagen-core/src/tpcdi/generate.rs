@@ -295,7 +295,6 @@ enum Node {
         start: i64,
         pattern: DatePattern,
     },
-    Unsupported(&'static str),
 }
 
 /// A `PermutationReferenceGenerator`: per update of the referencing table, a permutation of
@@ -556,10 +555,6 @@ fn row_seed_child(parent: i64, child: i64) -> i64 {
 impl PreparedTable {
     pub(super) fn field_count(&self) -> usize {
         self.fields.len()
-    }
-
-    pub(super) fn field_name(&self, field: usize) -> &'static str {
-        self.fields[field].name
     }
 
     /// The `size` of a field: fixed-width output pads to it.
@@ -1256,7 +1251,6 @@ impl PreparedTable {
                 pattern.format(date, &mut text);
                 *cur = Value::Date { millis: date, text };
             }
-            Node::Unsupported(name) => return Err(format!("generator {name} is not ported yet")),
         }
         Ok(())
     }
@@ -1708,7 +1702,6 @@ fn build(
                 permutation: Permutation::new(rows, &mut PdgfDefaultRandom::new(seed))?,
             }
         }
-        Gen::Unsupported(name) => Node::Unsupported(name),
         Gen::Padding {
             size,
             character,

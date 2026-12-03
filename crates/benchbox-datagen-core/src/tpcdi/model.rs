@@ -253,8 +253,6 @@ pub(super) enum Gen {
         table: &'static str,
         field: &'static str,
     },
-    /// A generator no ported table needs yet; fails if it is ever run.
-    Unsupported(&'static str),
     /// The TPC-DI plugin generator for `HR.employeejobcode`.
     HrJobId {
         broker_scale: Num,

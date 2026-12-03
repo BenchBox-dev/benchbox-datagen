@@ -15,8 +15,10 @@ mod java;
 mod market;
 mod model;
 mod permutation;
+#[allow(dead_code)]
 mod props_gen;
 mod report;
+#[allow(dead_code)]
 pub(crate) mod rng;
 mod schema_gen;
 mod trade;
