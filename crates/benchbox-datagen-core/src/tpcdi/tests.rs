@@ -8,12 +8,12 @@ use std::thread;
 
 use sha2::{Digest, Sha256};
 
-use super::{WrittenFile, write_files};
+use super::{WrittenFile, write_tpcdi};
 
 const GOLDENS: &str = include_str!("../../../../tests/data/tpcdi_digen_sha256.json");
 
-/// The files this module writes besides the quarterly `FINWIRE` ones, as golden keys.
-const FILES: [&str; 65] = [
+/// The files written besides the quarterly `FINWIRE` ones, as golden keys.
+const FILES: [&str; 70] = [
     "Batch1/StatusType.txt",
     "Batch1/StatusType_audit.csv",
     "Batch1/TaxRate.txt",
@@ -79,6 +79,11 @@ const FILES: [&str; 65] = [
     "Batch3/CashTransaction_audit.csv",
     "Batch3/HoldingHistory.txt",
     "Batch3/HoldingHistory_audit.csv",
+    "Batch1_audit.csv",
+    "Batch2_audit.csv",
+    "Batch3_audit.csv",
+    "Generator_audit.csv",
+    "digen_report.txt",
 ];
 
 /// Every file written: the ones above and the data and audit files of each quarter from
@@ -115,12 +120,50 @@ fn golden(scale: u32) -> BTreeMap<String, (String, u64)> {
 
 fn generate(scale: u32, threads: usize) -> (tempfile::TempDir, Vec<WrittenFile>) {
     let dir = tempfile::tempdir().unwrap();
-    let written = write_files(dir.path(), scale, threads).unwrap();
+    let written = write_tpcdi(dir.path(), scale, threads).unwrap();
     (dir, written)
 }
 
+const REPORT: &str = "digen_report.txt";
+
+/// The report as the goldens hold it: without the lines that differ on every run (times, the
+/// command line, the Java version), without the records-per-second figure, and with the line
+/// naming this generator replaced by DIGen's `PDGF Version` line. Those are the only
+/// differences from DIGen's own report.
+fn normalise_report(raw: &str) -> String {
+    let all: serde_json::Value = serde_json::from_str(GOLDENS).unwrap();
+    let pdgf = all["pdgf_version"].as_str().unwrap();
+    let mut out = String::new();
+    for line in raw.lines() {
+        if [
+            "Start Time:",
+            "End Time:",
+            "Command options used:",
+            "Java version:",
+        ]
+        .iter()
+        .any(|prefix| line.starts_with(prefix))
+        {
+            continue;
+        }
+        if line.starts_with("Generator: benchbox-datagen ") {
+            out.push_str(&format!("PDGF Version: {pdgf}\n"));
+        } else if let Some((head, tail)) = line.split_once("TotalRecords all Batches: ") {
+            let records = tail.split(' ').next().unwrap();
+            out.push_str(&format!("{head}TotalRecords all Batches: {records}\n"));
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
 fn digest(dir: &Path, rel: &str) -> String {
-    let bytes = fs::read(dir.join(rel)).unwrap();
+    let mut bytes = fs::read(dir.join(rel)).unwrap();
+    if rel == REPORT {
+        bytes = normalise_report(std::str::from_utf8(&bytes).unwrap()).into_bytes();
+    }
     Sha256::digest(&bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -137,7 +180,9 @@ fn assert_matches_goldens(scale: u32, threads: usize) {
     }
     for file in &written {
         let (sha, rows) = &expected[&file.path];
-        assert_eq!(file.rows, *rows, "{} rows at SF {scale}", file.path);
+        if file.path != REPORT {
+            assert_eq!(file.rows, *rows, "{} rows at SF {scale}", file.path);
+        }
         assert_eq!(
             &digest(dir.path(), &file.path),
             sha,
@@ -175,5 +220,15 @@ fn sf5_sf10_match_digen() {
 #[test]
 fn scale_factors_below_three_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(write_files(dir.path(), 2, 1).is_err());
+    assert!(write_tpcdi(dir.path(), 2, 1).is_err());
+}
+
+#[test]
+fn report_names_this_generator_instead_of_pdgf_and_java() {
+    let (dir, _) = generate(3, 2);
+    let report = fs::read_to_string(dir.path().join(REPORT)).unwrap();
+    assert!(report.contains("\nGenerator: benchbox-datagen "));
+    assert!(!report.contains("PDGF Version:"));
+    assert!(!report.contains("Java version:"));
+    assert!(report.contains("DIGen Version: 1.1.0\nScale Factor: 3\n"));
 }

@@ -1,13 +1,10 @@
 //! TPC-DI data generation, byte-identical to DIGen 1.1.0 (PDGF v2.5).
 //!
-//! Built so far: the random-number and seeding primitives, the generator machinery PDGF's
-//! tables need, the update engine, and the files of `HR`, `Date`, `Time`, `Industry`,
-//! `StatusType`, `TaxRate`, `TradeType`, `CustomerMgmt` and the quarterly `FINWIRE` files
-//! (Batch 1), of `Prospect` and `BatchDate` (batches 1 to 3) and of `Customer` and `Account`
-//! (batches 2 and 3), of `DailyMarket`, `WatchHistory` and the files `TradeSource` splits into
-//! (`Trade`, `CashTransaction` and `HoldingHistory` in every batch, `TradeHistory` in Batch 1),
-//! each with its audit file where DIGen writes one. Nothing here is wired to the public API or the
-//! Python package yet, so the dead-code allowance below is temporary.
+//! [`write_tpcdi`] writes the complete DIGen output tree: the files of every table with
+//! their audit files, `Batch<n>_audit.csv`, `Generator_audit.csv` and `digen_report.txt`.
+//! The random-number and seeding primitives, the generator machinery PDGF's tables need and
+//! the update engine are below it. Nothing here is wired to the public API or the Python
+//! package yet, so the dead-code allowance below is temporary.
 //! See `README.md` in this directory for what the port learnt about PDGF.
 #![allow(dead_code)]
 
@@ -21,6 +18,7 @@ mod market;
 mod model;
 mod permutation;
 mod props_gen;
+mod report;
 pub(crate) mod rng;
 mod schema_gen;
 mod trade;
@@ -163,22 +161,58 @@ fn definitions() -> [&'static TableDef; 18] {
     ]
 }
 
-/// Writes the files of the ported tables under `out_dir`: the Batch 1 reference tables and
-/// `HR`, `CustomerMgmt` and the quarterly `FINWIRE` files, and `Prospect`, `BatchDate`,
-/// `Customer` and `Account` for the
-/// batches DIGen writes them for, each with its audit file where DIGen writes one.
+/// Writes the whole DIGen output tree under `out_dir`: every table's files and their audit
+/// files in `Batch1`, `Batch2` and `Batch3`, then `Batch<n>_audit.csv`, `Generator_audit.csv`
+/// and `digen_report.txt` (see [`report`] for how the report differs from DIGen's).
 /// `digen_scale` is DIGen's `-sf`; `threads` is the number of generator threads (the output
-/// does not depend on it).
-pub(crate) fn write_files(
+/// does not depend on it). Returns every file written, the report last.
+pub(crate) fn write_tpcdi(
     out_dir: &Path,
     digen_scale: u32,
     threads: usize,
 ) -> Result<Vec<WrittenFile>, TpcdiError> {
+    let start_millis = report::now_millis();
     if digen_scale < MIN_SCALE_FACTOR {
         return Err(TpcdiError::ScaleFactor(digen_scale));
     }
     let props = Props::new(f64::from(digen_scale) * PDGF_SCALE_PER_DIGEN_SCALE);
-    let world = World::new(&definitions(), &props)?;
+    let (mut written, customer_mgmt_actions) = write_tables(out_dir, &props, threads)?;
+    for batch in 1..=report::BATCHES {
+        written.push(write_root_file(
+            out_dir,
+            &format!("Batch{batch}_audit.csv"),
+            report::batch_audit(&props, batch),
+        )?);
+    }
+    written.push(write_root_file(
+        out_dir,
+        "Generator_audit.csv",
+        report::generator_audit(&props),
+    )?);
+    let records = report::batch_records(&written, customer_mgmt_actions);
+    let run = report::RunInfo {
+        digen_scale,
+        out_dir: &out_dir.to_string_lossy(),
+        threads,
+        start_millis,
+        end_millis: report::now_millis(),
+    };
+    written.push(write_root_file(
+        out_dir,
+        "digen_report.txt",
+        report::digen_report(&run, &records),
+    )?);
+    Ok(written)
+}
+
+/// The table files and their audits, and the number of `CustomerMgmt` actions (the records its
+/// audit counts).
+fn write_tables(
+    out_dir: &Path,
+    props: &Props,
+    threads: usize,
+) -> Result<(Vec<WrittenFile>, u64), TpcdiError> {
+    let world = World::new(&definitions(), props)?;
     let mut written = Vec::new();
     let batch_dir = |batch: usize| -> Result<std::path::PathBuf, TpcdiError> {
         let dir = out_dir.join(format!("Batch{batch}"));
@@ -228,13 +262,14 @@ pub(crate) fn write_files(
     }
     write_batch_dates(&world, &batch_dir, &mut written)?;
     write_prospect(&world, &batch_dir, threads, &mut written)?;
-    write_customer_mgmt(&world, &props, &batch_dir, threads, &mut written)?;
-    write_customer_account(&world, &props, &batch_dir, threads, &mut written)?;
+    let customer_mgmt_actions =
+        write_customer_mgmt(&world, props, &batch_dir, threads, &mut written)?;
+    write_customer_account(&world, props, &batch_dir, threads, &mut written)?;
     finwire::write_finwire(&world, &batch_dir, threads, &mut written)?;
-    market::write_daily_market(&world, &props, &batch_dir, threads, &mut written)?;
-    watch::write_watch_history(&world, &props, &batch_dir, threads, &mut written)?;
-    trade::write_trade_source(&world, &props, &batch_dir, threads, &mut written)?;
-    Ok(written)
+    market::write_daily_market(&world, props, &batch_dir, threads, &mut written)?;
+    watch::write_watch_history(&world, props, &batch_dir, threads, &mut written)?;
+    trade::write_trade_source(&world, props, &batch_dir, threads, &mut written)?;
+    Ok((written, customer_mgmt_actions))
 }
 
 fn encode(values: &[Value], delimiter: u8, out: &mut Vec<u8>) {
@@ -344,7 +379,7 @@ fn write_customer_mgmt(
     batch_dir: &dyn Fn(usize) -> Result<std::path::PathBuf, TpcdiError>,
     threads: usize,
     written: &mut Vec<WrittenFile>,
-) -> Result<(), TpcdiError> {
+) -> Result<u64, TpcdiError> {
     let helper = world
         .table("CustomerMgmtHelper")
         .and_then(|t| t.update_blackbox())
@@ -389,7 +424,7 @@ fn write_customer_mgmt(
         "CustomerMgmt_audit.csv",
         &[audit.into_bytes()],
     )?);
-    Ok(())
+    Ok(c[0] as u64)
 }
 
 /// The `CustomerMgmt` audit counters one row adds to (numbered as in the audit definition).
@@ -644,6 +679,20 @@ fn write_file(
     name: &str,
     chunks: &[Vec<u8>],
 ) -> Result<WrittenFile, TpcdiError> {
+    write_at(dir, name, format!("Batch{batch}/{name}"), chunks)
+}
+
+/// A file directly under the output directory.
+fn write_root_file(out_dir: &Path, name: &str, bytes: Vec<u8>) -> Result<WrittenFile, TpcdiError> {
+    write_at(out_dir, name, name.to_owned(), &[bytes])
+}
+
+fn write_at(
+    dir: &Path,
+    name: &str,
+    path: String,
+    chunks: &[Vec<u8>],
+) -> Result<WrittenFile, TpcdiError> {
     let mut writer = BufWriter::new(File::create(dir.join(name))?);
     let (mut rows, mut bytes) = (0u64, 0u64);
     let mut last = b'\n';
@@ -658,11 +707,7 @@ fn write_file(
     // A last line without a line end still counts as a row (the XML files end that way).
     rows += u64::from(last != b'\n');
     writer.flush()?;
-    Ok(WrittenFile {
-        path: format!("Batch{batch}/{name}"),
-        rows,
-        bytes,
-    })
+    Ok(WrittenFile { path, rows, bytes })
 }
 
 #[cfg(test)]
