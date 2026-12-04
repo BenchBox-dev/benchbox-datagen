@@ -7,10 +7,13 @@ name: acceptance
 on:
   pull_request:
     paths:
+      - crates/**
+      - python/**
+      - Cargo.toml
+      - Cargo.lock
+      - pyproject.toml
       - tools/synthetic_acceptance.py
       - tools/synthetic_configs/**
-      - crates/benchbox-datagen-core/src/synthetic/tpch_skew.rs
-      - crates/benchbox-datagen-core/src/synthetic/rng.rs
       - .github/workflows/acceptance.yml
   workflow_dispatch:
 
