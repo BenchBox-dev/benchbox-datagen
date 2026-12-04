@@ -1,0 +1,1902 @@
+{
+  "spec_version": 1,
+  "obt_table": "tpcds_sales_returns_obt",
+  "reference": {
+    "benchbox_commit": "8a78556bda5d4ffcc1732a736ebaa4780fd68908",
+    "blobs": {
+      "benchbox/core/tpcds_obt/model.yaml": "00ce0f9d90f6bcedce97ec22ff69a774b5f0babb",
+      "benchbox/core/tpcds_obt/schema.py": "d8ba8946727bc2e5208eef13d633151d260ebd35",
+      "benchbox/core/tpcds_obt/etl/transformer.py": "54ea28c0a6dc9e689d9c45d68fb3be927f0f3467"
+    },
+    "generator": "BenchBox-dev/tpcgen-rs b4b072b (tpcdsgen 4.0.0 with the fractional-scale patch), CompatMode::C"
+  },
+  "modes": {
+    "full": "every role",
+    "minimal": "roles marked modes=[full,minimal]; the income-band columns follow the roles that keep income_band"
+  },
+  "column_order": "facts in order, then the columns of each role of the mode in role order (prefix + lower-cased table column, table order), then lower_bound and upper_bound of the income band for each role with income_band, in role order",
+  "value_semantics": [
+    "A cell is the text of one field of the DAT row the library writes for the source table, at dat_index (0-based, table column order), converted to the OBT type. BenchBox assigns names to DAT fields by position, so the position, not the column name, is the source: store_sales field 4 (ss_ext_discount_amt) holds the coupon amount, as in dsdgen output.",
+    "An empty DAT field is NULL. A surrogate key of -1 is written as an empty field, so it is NULL. The null bitmap of a row empties columns of that row only.",
+    "The DAT writer prints the literal NULL for a nulled call_center or household_demographics field that is not a key, a date or a zip, and the reference reads it as the string NULL (a failed cast in a numeric column). The library reads dimension rows as Arrow, where such a field is a real NULL, and so does the native build. The two differ only for a call_center row whose null bitmap empties a column; none exists in the SF 0.01, 1 and 10 data, and household_demographics never has a bitmap (null basis points 0).",
+    "CHAR(n) and VARCHAR(n) are plain UTF-8 text: no padding, no truncation. DECIMAL(15,2) is the DAT decimal at scale 2; a DAT value with more than two decimals would be rounded half away from zero as the DOUBLE to DECIMAL cast does, and the generator asserts none occurs. DATE is the ISO date of the DAT field. INTEGER is 32-bit; a value outside the range is an error, as in the reference cast.",
+    "A returns-side value is NULL when the sale has no return row (has_return = 'N'). A role that has no key in the channel is NULL in every column, including its income-band columns. A key that is NULL, or that matches no dimension row, makes every column of the role NULL, and so does a NULL parent key of a via role."
+  ],
+  "null_rules": {
+    "absent_in_channel": "the channel has no source for the column: NULL of the column type",
+    "no_return": "the source is a returns column and the sale has no return row: NULL",
+    "dat_null": "the DAT field is empty (null bitmap) or the key is -1: NULL",
+    "null_key": "the role's key is NULL: every column of the role is NULL",
+    "unmatched_key": "the key is not a surrogate key of the dimension table: every column of the role is NULL",
+    "parent_null": "the via role's parent role is NULL, or its column named in via is NULL: every column of the role is NULL"
+  },
+  "types": {
+    "INTEGER": {"arrow": "Int32", "parquet": "INT32 (INT_32)", "delimited": "decimal integer"},
+    "DECIMAL(15,2)": {
+      "arrow": "Decimal128(15,2)",
+      "parquet": "INT64 DECIMAL(15,2)",
+      "delimited": "plain decimal with two fractional digits"
+    },
+    "CHAR(n)": {"arrow": "Utf8", "parquet": "BYTE_ARRAY UTF8", "delimited": "text"},
+    "VARCHAR(n)": {"arrow": "Utf8", "parquet": "BYTE_ARRAY UTF8", "delimited": "text"},
+    "DATE": {"arrow": "Date32", "parquet": "INT32 DATE", "delimited": "YYYY-MM-DD"}
+  },
+  "has_return": "Y when the channel's returns generator emitted a row for the sale line (same ticket or order number and item), else N; the returns-side facts and roles are NULL when it is N",
+  "coverage": {
+    "sold_date_range": ["1998-01-01", "2002-12-31"],
+    "every_item_sold": true,
+    "enforced_when": "all three channels, mode full and scale factor at least 1 (or unspecified)",
+    "failure": "OBTCoverageError naming the days without a sale and the items that never appear"
+  },
+  "manifest_fields": [
+    "table",
+    "mode",
+    "channels",
+    "column_count",
+    "rows_total",
+    "rows_by_channel",
+    "rows_with_returns",
+    "output_file",
+    "output_format",
+    "file_size_bytes",
+    "scale_factor",
+    "coverage"
+  ],
+  "row_order": "channels in the requested order, then source rows (ticket or order number) ascending, then line items in generation order",
+  "channels": {
+    "store": {
+      "sales": "store_sales",
+      "returns": "store_returns",
+      "unit": "ticket",
+      "pair_on": [["ss_ticket_number", "sr_ticket_number"], ["ss_item_sk", "sr_item_sk"]]
+    },
+    "web": {
+      "sales": "web_sales",
+      "returns": "web_returns",
+      "unit": "order",
+      "pair_on": [["ws_order_number", "wr_order_number"], ["ws_item_sk", "wr_item_sk"]]
+    },
+    "catalog": {
+      "sales": "catalog_sales",
+      "returns": "catalog_returns",
+      "unit": "order",
+      "pair_on": [["cs_order_number", "cr_order_number"], ["cs_item_sk", "cr_item_sk"]]
+    }
+  },
+  "facts": [
+    {
+      "name": "channel",
+      "type": "VARCHAR(10)",
+      "nullable": false,
+      "null_rules": [],
+      "sources": {"store": {"literal": "store"}, "web": {"literal": "web"}, "catalog": {"literal": "catalog"}}
+    },
+    {
+      "name": "sale_id",
+      "type": "INTEGER",
+      "nullable": false,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_ticket_number", "dat_index": 9},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_order_number", "dat_index": 17},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_order_number", "dat_index": 17}
+      }
+    },
+    {
+      "name": "item_sk",
+      "type": "INTEGER",
+      "nullable": false,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_item_sk", "dat_index": 2},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_item_sk", "dat_index": 3},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_item_sk", "dat_index": 15}
+      }
+    },
+    {
+      "name": "sold_date_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_sold_date_sk", "dat_index": 0},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_sold_date_sk", "dat_index": 0},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_sold_date_sk", "dat_index": 0}
+      }
+    },
+    {
+      "name": "sold_time_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_sold_time_sk", "dat_index": 1},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_sold_time_sk", "dat_index": 1},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_sold_time_sk", "dat_index": 1}
+      }
+    },
+    {
+      "name": "ship_date_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["absent_in_channel", "dat_null"],
+      "sources": {
+        "store": null,
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_ship_date_sk", "dat_index": 2},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_ship_date_sk", "dat_index": 2}
+      }
+    },
+    {
+      "name": "returned_date_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["no_return", "dat_null"],
+      "sources": {
+        "store": {"side": "returns", "table": "store_returns", "column": "sr_returned_date_sk", "dat_index": 0},
+        "web": {"side": "returns", "table": "web_returns", "column": "wr_returned_date_sk", "dat_index": 0},
+        "catalog": {"side": "returns", "table": "catalog_returns", "column": "cr_returned_date_sk", "dat_index": 0}
+      }
+    },
+    {
+      "name": "returned_time_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["no_return", "dat_null"],
+      "sources": {
+        "store": {"side": "returns", "table": "store_returns", "column": "sr_return_time_sk", "dat_index": 1},
+        "web": {"side": "returns", "table": "web_returns", "column": "wr_returned_time_sk", "dat_index": 1},
+        "catalog": {"side": "returns", "table": "catalog_returns", "column": "cr_returned_time_sk", "dat_index": 1}
+      }
+    },
+    {
+      "name": "bill_customer_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_customer_sk", "dat_index": 3},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_bill_customer_sk", "dat_index": 4},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_bill_customer_sk", "dat_index": 3}
+      }
+    },
+    {
+      "name": "bill_cdemo_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_cdemo_sk", "dat_index": 4},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_bill_cdemo_sk", "dat_index": 5},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_bill_cdemo_sk", "dat_index": 4}
+      }
+    },
+    {
+      "name": "bill_hdemo_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_hdemo_sk", "dat_index": 5},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_bill_hdemo_sk", "dat_index": 6},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_bill_hdemo_sk", "dat_index": 5}
+      }
+    },
+    {
+      "name": "bill_addr_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_addr_sk", "dat_index": 6},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_bill_addr_sk", "dat_index": 7},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_bill_addr_sk", "dat_index": 6}
+      }
+    },
+    {
+      "name": "ship_customer_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_customer_sk", "dat_index": 3},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_ship_customer_sk", "dat_index": 8},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_ship_customer_sk", "dat_index": 7}
+      }
+    },
+    {
+      "name": "ship_cdemo_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_cdemo_sk", "dat_index": 4},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_ship_cdemo_sk", "dat_index": 9},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_ship_cdemo_sk", "dat_index": 8}
+      }
+    },
+    {
+      "name": "ship_hdemo_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_hdemo_sk", "dat_index": 5},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_ship_hdemo_sk", "dat_index": 10},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_ship_hdemo_sk", "dat_index": 9}
+      }
+    },
+    {
+      "name": "ship_addr_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_addr_sk", "dat_index": 6},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_ship_addr_sk", "dat_index": 11},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_ship_addr_sk", "dat_index": 10}
+      }
+    },
+    {
+      "name": "store_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["absent_in_channel", "dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_store_sk", "dat_index": 7},
+        "web": null,
+        "catalog": null
+      }
+    },
+    {
+      "name": "web_site_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["absent_in_channel", "dat_null"],
+      "sources": {
+        "store": null,
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_web_site_sk", "dat_index": 13},
+        "catalog": null
+      }
+    },
+    {
+      "name": "web_page_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["absent_in_channel", "dat_null"],
+      "sources": {
+        "store": null,
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_web_page_sk", "dat_index": 12},
+        "catalog": null
+      }
+    },
+    {
+      "name": "call_center_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["absent_in_channel", "dat_null"],
+      "sources": {
+        "store": null,
+        "web": null,
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_call_center_sk", "dat_index": 11}
+      }
+    },
+    {
+      "name": "catalog_page_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["absent_in_channel", "dat_null"],
+      "sources": {
+        "store": null,
+        "web": null,
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_catalog_page_sk", "dat_index": 12}
+      }
+    },
+    {
+      "name": "ship_mode_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["absent_in_channel", "dat_null"],
+      "sources": {
+        "store": null,
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_ship_mode_sk", "dat_index": 14},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_ship_mode_sk", "dat_index": 13}
+      }
+    },
+    {
+      "name": "warehouse_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["absent_in_channel", "dat_null"],
+      "sources": {
+        "store": null,
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_warehouse_sk", "dat_index": 15},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_warehouse_sk", "dat_index": 14}
+      }
+    },
+    {
+      "name": "promo_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_promo_sk", "dat_index": 8},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_promo_sk", "dat_index": 16},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_promo_sk", "dat_index": 16}
+      }
+    },
+    {
+      "name": "reason_sk",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["no_return", "dat_null"],
+      "sources": {
+        "store": {"side": "returns", "table": "store_returns", "column": "sr_reason_sk", "dat_index": 8},
+        "web": {"side": "returns", "table": "web_returns", "column": "wr_reason_sk", "dat_index": 12},
+        "catalog": {"side": "returns", "table": "catalog_returns", "column": "cr_reason_sk", "dat_index": 15}
+      }
+    },
+    {
+      "name": "quantity",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_quantity", "dat_index": 10},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_quantity", "dat_index": 18},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_quantity", "dat_index": 18}
+      }
+    },
+    {
+      "name": "wholesale_cost",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_wholesale_cost", "dat_index": 11},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_wholesale_cost", "dat_index": 19},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_wholesale_cost", "dat_index": 19}
+      }
+    },
+    {
+      "name": "list_price",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_list_price", "dat_index": 12},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_list_price", "dat_index": 20},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_list_price", "dat_index": 20}
+      }
+    },
+    {
+      "name": "sales_price",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_sales_price", "dat_index": 13},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_sales_price", "dat_index": 21},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_sales_price", "dat_index": 21}
+      }
+    },
+    {
+      "name": "ext_discount_amt",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_ext_discount_amt", "dat_index": 14},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_ext_discount_amt", "dat_index": 22},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_ext_discount_amt", "dat_index": 22}
+      }
+    },
+    {
+      "name": "ext_sales_price",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_ext_sales_price", "dat_index": 15},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_ext_sales_price", "dat_index": 23},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_ext_sales_price", "dat_index": 23}
+      }
+    },
+    {
+      "name": "ext_wholesale_cost",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_ext_wholesale_cost", "dat_index": 16},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_ext_wholesale_cost", "dat_index": 24},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_ext_wholesale_cost", "dat_index": 24}
+      }
+    },
+    {
+      "name": "ext_list_price",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_ext_list_price", "dat_index": 17},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_ext_list_price", "dat_index": 25},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_ext_list_price", "dat_index": 25}
+      }
+    },
+    {
+      "name": "ext_tax",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_ext_tax", "dat_index": 18},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_ext_tax", "dat_index": 26},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_ext_tax", "dat_index": 26}
+      }
+    },
+    {
+      "name": "coupon_amt",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_coupon_amt", "dat_index": 19},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_coupon_amt", "dat_index": 27},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_coupon_amt", "dat_index": 27}
+      }
+    },
+    {
+      "name": "ext_ship_cost",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["absent_in_channel", "dat_null"],
+      "sources": {
+        "store": null,
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_ext_ship_cost", "dat_index": 28},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_ext_ship_cost", "dat_index": 28}
+      }
+    },
+    {
+      "name": "net_paid",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_net_paid", "dat_index": 20},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_net_paid", "dat_index": 29},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_net_paid", "dat_index": 29}
+      }
+    },
+    {
+      "name": "net_paid_inc_tax",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_net_paid_inc_tax", "dat_index": 21},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_net_paid_inc_tax", "dat_index": 30},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_net_paid_inc_tax", "dat_index": 30}
+      }
+    },
+    {
+      "name": "net_paid_inc_ship",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["absent_in_channel", "dat_null"],
+      "sources": {
+        "store": null,
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_net_paid_inc_ship", "dat_index": 31},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_net_paid_inc_ship", "dat_index": 31}
+      }
+    },
+    {
+      "name": "net_paid_inc_ship_tax",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["absent_in_channel", "dat_null"],
+      "sources": {
+        "store": null,
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_net_paid_inc_ship_tax", "dat_index": 32},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_net_paid_inc_ship_tax", "dat_index": 32}
+      }
+    },
+    {
+      "name": "net_profit",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["dat_null"],
+      "sources": {
+        "store": {"side": "sales", "table": "store_sales", "column": "ss_net_profit", "dat_index": 22},
+        "web": {"side": "sales", "table": "web_sales", "column": "ws_net_profit", "dat_index": 33},
+        "catalog": {"side": "sales", "table": "catalog_sales", "column": "cs_net_profit", "dat_index": 33}
+      }
+    },
+    {
+      "name": "return_quantity",
+      "type": "INTEGER",
+      "nullable": true,
+      "null_rules": ["no_return", "dat_null"],
+      "sources": {
+        "store": {"side": "returns", "table": "store_returns", "column": "sr_return_quantity", "dat_index": 10},
+        "web": {"side": "returns", "table": "web_returns", "column": "wr_return_quantity", "dat_index": 14},
+        "catalog": {"side": "returns", "table": "catalog_returns", "column": "cr_return_quantity", "dat_index": 17}
+      }
+    },
+    {
+      "name": "return_amount",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["no_return", "dat_null"],
+      "sources": {
+        "store": {"side": "returns", "table": "store_returns", "column": "sr_return_amt", "dat_index": 11},
+        "web": {"side": "returns", "table": "web_returns", "column": "wr_return_amt", "dat_index": 15},
+        "catalog": {"side": "returns", "table": "catalog_returns", "column": "cr_return_amount", "dat_index": 18}
+      }
+    },
+    {
+      "name": "return_tax",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["no_return", "dat_null"],
+      "sources": {
+        "store": {"side": "returns", "table": "store_returns", "column": "sr_return_tax", "dat_index": 12},
+        "web": {"side": "returns", "table": "web_returns", "column": "wr_return_tax", "dat_index": 16},
+        "catalog": {"side": "returns", "table": "catalog_returns", "column": "cr_return_tax", "dat_index": 19}
+      }
+    },
+    {
+      "name": "return_amount_inc_tax",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["no_return", "dat_null"],
+      "sources": {
+        "store": {"side": "returns", "table": "store_returns", "column": "sr_return_amt_inc_tax", "dat_index": 13},
+        "web": {"side": "returns", "table": "web_returns", "column": "wr_return_amt_inc_tax", "dat_index": 17},
+        "catalog": {"side": "returns", "table": "catalog_returns", "column": "cr_return_amt_inc_tax", "dat_index": 20}
+      }
+    },
+    {
+      "name": "return_fee",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["no_return", "dat_null"],
+      "sources": {
+        "store": {"side": "returns", "table": "store_returns", "column": "sr_fee", "dat_index": 14},
+        "web": {"side": "returns", "table": "web_returns", "column": "wr_fee", "dat_index": 18},
+        "catalog": {"side": "returns", "table": "catalog_returns", "column": "cr_fee", "dat_index": 21}
+      }
+    },
+    {
+      "name": "return_ship_cost",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["no_return", "dat_null"],
+      "sources": {
+        "store": {"side": "returns", "table": "store_returns", "column": "sr_return_ship_cost", "dat_index": 15},
+        "web": {"side": "returns", "table": "web_returns", "column": "wr_return_ship_cost", "dat_index": 19},
+        "catalog": {"side": "returns", "table": "catalog_returns", "column": "cr_return_ship_cost", "dat_index": 22}
+      }
+    },
+    {
+      "name": "refunded_cash",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["no_return", "dat_null"],
+      "sources": {
+        "store": {"side": "returns", "table": "store_returns", "column": "sr_refunded_cash", "dat_index": 16},
+        "web": {"side": "returns", "table": "web_returns", "column": "wr_refunded_cash", "dat_index": 20},
+        "catalog": {"side": "returns", "table": "catalog_returns", "column": "cr_refunded_cash", "dat_index": 23}
+      }
+    },
+    {
+      "name": "reversed_charge",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["no_return", "dat_null"],
+      "sources": {
+        "store": {"side": "returns", "table": "store_returns", "column": "sr_reversed_charge", "dat_index": 17},
+        "web": {"side": "returns", "table": "web_returns", "column": "wr_reversed_charge", "dat_index": 21},
+        "catalog": {"side": "returns", "table": "catalog_returns", "column": "cr_reversed_charge", "dat_index": 24}
+      }
+    },
+    {
+      "name": "account_credit",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["absent_in_channel", "no_return", "dat_null"],
+      "sources": {
+        "store": null,
+        "web": {"side": "returns", "table": "web_returns", "column": "wr_account_credit", "dat_index": 22},
+        "catalog": null
+      }
+    },
+    {
+      "name": "store_credit",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["absent_in_channel", "no_return", "dat_null"],
+      "sources": {
+        "store": {"side": "returns", "table": "store_returns", "column": "sr_store_credit", "dat_index": 18},
+        "web": null,
+        "catalog": {"side": "returns", "table": "catalog_returns", "column": "cr_store_credit", "dat_index": 25}
+      }
+    },
+    {
+      "name": "return_net_loss",
+      "type": "DECIMAL(15,2)",
+      "nullable": true,
+      "null_rules": ["no_return", "dat_null"],
+      "sources": {
+        "store": {"side": "returns", "table": "store_returns", "column": "sr_net_loss", "dat_index": 19},
+        "web": {"side": "returns", "table": "web_returns", "column": "wr_net_loss", "dat_index": 23},
+        "catalog": {"side": "returns", "table": "catalog_returns", "column": "cr_net_loss", "dat_index": 26}
+      }
+    },
+    {
+      "name": "has_return",
+      "type": "CHAR(1)",
+      "nullable": false,
+      "null_rules": [],
+      "sources": {"store": {"derived": "has_return"}, "web": {"derived": "has_return"}, "catalog": {"derived": "has_return"}}
+    }
+  ],
+  "roles": [
+    {
+      "name": "sold_date",
+      "table": "date_dim",
+      "prefix": "sold_date_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "sales", "column": "ss_sold_date_sk", "dat_index": 0},
+        "web": {"side": "sales", "column": "ws_sold_date_sk", "dat_index": 0},
+        "catalog": {"side": "sales", "column": "cs_sold_date_sk", "dat_index": 0}
+      },
+      "null_rules": ["null_key", "unmatched_key"]
+    },
+    {
+      "name": "sold_time",
+      "table": "time_dim",
+      "prefix": "sold_time_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "sales", "column": "ss_sold_time_sk", "dat_index": 1},
+        "web": {"side": "sales", "column": "ws_sold_time_sk", "dat_index": 1},
+        "catalog": {"side": "sales", "column": "cs_sold_time_sk", "dat_index": 1}
+      },
+      "null_rules": ["null_key", "unmatched_key"]
+    },
+    {
+      "name": "ship_date",
+      "table": "date_dim",
+      "prefix": "ship_date_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": null,
+        "web": {"side": "sales", "column": "ws_ship_date_sk", "dat_index": 2},
+        "catalog": {"side": "sales", "column": "cs_ship_date_sk", "dat_index": 2}
+      },
+      "null_rules": ["absent_in_channel", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "return_date",
+      "table": "date_dim",
+      "prefix": "return_date_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "returns", "column": "sr_returned_date_sk", "dat_index": 0},
+        "web": {"side": "returns", "column": "wr_returned_date_sk", "dat_index": 0},
+        "catalog": {"side": "returns", "column": "cr_returned_date_sk", "dat_index": 0}
+      },
+      "null_rules": ["no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "return_time",
+      "table": "time_dim",
+      "prefix": "return_time_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "returns", "column": "sr_return_time_sk", "dat_index": 1},
+        "web": {"side": "returns", "column": "wr_returned_time_sk", "dat_index": 1},
+        "catalog": {"side": "returns", "column": "cr_returned_time_sk", "dat_index": 1}
+      },
+      "null_rules": ["no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "item",
+      "table": "item",
+      "prefix": "item_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "sales", "column": "ss_item_sk", "dat_index": 2},
+        "web": {"side": "sales", "column": "ws_item_sk", "dat_index": 3},
+        "catalog": {"side": "sales", "column": "cs_item_sk", "dat_index": 15}
+      },
+      "null_rules": ["null_key", "unmatched_key"]
+    },
+    {
+      "name": "promotion",
+      "table": "promotion",
+      "prefix": "promo_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "sales", "column": "ss_promo_sk", "dat_index": 8},
+        "web": {"side": "sales", "column": "ws_promo_sk", "dat_index": 16},
+        "catalog": {"side": "sales", "column": "cs_promo_sk", "dat_index": 16}
+      },
+      "null_rules": ["null_key", "unmatched_key"]
+    },
+    {
+      "name": "reason",
+      "table": "reason",
+      "prefix": "reason_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "returns", "column": "sr_reason_sk", "dat_index": 8},
+        "web": {"side": "returns", "column": "wr_reason_sk", "dat_index": 12},
+        "catalog": {"side": "returns", "column": "cr_reason_sk", "dat_index": 15}
+      },
+      "null_rules": ["no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "store",
+      "table": "store",
+      "prefix": "store_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {"store": {"side": "sales", "column": "ss_store_sk", "dat_index": 7}, "web": null, "catalog": null},
+      "null_rules": ["absent_in_channel", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "web_site",
+      "table": "web_site",
+      "prefix": "web_site_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {"store": null, "web": {"side": "sales", "column": "ws_web_site_sk", "dat_index": 13}, "catalog": null},
+      "null_rules": ["absent_in_channel", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "web_page",
+      "table": "web_page",
+      "prefix": "web_page_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {"store": null, "web": {"side": "sales", "column": "ws_web_page_sk", "dat_index": 12}, "catalog": null},
+      "null_rules": ["absent_in_channel", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "call_center",
+      "table": "call_center",
+      "prefix": "call_center_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {"store": null, "web": null, "catalog": {"side": "sales", "column": "cs_call_center_sk", "dat_index": 11}},
+      "null_rules": ["absent_in_channel", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "catalog_page",
+      "table": "catalog_page",
+      "prefix": "catalog_page_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {"store": null, "web": null, "catalog": {"side": "sales", "column": "cs_catalog_page_sk", "dat_index": 12}},
+      "null_rules": ["absent_in_channel", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "ship_mode",
+      "table": "ship_mode",
+      "prefix": "ship_mode_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": null,
+        "web": {"side": "sales", "column": "ws_ship_mode_sk", "dat_index": 14},
+        "catalog": {"side": "sales", "column": "cs_ship_mode_sk", "dat_index": 13}
+      },
+      "null_rules": ["absent_in_channel", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "warehouse",
+      "table": "warehouse",
+      "prefix": "warehouse_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": null,
+        "web": {"side": "sales", "column": "ws_warehouse_sk", "dat_index": 15},
+        "catalog": {"side": "sales", "column": "cs_warehouse_sk", "dat_index": 14}
+      },
+      "null_rules": ["absent_in_channel", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "bill_customer",
+      "table": "customer",
+      "prefix": "bill_customer_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "sales", "column": "ss_customer_sk", "dat_index": 3},
+        "web": {"side": "sales", "column": "ws_bill_customer_sk", "dat_index": 4},
+        "catalog": {"side": "sales", "column": "cs_bill_customer_sk", "dat_index": 3}
+      },
+      "null_rules": ["null_key", "unmatched_key"]
+    },
+    {
+      "name": "ship_customer",
+      "table": "customer",
+      "prefix": "ship_customer_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "sales", "column": "ss_customer_sk", "dat_index": 3},
+        "web": {"side": "sales", "column": "ws_ship_customer_sk", "dat_index": 8},
+        "catalog": {"side": "sales", "column": "cs_ship_customer_sk", "dat_index": 7}
+      },
+      "null_rules": ["null_key", "unmatched_key"]
+    },
+    {
+      "name": "returning_customer",
+      "table": "customer",
+      "prefix": "returning_customer_",
+      "modes": ["full"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "returns", "column": "sr_customer_sk", "dat_index": 3},
+        "web": {"side": "returns", "column": "wr_returning_customer_sk", "dat_index": 7},
+        "catalog": {"side": "returns", "column": "cr_returning_customer_sk", "dat_index": 7}
+      },
+      "null_rules": ["no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "refunded_customer",
+      "table": "customer",
+      "prefix": "refunded_customer_",
+      "modes": ["full"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "returns", "column": "sr_customer_sk", "dat_index": 3},
+        "web": {"side": "returns", "column": "wr_refunded_customer_sk", "dat_index": 3},
+        "catalog": {"side": "returns", "column": "cr_refunded_customer_sk", "dat_index": 3}
+      },
+      "null_rules": ["no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "bill_cdemo",
+      "table": "customer_demographics",
+      "prefix": "bill_cdemo_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "sales", "column": "ss_cdemo_sk", "dat_index": 4},
+        "web": {"side": "sales", "column": "ws_bill_cdemo_sk", "dat_index": 5},
+        "catalog": {"side": "sales", "column": "cs_bill_cdemo_sk", "dat_index": 4}
+      },
+      "null_rules": ["null_key", "unmatched_key"]
+    },
+    {
+      "name": "ship_cdemo",
+      "table": "customer_demographics",
+      "prefix": "ship_cdemo_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "sales", "column": "ss_cdemo_sk", "dat_index": 4},
+        "web": {"side": "sales", "column": "ws_ship_cdemo_sk", "dat_index": 9},
+        "catalog": {"side": "sales", "column": "cs_ship_cdemo_sk", "dat_index": 8}
+      },
+      "null_rules": ["null_key", "unmatched_key"]
+    },
+    {
+      "name": "returning_cdemo",
+      "table": "customer_demographics",
+      "prefix": "returning_cdemo_",
+      "modes": ["full"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "returns", "column": "sr_cdemo_sk", "dat_index": 4},
+        "web": {"side": "returns", "column": "wr_returning_cdemo_sk", "dat_index": 8},
+        "catalog": {"side": "returns", "column": "cr_returning_cdemo_sk", "dat_index": 8}
+      },
+      "null_rules": ["no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "refunded_cdemo",
+      "table": "customer_demographics",
+      "prefix": "refunded_cdemo_",
+      "modes": ["full"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "returns", "column": "sr_cdemo_sk", "dat_index": 4},
+        "web": {"side": "returns", "column": "wr_refunded_cdemo_sk", "dat_index": 4},
+        "catalog": {"side": "returns", "column": "cr_refunded_cdemo_sk", "dat_index": 4}
+      },
+      "null_rules": ["no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "bill_hdemo",
+      "table": "household_demographics",
+      "prefix": "bill_hdemo_",
+      "modes": ["full", "minimal"],
+      "income_band": true,
+      "keys": {
+        "store": {"side": "sales", "column": "ss_hdemo_sk", "dat_index": 5},
+        "web": {"side": "sales", "column": "ws_bill_hdemo_sk", "dat_index": 6},
+        "catalog": {"side": "sales", "column": "cs_bill_hdemo_sk", "dat_index": 5}
+      },
+      "null_rules": ["null_key", "unmatched_key"]
+    },
+    {
+      "name": "ship_hdemo",
+      "table": "household_demographics",
+      "prefix": "ship_hdemo_",
+      "modes": ["full", "minimal"],
+      "income_band": true,
+      "keys": {
+        "store": {"side": "sales", "column": "ss_hdemo_sk", "dat_index": 5},
+        "web": {"side": "sales", "column": "ws_ship_hdemo_sk", "dat_index": 10},
+        "catalog": {"side": "sales", "column": "cs_ship_hdemo_sk", "dat_index": 9}
+      },
+      "null_rules": ["null_key", "unmatched_key"]
+    },
+    {
+      "name": "returning_hdemo",
+      "table": "household_demographics",
+      "prefix": "returning_hdemo_",
+      "modes": ["full"],
+      "income_band": true,
+      "keys": {
+        "store": {"side": "returns", "column": "sr_hdemo_sk", "dat_index": 5},
+        "web": {"side": "returns", "column": "wr_returning_hdemo_sk", "dat_index": 9},
+        "catalog": {"side": "returns", "column": "cr_returning_hdemo_sk", "dat_index": 9}
+      },
+      "null_rules": ["no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "refunded_hdemo",
+      "table": "household_demographics",
+      "prefix": "refunded_hdemo_",
+      "modes": ["full"],
+      "income_band": true,
+      "keys": {
+        "store": {"side": "returns", "column": "sr_hdemo_sk", "dat_index": 5},
+        "web": {"side": "returns", "column": "wr_refunded_hdemo_sk", "dat_index": 5},
+        "catalog": {"side": "returns", "column": "cr_refunded_hdemo_sk", "dat_index": 5}
+      },
+      "null_rules": ["no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "bill_address",
+      "table": "customer_address",
+      "prefix": "bill_addr_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "sales", "column": "ss_addr_sk", "dat_index": 6},
+        "web": {"side": "sales", "column": "ws_bill_addr_sk", "dat_index": 7},
+        "catalog": {"side": "sales", "column": "cs_bill_addr_sk", "dat_index": 6}
+      },
+      "null_rules": ["null_key", "unmatched_key"]
+    },
+    {
+      "name": "ship_address",
+      "table": "customer_address",
+      "prefix": "ship_addr_",
+      "modes": ["full", "minimal"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "sales", "column": "ss_addr_sk", "dat_index": 6},
+        "web": {"side": "sales", "column": "ws_ship_addr_sk", "dat_index": 11},
+        "catalog": {"side": "sales", "column": "cs_ship_addr_sk", "dat_index": 10}
+      },
+      "null_rules": ["null_key", "unmatched_key"]
+    },
+    {
+      "name": "returning_address",
+      "table": "customer_address",
+      "prefix": "returning_addr_",
+      "modes": ["full"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "returns", "column": "sr_addr_sk", "dat_index": 6},
+        "web": {"side": "returns", "column": "wr_returning_addr_sk", "dat_index": 10},
+        "catalog": {"side": "returns", "column": "cr_returning_addr_sk", "dat_index": 10}
+      },
+      "null_rules": ["no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "refunded_address",
+      "table": "customer_address",
+      "prefix": "refunded_addr_",
+      "modes": ["full"],
+      "income_band": false,
+      "keys": {
+        "store": {"side": "returns", "column": "sr_addr_sk", "dat_index": 6},
+        "web": {"side": "returns", "column": "wr_refunded_addr_sk", "dat_index": 6},
+        "catalog": {"side": "returns", "column": "cr_refunded_addr_sk", "dat_index": 6}
+      },
+      "null_rules": ["no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "bill_cur_addr",
+      "table": "customer_address",
+      "prefix": "bill_cur_addr_",
+      "modes": ["full"],
+      "income_band": false,
+      "via": {"role": "bill_customer", "column": "c_current_addr_sk"},
+      "null_rules": ["parent_null", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "bill_cur_cdemo",
+      "table": "customer_demographics",
+      "prefix": "bill_cur_cdemo_",
+      "modes": ["full"],
+      "income_band": false,
+      "via": {"role": "bill_customer", "column": "c_current_cdemo_sk"},
+      "null_rules": ["parent_null", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "bill_cur_hdemo",
+      "table": "household_demographics",
+      "prefix": "bill_cur_hdemo_",
+      "modes": ["full"],
+      "income_band": true,
+      "via": {"role": "bill_customer", "column": "c_current_hdemo_sk"},
+      "null_rules": ["parent_null", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "bill_first_sales_date",
+      "table": "date_dim",
+      "prefix": "bill_first_sales_date_",
+      "modes": ["full"],
+      "income_band": false,
+      "via": {"role": "bill_customer", "column": "c_first_sales_date_sk"},
+      "null_rules": ["parent_null", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "bill_first_shipto_date",
+      "table": "date_dim",
+      "prefix": "bill_first_shipto_date_",
+      "modes": ["full"],
+      "income_band": false,
+      "via": {"role": "bill_customer", "column": "c_first_shipto_date_sk"},
+      "null_rules": ["parent_null", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "returning_cur_addr",
+      "table": "customer_address",
+      "prefix": "returning_cur_addr_",
+      "modes": ["full"],
+      "income_band": false,
+      "via": {"role": "returning_customer", "column": "c_current_addr_sk"},
+      "null_rules": ["parent_null", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "returning_cur_cdemo",
+      "table": "customer_demographics",
+      "prefix": "returning_cur_cdemo_",
+      "modes": ["full"],
+      "income_band": false,
+      "via": {"role": "returning_customer", "column": "c_current_cdemo_sk"},
+      "null_rules": ["parent_null", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "returning_cur_hdemo",
+      "table": "household_demographics",
+      "prefix": "returning_cur_hdemo_",
+      "modes": ["full"],
+      "income_band": true,
+      "via": {"role": "returning_customer", "column": "c_current_hdemo_sk"},
+      "null_rules": ["parent_null", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "return_store",
+      "table": "store",
+      "prefix": "return_store_",
+      "modes": ["full"],
+      "income_band": false,
+      "keys": {"store": {"side": "returns", "column": "sr_store_sk", "dat_index": 7}, "web": null, "catalog": null},
+      "null_rules": ["absent_in_channel", "no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "return_call_center",
+      "table": "call_center",
+      "prefix": "return_call_center_",
+      "modes": ["full"],
+      "income_band": false,
+      "keys": {"store": null, "web": null, "catalog": {"side": "returns", "column": "cr_call_center_sk", "dat_index": 11}},
+      "null_rules": ["absent_in_channel", "no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "return_catalog_page",
+      "table": "catalog_page",
+      "prefix": "return_catalog_page_",
+      "modes": ["full"],
+      "income_band": false,
+      "keys": {"store": null, "web": null, "catalog": {"side": "returns", "column": "cr_catalog_page_sk", "dat_index": 12}},
+      "null_rules": ["absent_in_channel", "no_return", "null_key", "unmatched_key"]
+    },
+    {
+      "name": "return_web_page",
+      "table": "web_page",
+      "prefix": "return_web_page_",
+      "modes": ["full"],
+      "income_band": false,
+      "keys": {"store": null, "web": {"side": "returns", "column": "wr_web_page_sk", "dat_index": 11}, "catalog": null},
+      "null_rules": ["absent_in_channel", "no_return", "null_key", "unmatched_key"]
+    }
+  ],
+  "tables": {
+    "store_sales": {
+      "kind": "sales",
+      "columns": [
+        ["ss_sold_date_sk", "INTEGER", 0],
+        ["ss_sold_time_sk", "INTEGER", 1],
+        ["ss_item_sk", "INTEGER", 2],
+        ["ss_customer_sk", "INTEGER", 3],
+        ["ss_cdemo_sk", "INTEGER", 4],
+        ["ss_hdemo_sk", "INTEGER", 5],
+        ["ss_addr_sk", "INTEGER", 6],
+        ["ss_store_sk", "INTEGER", 7],
+        ["ss_promo_sk", "INTEGER", 8],
+        ["ss_ticket_number", "INTEGER", 9],
+        ["ss_quantity", "INTEGER", 10],
+        ["ss_wholesale_cost", "DECIMAL(15,2)", 11],
+        ["ss_list_price", "DECIMAL(15,2)", 12],
+        ["ss_sales_price", "DECIMAL(15,2)", 13],
+        ["ss_ext_discount_amt", "DECIMAL(15,2)", 14],
+        ["ss_ext_sales_price", "DECIMAL(15,2)", 15],
+        ["ss_ext_wholesale_cost", "DECIMAL(15,2)", 16],
+        ["ss_ext_list_price", "DECIMAL(15,2)", 17],
+        ["ss_ext_tax", "DECIMAL(15,2)", 18],
+        ["ss_coupon_amt", "DECIMAL(15,2)", 19],
+        ["ss_net_paid", "DECIMAL(15,2)", 20],
+        ["ss_net_paid_inc_tax", "DECIMAL(15,2)", 21],
+        ["ss_net_profit", "DECIMAL(15,2)", 22]
+      ]
+    },
+    "store_returns": {
+      "kind": "returns",
+      "columns": [
+        ["sr_returned_date_sk", "INTEGER", 0],
+        ["sr_return_time_sk", "INTEGER", 1],
+        ["sr_item_sk", "INTEGER", 2],
+        ["sr_customer_sk", "INTEGER", 3],
+        ["sr_cdemo_sk", "INTEGER", 4],
+        ["sr_hdemo_sk", "INTEGER", 5],
+        ["sr_addr_sk", "INTEGER", 6],
+        ["sr_store_sk", "INTEGER", 7],
+        ["sr_reason_sk", "INTEGER", 8],
+        ["sr_ticket_number", "INTEGER", 9],
+        ["sr_return_quantity", "INTEGER", 10],
+        ["sr_return_amt", "DECIMAL(15,2)", 11],
+        ["sr_return_tax", "DECIMAL(15,2)", 12],
+        ["sr_return_amt_inc_tax", "DECIMAL(15,2)", 13],
+        ["sr_fee", "DECIMAL(15,2)", 14],
+        ["sr_return_ship_cost", "DECIMAL(15,2)", 15],
+        ["sr_refunded_cash", "DECIMAL(15,2)", 16],
+        ["sr_reversed_charge", "DECIMAL(15,2)", 17],
+        ["sr_store_credit", "DECIMAL(15,2)", 18],
+        ["sr_net_loss", "DECIMAL(15,2)", 19]
+      ]
+    },
+    "web_sales": {
+      "kind": "sales",
+      "columns": [
+        ["ws_sold_date_sk", "INTEGER", 0],
+        ["ws_sold_time_sk", "INTEGER", 1],
+        ["ws_ship_date_sk", "INTEGER", 2],
+        ["ws_item_sk", "INTEGER", 3],
+        ["ws_bill_customer_sk", "INTEGER", 4],
+        ["ws_bill_cdemo_sk", "INTEGER", 5],
+        ["ws_bill_hdemo_sk", "INTEGER", 6],
+        ["ws_bill_addr_sk", "INTEGER", 7],
+        ["ws_ship_customer_sk", "INTEGER", 8],
+        ["ws_ship_cdemo_sk", "INTEGER", 9],
+        ["ws_ship_hdemo_sk", "INTEGER", 10],
+        ["ws_ship_addr_sk", "INTEGER", 11],
+        ["ws_web_page_sk", "INTEGER", 12],
+        ["ws_web_site_sk", "INTEGER", 13],
+        ["ws_ship_mode_sk", "INTEGER", 14],
+        ["ws_warehouse_sk", "INTEGER", 15],
+        ["ws_promo_sk", "INTEGER", 16],
+        ["ws_order_number", "INTEGER", 17],
+        ["ws_quantity", "INTEGER", 18],
+        ["ws_wholesale_cost", "DECIMAL(15,2)", 19],
+        ["ws_list_price", "DECIMAL(15,2)", 20],
+        ["ws_sales_price", "DECIMAL(15,2)", 21],
+        ["ws_ext_discount_amt", "DECIMAL(15,2)", 22],
+        ["ws_ext_sales_price", "DECIMAL(15,2)", 23],
+        ["ws_ext_wholesale_cost", "DECIMAL(15,2)", 24],
+        ["ws_ext_list_price", "DECIMAL(15,2)", 25],
+        ["ws_ext_tax", "DECIMAL(15,2)", 26],
+        ["ws_coupon_amt", "DECIMAL(15,2)", 27],
+        ["ws_ext_ship_cost", "DECIMAL(15,2)", 28],
+        ["ws_net_paid", "DECIMAL(15,2)", 29],
+        ["ws_net_paid_inc_tax", "DECIMAL(15,2)", 30],
+        ["ws_net_paid_inc_ship", "DECIMAL(15,2)", 31],
+        ["ws_net_paid_inc_ship_tax", "DECIMAL(15,2)", 32],
+        ["ws_net_profit", "DECIMAL(15,2)", 33]
+      ]
+    },
+    "web_returns": {
+      "kind": "returns",
+      "columns": [
+        ["wr_returned_date_sk", "INTEGER", 0],
+        ["wr_returned_time_sk", "INTEGER", 1],
+        ["wr_item_sk", "INTEGER", 2],
+        ["wr_refunded_customer_sk", "INTEGER", 3],
+        ["wr_refunded_cdemo_sk", "INTEGER", 4],
+        ["wr_refunded_hdemo_sk", "INTEGER", 5],
+        ["wr_refunded_addr_sk", "INTEGER", 6],
+        ["wr_returning_customer_sk", "INTEGER", 7],
+        ["wr_returning_cdemo_sk", "INTEGER", 8],
+        ["wr_returning_hdemo_sk", "INTEGER", 9],
+        ["wr_returning_addr_sk", "INTEGER", 10],
+        ["wr_web_page_sk", "INTEGER", 11],
+        ["wr_reason_sk", "INTEGER", 12],
+        ["wr_order_number", "INTEGER", 13],
+        ["wr_return_quantity", "INTEGER", 14],
+        ["wr_return_amt", "DECIMAL(15,2)", 15],
+        ["wr_return_tax", "DECIMAL(15,2)", 16],
+        ["wr_return_amt_inc_tax", "DECIMAL(15,2)", 17],
+        ["wr_fee", "DECIMAL(15,2)", 18],
+        ["wr_return_ship_cost", "DECIMAL(15,2)", 19],
+        ["wr_refunded_cash", "DECIMAL(15,2)", 20],
+        ["wr_reversed_charge", "DECIMAL(15,2)", 21],
+        ["wr_account_credit", "DECIMAL(15,2)", 22],
+        ["wr_net_loss", "DECIMAL(15,2)", 23]
+      ]
+    },
+    "catalog_sales": {
+      "kind": "sales",
+      "columns": [
+        ["cs_sold_date_sk", "INTEGER", 0],
+        ["cs_sold_time_sk", "INTEGER", 1],
+        ["cs_ship_date_sk", "INTEGER", 2],
+        ["cs_bill_customer_sk", "INTEGER", 3],
+        ["cs_bill_cdemo_sk", "INTEGER", 4],
+        ["cs_bill_hdemo_sk", "INTEGER", 5],
+        ["cs_bill_addr_sk", "INTEGER", 6],
+        ["cs_ship_customer_sk", "INTEGER", 7],
+        ["cs_ship_cdemo_sk", "INTEGER", 8],
+        ["cs_ship_hdemo_sk", "INTEGER", 9],
+        ["cs_ship_addr_sk", "INTEGER", 10],
+        ["cs_call_center_sk", "INTEGER", 11],
+        ["cs_catalog_page_sk", "INTEGER", 12],
+        ["cs_ship_mode_sk", "INTEGER", 13],
+        ["cs_warehouse_sk", "INTEGER", 14],
+        ["cs_item_sk", "INTEGER", 15],
+        ["cs_promo_sk", "INTEGER", 16],
+        ["cs_order_number", "INTEGER", 17],
+        ["cs_quantity", "INTEGER", 18],
+        ["cs_wholesale_cost", "DECIMAL(15,2)", 19],
+        ["cs_list_price", "DECIMAL(15,2)", 20],
+        ["cs_sales_price", "DECIMAL(15,2)", 21],
+        ["cs_ext_discount_amt", "DECIMAL(15,2)", 22],
+        ["cs_ext_sales_price", "DECIMAL(15,2)", 23],
+        ["cs_ext_wholesale_cost", "DECIMAL(15,2)", 24],
+        ["cs_ext_list_price", "DECIMAL(15,2)", 25],
+        ["cs_ext_tax", "DECIMAL(15,2)", 26],
+        ["cs_coupon_amt", "DECIMAL(15,2)", 27],
+        ["cs_ext_ship_cost", "DECIMAL(15,2)", 28],
+        ["cs_net_paid", "DECIMAL(15,2)", 29],
+        ["cs_net_paid_inc_tax", "DECIMAL(15,2)", 30],
+        ["cs_net_paid_inc_ship", "DECIMAL(15,2)", 31],
+        ["cs_net_paid_inc_ship_tax", "DECIMAL(15,2)", 32],
+        ["cs_net_profit", "DECIMAL(15,2)", 33]
+      ]
+    },
+    "catalog_returns": {
+      "kind": "returns",
+      "columns": [
+        ["cr_returned_date_sk", "INTEGER", 0],
+        ["cr_returned_time_sk", "INTEGER", 1],
+        ["cr_item_sk", "INTEGER", 2],
+        ["cr_refunded_customer_sk", "INTEGER", 3],
+        ["cr_refunded_cdemo_sk", "INTEGER", 4],
+        ["cr_refunded_hdemo_sk", "INTEGER", 5],
+        ["cr_refunded_addr_sk", "INTEGER", 6],
+        ["cr_returning_customer_sk", "INTEGER", 7],
+        ["cr_returning_cdemo_sk", "INTEGER", 8],
+        ["cr_returning_hdemo_sk", "INTEGER", 9],
+        ["cr_returning_addr_sk", "INTEGER", 10],
+        ["cr_call_center_sk", "INTEGER", 11],
+        ["cr_catalog_page_sk", "INTEGER", 12],
+        ["cr_ship_mode_sk", "INTEGER", 13],
+        ["cr_warehouse_sk", "INTEGER", 14],
+        ["cr_reason_sk", "INTEGER", 15],
+        ["cr_order_number", "INTEGER", 16],
+        ["cr_return_quantity", "INTEGER", 17],
+        ["cr_return_amount", "DECIMAL(15,2)", 18],
+        ["cr_return_tax", "DECIMAL(15,2)", 19],
+        ["cr_return_amt_inc_tax", "DECIMAL(15,2)", 20],
+        ["cr_fee", "DECIMAL(15,2)", 21],
+        ["cr_return_ship_cost", "DECIMAL(15,2)", 22],
+        ["cr_refunded_cash", "DECIMAL(15,2)", 23],
+        ["cr_reversed_charge", "DECIMAL(15,2)", 24],
+        ["cr_store_credit", "DECIMAL(15,2)", 25],
+        ["cr_net_loss", "DECIMAL(15,2)", 26]
+      ]
+    },
+    "date_dim": {
+      "kind": "dimension",
+      "pk": "d_date_sk",
+      "first_sk": 2415022,
+      "scd2": false,
+      "method": "in_memory",
+      "rng_free": true,
+      "evidence": [
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/date_dim_row_generator.rs:62",
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/date_dim_row_generator.rs:51"
+      ],
+      "sizing": {
+        "1": {"rows": 73049, "arrow_mib": 10.63},
+        "10": {"rows": 73049, "arrow_mib": 10.63},
+        "100": {"rows": 73049, "arrow_mib": 10.63}
+      },
+      "columns": [
+        ["d_date_sk", "INTEGER", 0],
+        ["d_date_id", "CHAR(16)", 1],
+        ["d_date", "DATE", 2],
+        ["d_month_seq", "INTEGER", 3],
+        ["d_week_seq", "INTEGER", 4],
+        ["d_quarter_seq", "INTEGER", 5],
+        ["d_year", "INTEGER", 6],
+        ["d_dow", "INTEGER", 7],
+        ["d_moy", "INTEGER", 8],
+        ["d_dom", "INTEGER", 9],
+        ["d_qoy", "INTEGER", 10],
+        ["d_fy_year", "INTEGER", 11],
+        ["d_fy_quarter_seq", "INTEGER", 12],
+        ["d_fy_week_seq", "INTEGER", 13],
+        ["d_day_name", "CHAR(9)", 14],
+        ["d_quarter_name", "CHAR(6)", 15],
+        ["d_holiday", "CHAR(1)", 16],
+        ["d_weekend", "CHAR(1)", 17],
+        ["d_following_holiday", "CHAR(1)", 18],
+        ["d_first_dom", "INTEGER", 19],
+        ["d_last_dom", "INTEGER", 20],
+        ["d_same_day_ly", "INTEGER", 21],
+        ["d_same_day_lq", "INTEGER", 22],
+        ["d_current_day", "CHAR(1)", 23],
+        ["d_current_week", "CHAR(1)", 24],
+        ["d_current_month", "CHAR(1)", 25],
+        ["d_current_quarter", "CHAR(1)", 26],
+        ["d_current_year", "CHAR(1)", 27]
+      ]
+    },
+    "time_dim": {
+      "kind": "dimension",
+      "pk": "t_time_sk",
+      "first_sk": 0,
+      "scd2": false,
+      "method": "in_memory",
+      "rng_free": true,
+      "evidence": [
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/time_dim_row_generator.rs:42",
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/time_dim_row_generator.rs:35"
+      ],
+      "sizing": {
+        "1": {"rows": 86400, "arrow_mib": 6.13},
+        "10": {"rows": 86400, "arrow_mib": 6.13},
+        "100": {"rows": 86400, "arrow_mib": 6.13}
+      },
+      "columns": [
+        ["t_time_sk", "INTEGER", 0],
+        ["t_time_id", "CHAR(16)", 1],
+        ["t_time", "INTEGER", 2],
+        ["t_hour", "INTEGER", 3],
+        ["t_minute", "INTEGER", 4],
+        ["t_second", "INTEGER", 5],
+        ["t_am_pm", "CHAR(2)", 6],
+        ["t_shift", "CHAR(20)", 7],
+        ["t_sub_shift", "CHAR(20)", 8],
+        ["t_meal_time", "CHAR(20)", 9]
+      ]
+    },
+    "item": {
+      "kind": "dimension",
+      "pk": "i_item_sk",
+      "first_sk": 1,
+      "scd2": true,
+      "method": "in_memory",
+      "rng_free": false,
+      "evidence": [
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/item_row_generator.rs:78",
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/item_row_generator.rs:95",
+        "tpcdsgen@b4b072b/tpcdsgen/src/slowly_changing_dimension_utils.rs:182"
+      ],
+      "sizing": {
+        "1": {"rows": 18000, "arrow_mib": 5.71},
+        "10": {"rows": 102000, "arrow_mib": 32.35},
+        "100": {"rows": 204000, "arrow_mib": 64.71}
+      },
+      "columns": [
+        ["i_item_sk", "INTEGER", 0],
+        ["i_item_id", "CHAR(16)", 1],
+        ["i_rec_start_date", "DATE", 2],
+        ["i_rec_end_date", "DATE", 3],
+        ["i_item_desc", "VARCHAR(200)", 4],
+        ["i_current_price", "DECIMAL(15,2)", 5],
+        ["i_wholesale_cost", "DECIMAL(15,2)", 6],
+        ["i_brand_id", "INTEGER", 7],
+        ["i_brand", "CHAR(50)", 8],
+        ["i_class_id", "INTEGER", 9],
+        ["i_class", "CHAR(50)", 10],
+        ["i_category_id", "INTEGER", 11],
+        ["i_category", "CHAR(50)", 12],
+        ["i_manufact_id", "INTEGER", 13],
+        ["i_manufact", "CHAR(50)", 14],
+        ["i_size", "CHAR(20)", 15],
+        ["i_formulation", "CHAR(20)", 16],
+        ["i_color", "CHAR(20)", 17],
+        ["i_units", "CHAR(10)", 18],
+        ["i_container", "CHAR(10)", 19],
+        ["i_manager_id", "INTEGER", 20],
+        ["i_product_name", "CHAR(50)", 21]
+      ]
+    },
+    "promotion": {
+      "kind": "dimension",
+      "pk": "p_promo_sk",
+      "first_sk": 1,
+      "scd2": false,
+      "method": "in_memory",
+      "rng_free": false,
+      "evidence": ["tpcdsgen@b4b072b/tpcdsgen/src/row/tables/promotion_row_generator.rs:78"],
+      "sizing": {
+        "1": {"rows": 300, "arrow_mib": 0.05},
+        "10": {"rows": 500, "arrow_mib": 0.08},
+        "100": {"rows": 1000, "arrow_mib": 0.16}
+      },
+      "columns": [
+        ["p_promo_sk", "INTEGER", 0],
+        ["p_promo_id", "CHAR(16)", 1],
+        ["p_start_date_sk", "INTEGER", 2],
+        ["p_end_date_sk", "INTEGER", 3],
+        ["p_item_sk", "INTEGER", 4],
+        ["p_cost", "DECIMAL(15,2)", 5],
+        ["p_response_target", "INTEGER", 6],
+        ["p_promo_name", "CHAR(50)", 7],
+        ["p_channel_dmail", "CHAR(1)", 8],
+        ["p_channel_email", "CHAR(1)", 9],
+        ["p_channel_catalog", "CHAR(1)", 10],
+        ["p_channel_tv", "CHAR(1)", 11],
+        ["p_channel_radio", "CHAR(1)", 12],
+        ["p_channel_press", "CHAR(1)", 13],
+        ["p_channel_event", "CHAR(1)", 14],
+        ["p_channel_demo", "CHAR(1)", 15],
+        ["p_channel_details", "VARCHAR(100)", 16],
+        ["p_purpose", "CHAR(15)", 17],
+        ["p_discount_active", "CHAR(1)", 18]
+      ]
+    },
+    "reason": {
+      "kind": "dimension",
+      "pk": "r_reason_sk",
+      "first_sk": 1,
+      "scd2": false,
+      "method": "in_memory",
+      "rng_free": false,
+      "evidence": ["tpcdsgen@b4b072b/tpcdsgen/src/row/tables/reason_row_generator.rs:43"],
+      "sizing": {
+        "1": {"rows": 75, "arrow_mib": 0.0},
+        "10": {"rows": 75, "arrow_mib": 0.0},
+        "100": {"rows": 75, "arrow_mib": 0.0}
+      },
+      "columns": [["r_reason_sk", "INTEGER", 0], ["r_reason_id", "CHAR(16)", 1], ["r_reason_desc", "CHAR(100)", 2]]
+    },
+    "store": {
+      "kind": "dimension",
+      "pk": "s_store_sk",
+      "first_sk": 1,
+      "scd2": true,
+      "method": "in_memory",
+      "rng_free": false,
+      "evidence": [
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/store_row_generator.rs:79",
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/store_row_generator.rs:82",
+        "tpcdsgen@b4b072b/tpcdsgen/src/slowly_changing_dimension_utils.rs:182"
+      ],
+      "sizing": {
+        "1": {"rows": 12, "arrow_mib": 0.0},
+        "10": {"rows": 102, "arrow_mib": 0.03},
+        "100": {"rows": 402, "arrow_mib": 0.13}
+      },
+      "columns": [
+        ["s_store_sk", "INTEGER", 0],
+        ["s_store_id", "CHAR(16)", 1],
+        ["s_rec_start_date", "DATE", 2],
+        ["s_rec_end_date", "DATE", 3],
+        ["s_closed_date_sk", "INTEGER", 4],
+        ["s_store_name", "VARCHAR(50)", 5],
+        ["s_number_employees", "INTEGER", 6],
+        ["s_floor_space", "INTEGER", 7],
+        ["s_hours", "CHAR(20)", 8],
+        ["s_manager", "VARCHAR(40)", 9],
+        ["s_market_id", "INTEGER", 10],
+        ["s_geography_class", "VARCHAR(100)", 11],
+        ["s_market_desc", "VARCHAR(100)", 12],
+        ["s_market_manager", "VARCHAR(40)", 13],
+        ["s_division_id", "INTEGER", 14],
+        ["s_division_name", "VARCHAR(50)", 15],
+        ["s_company_id", "INTEGER", 16],
+        ["s_company_name", "VARCHAR(50)", 17],
+        ["s_street_number", "VARCHAR(10)", 18],
+        ["s_street_name", "VARCHAR(60)", 19],
+        ["s_street_type", "CHAR(15)", 20],
+        ["s_suite_number", "CHAR(10)", 21],
+        ["s_city", "VARCHAR(60)", 22],
+        ["s_county", "VARCHAR(30)", 23],
+        ["s_state", "CHAR(2)", 24],
+        ["s_zip", "CHAR(10)", 25],
+        ["s_country", "VARCHAR(20)", 26],
+        ["s_gmt_offset", "DECIMAL(15,2)", 27],
+        ["s_tax_percentage", "DECIMAL(15,2)", 28]
+      ]
+    },
+    "web_site": {
+      "kind": "dimension",
+      "pk": "web_site_sk",
+      "first_sk": 1,
+      "scd2": true,
+      "method": "in_memory",
+      "rng_free": false,
+      "evidence": [
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/web_site_row_generator.rs:76",
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/web_site_row_generator.rs:79",
+        "tpcdsgen@b4b072b/tpcdsgen/src/slowly_changing_dimension_utils.rs:182"
+      ],
+      "sizing": {
+        "1": {"rows": 30, "arrow_mib": 0.01},
+        "10": {"rows": 42, "arrow_mib": 0.01},
+        "100": {"rows": 24, "arrow_mib": 0.01}
+      },
+      "columns": [
+        ["web_site_sk", "INTEGER", 0],
+        ["web_site_id", "CHAR(16)", 1],
+        ["web_rec_start_date", "DATE", 2],
+        ["web_rec_end_date", "DATE", 3],
+        ["web_name", "VARCHAR(50)", 4],
+        ["web_open_date_sk", "INTEGER", 5],
+        ["web_close_date_sk", "INTEGER", 6],
+        ["web_class", "VARCHAR(50)", 7],
+        ["web_manager", "VARCHAR(40)", 8],
+        ["web_mkt_id", "INTEGER", 9],
+        ["web_mkt_class", "VARCHAR(50)", 10],
+        ["web_mkt_desc", "VARCHAR(100)", 11],
+        ["web_market_manager", "VARCHAR(40)", 12],
+        ["web_company_id", "INTEGER", 13],
+        ["web_company_name", "CHAR(50)", 14],
+        ["web_street_number", "CHAR(10)", 15],
+        ["web_street_name", "VARCHAR(60)", 16],
+        ["web_street_type", "CHAR(15)", 17],
+        ["web_suite_number", "CHAR(10)", 18],
+        ["web_city", "VARCHAR(60)", 19],
+        ["web_county", "VARCHAR(30)", 20],
+        ["web_state", "CHAR(2)", 21],
+        ["web_zip", "CHAR(10)", 22],
+        ["web_country", "VARCHAR(20)", 23],
+        ["web_gmt_offset", "DECIMAL(15,2)", 24],
+        ["web_tax_percentage", "DECIMAL(15,2)", 25]
+      ]
+    },
+    "web_page": {
+      "kind": "dimension",
+      "pk": "wp_web_page_sk",
+      "first_sk": 1,
+      "scd2": true,
+      "method": "in_memory",
+      "rng_free": false,
+      "evidence": [
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/web_page_row_generator.rs:51",
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/web_page_row_generator.rs:54",
+        "tpcdsgen@b4b072b/tpcdsgen/src/slowly_changing_dimension_utils.rs:182"
+      ],
+      "sizing": {
+        "1": {"rows": 60, "arrow_mib": 0.01},
+        "10": {"rows": 200, "arrow_mib": 0.02},
+        "100": {"rows": 2040, "arrow_mib": 0.19}
+      },
+      "columns": [
+        ["wp_web_page_sk", "INTEGER", 0],
+        ["wp_web_page_id", "CHAR(16)", 1],
+        ["wp_rec_start_date", "DATE", 2],
+        ["wp_rec_end_date", "DATE", 3],
+        ["wp_creation_date_sk", "INTEGER", 4],
+        ["wp_access_date_sk", "INTEGER", 5],
+        ["wp_autogen_flag", "CHAR(1)", 6],
+        ["wp_customer_sk", "INTEGER", 7],
+        ["wp_url", "VARCHAR(100)", 8],
+        ["wp_type", "CHAR(50)", 9],
+        ["wp_char_count", "INTEGER", 10],
+        ["wp_link_count", "INTEGER", 11],
+        ["wp_image_count", "INTEGER", 12],
+        ["wp_max_ad_count", "INTEGER", 13]
+      ]
+    },
+    "call_center": {
+      "kind": "dimension",
+      "pk": "cc_call_center_sk",
+      "first_sk": 1,
+      "scd2": true,
+      "method": "in_memory",
+      "rng_free": false,
+      "evidence": [
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/call_center_row_generator.rs:355",
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/call_center_row_generator.rs:62",
+        "tpcdsgen@b4b072b/tpcdsgen/src/slowly_changing_dimension_utils.rs:182"
+      ],
+      "sizing": {
+        "1": {"rows": 6, "arrow_mib": 0.0},
+        "10": {"rows": 24, "arrow_mib": 0.01},
+        "100": {"rows": 30, "arrow_mib": 0.01}
+      },
+      "columns": [
+        ["cc_call_center_sk", "INTEGER", 0],
+        ["cc_call_center_id", "CHAR(16)", 1],
+        ["cc_rec_start_date", "DATE", 2],
+        ["cc_rec_end_date", "DATE", 3],
+        ["cc_closed_date_sk", "INTEGER", 4],
+        ["cc_open_date_sk", "INTEGER", 5],
+        ["cc_name", "VARCHAR(50)", 6],
+        ["cc_class", "VARCHAR(50)", 7],
+        ["cc_employees", "INTEGER", 8],
+        ["cc_sq_ft", "INTEGER", 9],
+        ["cc_hours", "CHAR(20)", 10],
+        ["cc_manager", "VARCHAR(40)", 11],
+        ["cc_mkt_id", "INTEGER", 12],
+        ["cc_mkt_class", "CHAR(50)", 13],
+        ["cc_mkt_desc", "VARCHAR(100)", 14],
+        ["cc_market_manager", "VARCHAR(40)", 15],
+        ["cc_division", "INTEGER", 16],
+        ["cc_division_name", "VARCHAR(50)", 17],
+        ["cc_company", "INTEGER", 18],
+        ["cc_company_name", "CHAR(50)", 19],
+        ["cc_street_number", "CHAR(10)", 20],
+        ["cc_street_name", "VARCHAR(60)", 21],
+        ["cc_street_type", "CHAR(15)", 22],
+        ["cc_suite_number", "CHAR(10)", 23],
+        ["cc_city", "VARCHAR(60)", 24],
+        ["cc_county", "VARCHAR(30)", 25],
+        ["cc_state", "CHAR(2)", 26],
+        ["cc_zip", "CHAR(10)", 27],
+        ["cc_country", "VARCHAR(20)", 28],
+        ["cc_gmt_offset", "DECIMAL(15,2)", 29],
+        ["cc_tax_percentage", "DECIMAL(15,2)", 30]
+      ]
+    },
+    "catalog_page": {
+      "kind": "dimension",
+      "pk": "cp_catalog_page_sk",
+      "first_sk": 1,
+      "scd2": false,
+      "method": "in_memory",
+      "rng_free": false,
+      "evidence": ["tpcdsgen@b4b072b/tpcdsgen/src/row/tables/catalog_page_row_generator.rs:51"],
+      "sizing": {
+        "1": {"rows": 11718, "arrow_mib": 1.61},
+        "10": {"rows": 12000, "arrow_mib": 1.65},
+        "100": {"rows": 20400, "arrow_mib": 2.81}
+      },
+      "columns": [
+        ["cp_catalog_page_sk", "INTEGER", 0],
+        ["cp_catalog_page_id", "CHAR(16)", 1],
+        ["cp_start_date_sk", "INTEGER", 2],
+        ["cp_end_date_sk", "INTEGER", 3],
+        ["cp_department", "VARCHAR(50)", 4],
+        ["cp_catalog_number", "INTEGER", 5],
+        ["cp_catalog_page_number", "INTEGER", 6],
+        ["cp_description", "VARCHAR(100)", 7],
+        ["cp_type", "VARCHAR(100)", 8]
+      ]
+    },
+    "ship_mode": {
+      "kind": "dimension",
+      "pk": "sm_ship_mode_sk",
+      "first_sk": 1,
+      "scd2": false,
+      "method": "in_memory",
+      "rng_free": false,
+      "evidence": ["tpcdsgen@b4b072b/tpcdsgen/src/row/tables/ship_mode_row_generator.rs:40"],
+      "sizing": {
+        "1": {"rows": 20, "arrow_mib": 0.0},
+        "10": {"rows": 20, "arrow_mib": 0.0},
+        "100": {"rows": 20, "arrow_mib": 0.0}
+      },
+      "columns": [
+        ["sm_ship_mode_sk", "INTEGER", 0],
+        ["sm_ship_mode_id", "CHAR(16)", 1],
+        ["sm_type", "CHAR(30)", 2],
+        ["sm_code", "CHAR(10)", 3],
+        ["sm_carrier", "CHAR(20)", 4],
+        ["sm_contract", "CHAR(20)", 5]
+      ]
+    },
+    "warehouse": {
+      "kind": "dimension",
+      "pk": "w_warehouse_sk",
+      "first_sk": 1,
+      "scd2": false,
+      "method": "in_memory",
+      "rng_free": false,
+      "evidence": ["tpcdsgen@b4b072b/tpcdsgen/src/row/tables/warehouse_row_generator.rs:45"],
+      "sizing": {
+        "1": {"rows": 5, "arrow_mib": 0.0},
+        "10": {"rows": 10, "arrow_mib": 0.0},
+        "100": {"rows": 15, "arrow_mib": 0.0}
+      },
+      "columns": [
+        ["w_warehouse_sk", "INTEGER", 0],
+        ["w_warehouse_id", "CHAR(16)", 1],
+        ["w_warehouse_name", "VARCHAR(20)", 2],
+        ["w_warehouse_sq_ft", "INTEGER", 3],
+        ["w_street_number", "CHAR(10)", 4],
+        ["w_street_name", "VARCHAR(60)", 5],
+        ["w_street_type", "CHAR(15)", 6],
+        ["w_suite_number", "CHAR(10)", 7],
+        ["w_city", "VARCHAR(60)", 8],
+        ["w_county", "VARCHAR(30)", 9],
+        ["w_state", "CHAR(2)", 10],
+        ["w_zip", "CHAR(10)", 11],
+        ["w_country", "VARCHAR(20)", 12],
+        ["w_gmt_offset", "DECIMAL(15,2)", 13]
+      ]
+    },
+    "customer": {
+      "kind": "dimension",
+      "pk": "c_customer_sk",
+      "first_sk": 1,
+      "scd2": false,
+      "method": "in_memory",
+      "rng_free": false,
+      "evidence": ["tpcdsgen@b4b072b/tpcdsgen/src/row/tables/customer_row_generator.rs:52"],
+      "sizing": {
+        "1": {"rows": 100000, "arrow_mib": 13.43},
+        "10": {"rows": 500000, "arrow_mib": 67.14},
+        "100": {"rows": 2000000, "arrow_mib": 268.55}
+      },
+      "columns": [
+        ["c_customer_sk", "INTEGER", 0],
+        ["c_customer_id", "CHAR(16)", 1],
+        ["c_current_cdemo_sk", "INTEGER", 2],
+        ["c_current_hdemo_sk", "INTEGER", 3],
+        ["c_current_addr_sk", "INTEGER", 4],
+        ["c_first_shipto_date_sk", "INTEGER", 5],
+        ["c_first_sales_date_sk", "INTEGER", 6],
+        ["c_salutation", "CHAR(10)", 7],
+        ["c_first_name", "CHAR(20)", 8],
+        ["c_last_name", "CHAR(30)", 9],
+        ["c_preferred_cust_flag", "CHAR(1)", 10],
+        ["c_birth_day", "INTEGER", 11],
+        ["c_birth_month", "INTEGER", 12],
+        ["c_birth_year", "INTEGER", 13],
+        ["c_birth_country", "VARCHAR(20)", 14],
+        ["c_login", "CHAR(13)", 15],
+        ["c_email_address", "CHAR(50)", 16],
+        ["c_last_review_date_sk", "INTEGER", 17]
+      ]
+    },
+    "customer_demographics": {
+      "kind": "dimension",
+      "pk": "cd_demo_sk",
+      "first_sk": 1,
+      "scd2": false,
+      "method": "in_memory",
+      "rng_free": true,
+      "evidence": ["tpcdsgen@b4b072b/tpcdsgen/src/row/tables/customer_demographics_row_generator.rs:46"],
+      "sizing": {
+        "1": {"rows": 1920800, "arrow_mib": 102.03},
+        "10": {"rows": 1920800, "arrow_mib": 102.03},
+        "100": {"rows": 1920800, "arrow_mib": 102.03}
+      },
+      "columns": [
+        ["cd_demo_sk", "INTEGER", 0],
+        ["cd_gender", "CHAR(1)", 1],
+        ["cd_marital_status", "CHAR(1)", 2],
+        ["cd_education_status", "CHAR(20)", 3],
+        ["cd_purchase_estimate", "INTEGER", 4],
+        ["cd_credit_rating", "CHAR(10)", 5],
+        ["cd_dep_count", "INTEGER", 6],
+        ["cd_dep_employed_count", "INTEGER", 7],
+        ["cd_dep_college_count", "INTEGER", 8]
+      ]
+    },
+    "household_demographics": {
+      "kind": "dimension",
+      "pk": "hd_demo_sk",
+      "first_sk": 1,
+      "scd2": false,
+      "method": "in_memory",
+      "rng_free": true,
+      "evidence": [
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/household_demographics_row_generator.rs:55",
+        "tpcdsgen@b4b072b/tpcdsgen/src/row/tables/household_demographics_row_generator.rs:59"
+      ],
+      "sizing": {
+        "1": {"rows": 7200, "arrow_mib": 0.19},
+        "10": {"rows": 7200, "arrow_mib": 0.19},
+        "100": {"rows": 7200, "arrow_mib": 0.19}
+      },
+      "columns": [
+        ["hd_demo_sk", "INTEGER", 0],
+        ["hd_income_band_sk", "INTEGER", 1],
+        ["hd_buy_potential", "CHAR(15)", 2],
+        ["hd_dep_count", "INTEGER", 3],
+        ["hd_vehicle_count", "INTEGER", 4]
+      ]
+    },
+    "customer_address": {
+      "kind": "dimension",
+      "pk": "ca_address_sk",
+      "first_sk": 1,
+      "scd2": false,
+      "method": "in_memory",
+      "rng_free": false,
+      "evidence": ["tpcdsgen@b4b072b/tpcdsgen/src/row/tables/customer_address_row_generator.rs:54"],
+      "sizing": {
+        "1": {"rows": 50000, "arrow_mib": 7.39},
+        "10": {"rows": 250000, "arrow_mib": 36.95},
+        "100": {"rows": 1000000, "arrow_mib": 147.82}
+      },
+      "columns": [
+        ["ca_address_sk", "INTEGER", 0],
+        ["ca_address_id", "CHAR(16)", 1],
+        ["ca_street_number", "CHAR(10)", 2],
+        ["ca_street_name", "VARCHAR(60)", 3],
+        ["ca_street_type", "CHAR(15)", 4],
+        ["ca_suite_number", "CHAR(10)", 5],
+        ["ca_city", "VARCHAR(60)", 6],
+        ["ca_county", "VARCHAR(30)", 7],
+        ["ca_state", "CHAR(2)", 8],
+        ["ca_zip", "CHAR(10)", 9],
+        ["ca_country", "VARCHAR(20)", 10],
+        ["ca_gmt_offset", "DECIMAL(15,2)", 11],
+        ["ca_location_type", "CHAR(20)", 12]
+      ]
+    },
+    "income_band": {
+      "kind": "dimension",
+      "pk": "ib_income_band_sk",
+      "first_sk": 1,
+      "scd2": false,
+      "method": "in_memory",
+      "rng_free": true,
+      "evidence": ["tpcdsgen@b4b072b/tpcdsgen/src/row/tables/income_band_row_generator.rs:38"],
+      "sizing": {
+        "1": {"rows": 20, "arrow_mib": 0.0},
+        "10": {"rows": 20, "arrow_mib": 0.0},
+        "100": {"rows": 20, "arrow_mib": 0.0}
+      },
+      "columns": [["ib_income_band_sk", "INTEGER", 0], ["ib_lower_bound", "INTEGER", 1], ["ib_upper_bound", "INTEGER", 2]]
+    }
+  }
+}
