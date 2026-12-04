@@ -1276,6 +1276,49 @@ fn the_none_preset_is_byte_identical_to_the_tpch_files() {
 }
 
 #[test]
+fn the_none_preset_lineitem_rows_equal_the_tpch_lineitem_rows() {
+    let none = read(&TableRequest {
+        options: preset(SkewPreset::None),
+        ..table_request("lineitem", 0.01, None)
+    });
+    let base = read(&tpch_request("lineitem", 0.01));
+    assert_eq!(none, base, "arrow batches");
+    let (skewed_dir, plain_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_benchmark(&option_request(
+        skewed_dir.path(),
+        Format::Tbl,
+        Some(1),
+        1,
+        0.01,
+        preset(SkewPreset::None),
+    ))
+    .unwrap();
+    let mut plain = request(plain_dir.path(), Format::Tbl, Some(1), 1, 0.01, None);
+    plain.benchmark = Benchmark::Tpch;
+    write_benchmark(&plain).unwrap();
+    let lines = |dir: &Path| {
+        fs::read_to_string(dir.join("lineitem.tbl"))
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let (skewed, base) = (lines(skewed_dir.path()), lines(plain_dir.path()));
+    assert_eq!(skewed.len(), base.len());
+    let first = skewed.iter().zip(&base).position(|(a, b)| a != b);
+    let mut sorted = (skewed.clone(), base.clone());
+    sorted.0.sort();
+    sorted.1.sort();
+    let first_sorted = sorted.0.iter().zip(&sorted.1).position(|(a, b)| a != b);
+    assert!(
+        first.is_none(),
+        "first differing line {first:?}: skewed {:?} plain {:?}; sorted multiset differs at {first_sorted:?}",
+        first.map(|i| &skewed[i]),
+        first.map(|i| &base[i]),
+    );
+}
+
+#[test]
 fn option_files_are_identical_for_one_four_and_default_threads() {
     for (name, options) in option_cases() {
         for format in [Format::Tbl, Format::Parquet] {
