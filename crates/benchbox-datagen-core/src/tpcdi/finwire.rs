@@ -11,7 +11,8 @@ use super::generate::{PreparedTable, Value, World};
 use super::rng::{PROJECT_SEED, PdgfDefaultRandom, table_seed};
 use super::update::{Action, Upd, UpdateBlackBox};
 use super::{
-    AUDIT_HEADER, Counters, Dir, LINE_END, TpcdiError, Workers, WrittenFile, run_files, schema_gen,
+    AUDIT_HEADER, Counters, Dir, LINE_END, ROWS_PER_CHUNK, TpcdiError, Workers, WrittenFile,
+    run_files, schema_gen,
 };
 
 /// The year of the first quarter's file name.
@@ -271,6 +272,10 @@ fn encode_fixed(values: &[Value], table: &PreparedTable, out: &mut Vec<u8>) {
     out.extend_from_slice(LINE_END);
 }
 
+/// Chunks per worker in a group of FINWIRE files generated together: enough tasks to keep
+/// every worker busy, few enough that the files do not wait long in memory for the others.
+const GROUP_CHUNKS_PER_WORKER: usize = 8;
+
 /// Writes every `FINWIRE<year>Q<n>` file of Batch 1 and its audit file.
 pub(super) fn write_finwire(
     world: &World,
@@ -280,56 +285,65 @@ pub(super) fn write_finwire(
 ) -> Result<(), TpcdiError> {
     let merge = Merge::new(world)?;
     let dir = batch_dir(1)?;
-    let plans: Vec<Vec<PlannedRow>> = (0..=merge.last_update())
-        .map(|update| merge.plan(update))
-        .collect();
-    let sizes: Vec<usize> = plans.iter().map(Vec::len).collect();
-    let files = run_files(&sizes, workers, |file, range, bytes| {
-        let (update, plan) = (file as i32, &plans[file]);
-        let total = plan.len() as i64;
-        let mut values = Vec::new();
-        let mut counters = Counters::default();
-        for index in range {
-            let row = &plan[index];
-            let table = merge.table(row.source);
-            let upd = merge.state(update, row, total)?;
-            table.update_row(world, &upd, index as i64, &mut values)?;
-            let record = match &values[1] {
-                Value::Text(kind) => kind.chars().next(),
-                _ => None,
-            };
-            let slot = match record {
-                Some('S') => 1,
-                Some('C') => 2,
-                Some('F') => 3,
-                _ => 0,
-            };
-            counters.counts[slot] += 1;
-            encode_fixed(&values, table, bytes);
+    let group_rows = workers.threads * GROUP_CHUNKS_PER_WORKER * ROWS_PER_CHUNK;
+    let rows_of = |update: i32| merged_rows(merge.company_ubb, merge.security_ubb, update) as usize;
+    let mut first = 0;
+    while first <= merge.last_update() {
+        let (mut end, mut rows) = (first + 1, rows_of(first));
+        while end <= merge.last_update() && rows < group_rows {
+            rows += rows_of(end);
+            end += 1;
         }
-        Ok(counters)
-    })?;
-    for (update, (chunks, counters)) in files.into_iter().enumerate() {
-        let name = format!("FINWIRE{}Q{}", FIRST_YEAR + update / 4, update % 4 + 1);
-        written.push(super::write_file(&dir, 1, &name, chunks)?);
-        let c = &counters.counts;
-        let mut audit = format!("{AUDIT_HEADER}\r\n");
-        for (set, attribute, value) in [
-            ("DimSecurity", "FW_SEC", c[1]),
-            ("DimSecurity", "FW_SEC_DUP", -1),
-            ("DimCompany", "FW_CMP", c[2]),
-            ("DimCompany", "FW_CMP_DUP", -1),
-            ("Financial", "FW_FIN", c[3]),
-            ("Financial", "FW_FIN_DUP", -1),
-        ] {
-            audit.push_str(&format!("{set},1,,{attribute},{value},\r\n"));
+        let plans: Vec<Vec<PlannedRow>> = (first..end).map(|update| merge.plan(update)).collect();
+        let sizes: Vec<usize> = plans.iter().map(Vec::len).collect();
+        let files = run_files(&sizes, workers, |file, range, bytes| {
+            let (update, plan) = (first + file as i32, &plans[file]);
+            let total = plan.len() as i64;
+            let mut values = Vec::new();
+            let mut counters = Counters::default();
+            for index in range {
+                let row = &plan[index];
+                let table = merge.table(row.source);
+                let upd = merge.state(update, row, total)?;
+                table.update_row(world, &upd, index as i64, &mut values)?;
+                let record = match &values[1] {
+                    Value::Text(kind) => kind.chars().next(),
+                    _ => None,
+                };
+                let slot = match record {
+                    Some('S') => 1,
+                    Some('C') => 2,
+                    Some('F') => 3,
+                    _ => 0,
+                };
+                counters.counts[slot] += 1;
+                encode_fixed(&values, table, bytes);
+            }
+            Ok(counters)
+        })?;
+        for (update, (chunks, counters)) in (first as usize..).zip(files) {
+            let name = format!("FINWIRE{}Q{}", FIRST_YEAR + update / 4, update % 4 + 1);
+            written.push(super::write_file(&dir, 1, &name, chunks)?);
+            let c = &counters.counts;
+            let mut audit = format!("{AUDIT_HEADER}\r\n");
+            for (set, attribute, value) in [
+                ("DimSecurity", "FW_SEC", c[1]),
+                ("DimSecurity", "FW_SEC_DUP", -1),
+                ("DimCompany", "FW_CMP", c[2]),
+                ("DimCompany", "FW_CMP_DUP", -1),
+                ("Financial", "FW_FIN", c[3]),
+                ("Financial", "FW_FIN_DUP", -1),
+            ] {
+                audit.push_str(&format!("{set},1,,{attribute},{value},\r\n"));
+            }
+            written.push(super::write_file(
+                &dir,
+                1,
+                &format!("{name}_audit.csv"),
+                vec![audit.into_bytes()],
+            )?);
         }
-        written.push(super::write_file(
-            &dir,
-            1,
-            &format!("{name}_audit.csv"),
-            vec![audit.into_bytes()],
-        )?);
+        first = end;
     }
     Ok(())
 }

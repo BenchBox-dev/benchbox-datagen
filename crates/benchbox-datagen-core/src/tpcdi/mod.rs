@@ -30,7 +30,8 @@ use std::io::{self, Write};
 use std::ops::AddAssign;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 
 use generate::{Value, World};
@@ -83,14 +84,53 @@ pub(crate) struct Workers<'a> {
 /// disk, and are written in place otherwise.
 struct Dir {
     path: Option<PathBuf>,
-    writer: Option<SyncSender<FileJob>>,
+    writer: Option<WriteQueue>,
 }
 
 /// A file for the writer thread: where it goes and its chunks in order.
 type FileJob = (PathBuf, Vec<Vec<u8>>);
 
-/// Finished files the writer thread may be behind by before generation waits for it.
-const QUEUED_FILES: usize = 8;
+/// The most bytes of finished files that may wait for the writer thread. A file larger than
+/// that waits until the queue is empty and is then queued alone, so the memory the writer
+/// holds does not depend on how fast the disk is.
+const QUEUED_BYTES: usize = 64 << 20;
+
+/// The way to the writer thread.
+#[derive(Clone)]
+struct WriteQueue {
+    jobs: mpsc::Sender<FileJob>,
+    backlog: Arc<Backlog>,
+}
+
+/// The bytes of files sent to the writer thread and not yet written.
+struct Backlog {
+    queued: Mutex<usize>,
+    written: Condvar,
+}
+
+impl WriteQueue {
+    /// Hands a file to the writer thread, waiting while too many bytes are queued.
+    fn submit(&self, path: PathBuf, chunks: Vec<Vec<u8>>) -> io::Result<()> {
+        let bytes: usize = chunks.iter().map(Vec::len).sum();
+        let mut queued = self
+            .backlog
+            .queued
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        while *queued > 0 && *queued + bytes > QUEUED_BYTES {
+            queued = self
+                .backlog
+                .written
+                .wait(queued)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        *queued += bytes;
+        drop(queued);
+        self.jobs
+            .send((path, chunks))
+            .map_err(|_| io::Error::other("the file writer stopped"))
+    }
+}
 
 /// One file written for a table.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -257,9 +297,17 @@ fn write_tables(
         return generate_tables(None, props, workers, None);
     }
     thread::scope(|scope| {
-        let (sender, jobs) = mpsc::sync_channel(QUEUED_FILES);
-        let writer = scope.spawn(move || drain_files(&jobs));
-        let generated = generate_tables(out_dir, props, workers, Some(sender));
+        let (jobs, incoming) = mpsc::channel();
+        let queue = WriteQueue {
+            jobs,
+            backlog: Arc::new(Backlog {
+                queued: Mutex::new(0),
+                written: Condvar::new(),
+            }),
+        };
+        let backlog = Arc::clone(&queue.backlog);
+        let writer = scope.spawn(move || drain_files(&incoming, &backlog));
+        let generated = generate_tables(out_dir, props, workers, Some(queue));
         let written = writer
             .join()
             .unwrap_or_else(|_| Err(io::Error::other("the file writer panicked")));
@@ -271,14 +319,21 @@ fn write_tables(
 
 /// Writes the files it is sent; after a failure it still takes the rest, so that generation
 /// never blocks on a writer that stopped, and reports the first error.
-fn drain_files(jobs: &Receiver<FileJob>) -> io::Result<()> {
+fn drain_files(incoming: &Receiver<FileJob>, backlog: &Backlog) -> io::Result<()> {
     let mut failure = None;
-    for (path, chunks) in jobs {
+    for (path, chunks) in incoming {
+        let bytes: usize = chunks.iter().map(Vec::len).sum();
         if failure.is_none()
             && let Err(error) = write_chunks(&path, &chunks)
         {
             failure = Some(error);
         }
+        drop(chunks);
+        *backlog
+            .queued
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) -= bytes;
+        backlog.written.notify_all();
     }
     failure.map_or(Ok(()), Err)
 }
@@ -295,7 +350,7 @@ fn generate_tables(
     out_dir: Option<&Path>,
     props: &Props,
     workers: Workers<'_>,
-    writer: Option<SyncSender<FileJob>>,
+    writer: Option<WriteQueue>,
 ) -> Result<(Vec<WrittenFile>, u64), TpcdiError> {
     let world = World::new(&definitions(), props)?;
     let mut written = Vec::new();
@@ -866,9 +921,7 @@ fn write_at(
     if let Some(root) = &dir.path {
         let target = root.join(name);
         match &dir.writer {
-            Some(writer) => writer
-                .send((target, chunks))
-                .map_err(|_| io::Error::other("the file writer stopped"))?,
+            Some(writer) => writer.submit(target, chunks)?,
             None => write_chunks(&target, &chunks)?,
         }
     }
