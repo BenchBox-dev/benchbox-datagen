@@ -46,7 +46,9 @@ scale factors below 1 and on the `dsdgen` scale grid (see below). Refresh-set ge
 upstream in [datafusion-contrib/tpcgen-rs#678](https://github.com/datafusion-contrib/tpcgen-rs/issues/678).
 SSB has no refresh sets and `write_refresh("ssb", ...)` raises an error.
 Parquet output is written in Rust with 122,880-row row groups and the
-`benchbox.parquet_writer=benchbox-datagen-<major>` key-value entry; neither
+`benchbox.parquet_writer=benchbox-datagen-<major>` key-value entry. The file's
+`created_by` carries the same `benchbox-datagen-<major>` identity, so Parquet bytes
+stay stable across releases that do not change generation. Neither
 format's bytes depend on the thread count. SSB output is described under
 [Deterministic synthetic generators](#deterministic-synthetic-generators).
 

@@ -295,253 +295,253 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.01",
         "kind_type",
-        "b6f9687f9a08d9bce4e5120ef2d6612f0ee0f20ab0c79f0c1c5782ea1d0007ca",
+        "24b5165b3bf1c148d14dbaa3cceca24d61b54f97de9399e5d0d89a3d5e661c8c",
     ),
     (
         "parquet",
         "0.01",
         "company_type",
-        "cbbd77a2a1e76802504fd5506c69d876f065ffba3ab3c693d71a32007a96dbf3",
+        "ad55baf734593b529f63dcc9cd5b00ac7dcdb8e697b4c6dbef56a3c34182d438",
     ),
     (
         "parquet",
         "0.01",
         "info_type",
-        "f61b0c9122d9514c6b065ee7549cc7bb1b8f77bd8e9ecce7d87bcf25a2d18371",
+        "d8796df4573a13fb043de48c81d7cc1eb1c1d7c1ba96eeb9503ff4e49cf00aef",
     ),
     (
         "parquet",
         "0.01",
         "role_type",
-        "34fb1a7af572944f59246dbecac092c7a85c44705914e639b085f5092feebb4b",
+        "72a7683d818b1b3b5d56a2fd22cfe35cd8e64dbe69e50b40f15d910ce232b25a",
     ),
     (
         "parquet",
         "0.01",
         "comp_cast_type",
-        "27c939269a8f61670fb9c0dff46fc6a07f7558acf0a9fe21fc20bb769dd67659",
+        "c2071602d0976bb1fdb87c83d32c9e28a507f1d458ad03ed460f6d36b98267d6",
     ),
     (
         "parquet",
         "0.01",
         "link_type",
-        "c1584947ef2f86e6a7ba2990771ffe919008d7a13794c0085d0b8c7a47c1aaab",
+        "648038e11c9cdf9f67eef00b24a197dffe40a097d8f1f5ce667d49da8607d93a",
     ),
     (
         "parquet",
         "0.01",
         "title",
-        "7b7069b51fbbefd3df3c75d07e821f772d02746b0f044abfb653d817a1e09eb9",
+        "ceff34ca36447d34985220c94214350c76a92dd03e6e60c500da928b495d8f66",
     ),
     (
         "parquet",
         "0.01",
         "name",
-        "ba1498c58ea50406f6656829390f360e65d1781a9de7ef0fb6014b4adce35e89",
+        "aa8eb535f2705f3b771cfa0fe0c7a61e8ee7d040c3441c875132e7fa2ae4704e",
     ),
     (
         "parquet",
         "0.01",
         "company_name",
-        "872765e1335086e0179d293a2ea86c8de14950c99e7a2ac943ac6b5864ef331f",
+        "b86f45ddb1a2b95208448c079b22d9c5af6b5344cce854c9225c94ea6440a641",
     ),
     (
         "parquet",
         "0.01",
         "keyword",
-        "0bf070813df873b6f9d918e1d6879c5a06711be62fc6a7e166f88f5d32a229d7",
+        "01b9e0dd510f33e4be20ecb3fb6f79f0aeac8e13c55de2d30478822f4242ad45",
     ),
     (
         "parquet",
         "0.01",
         "char_name",
-        "1247bd4d4327a3b3f0028925455380e7d4c49b215230c9e3220b96dfe9fa8516",
+        "24b0b9e4d8bd76bded46750eadf866cbb27b27f25da1cdb9f094ffc636cbaf87",
     ),
     (
         "parquet",
         "0.01",
         "cast_info",
-        "79cdefed71a79e1a29a21c95334f55eb6078ee4428b1d86cfa05434f07f5e2c0",
+        "e5a3b2916c4f926ecd57298d23bd2d19dc1d170cb302ed303847dc762cd8e64e",
     ),
     (
         "parquet",
         "0.01",
         "movie_companies",
-        "314202a5f1c83e91a5567f8e15e69336efef1c1e78d43ee5f805e39c6c9ca813",
+        "d851acd11d79ac87a3a4d1bb7bd8592ba8350406da485787bf5ddb589e055e74",
     ),
     (
         "parquet",
         "0.01",
         "movie_info",
-        "daca0971063b8bd8641d34a5dcfdca5f575acf6a1d6a36237971b279b875e3ec",
+        "e973f5c84ae3c9ed6dff8f22822227cdfe4b1215e0f1061c7756e7d428ae3a18",
     ),
     (
         "parquet",
         "0.01",
         "movie_info_idx",
-        "635180c4d3e5050c6c5d669a2527e32fd182be56dc3e51c873e64a2031070f98",
+        "43d95380627622ca6ac2a1cca51ff9974821cc7636087cceb255cba32369246c",
     ),
     (
         "parquet",
         "0.01",
         "movie_keyword",
-        "882cbc0fc01bfd2bd979c79875c40a92d43b542815a35edacefb3229fdf33f7b",
+        "fc2a8cd04ee9770a303044d908e5626434cc53b291cc1df6f47817cae909a8eb",
     ),
     (
         "parquet",
         "0.01",
         "movie_link",
-        "3b04ade117dbc2417cee1feea6c092da1c788d2248b0fa8eb7a703814619e11f",
+        "23a0ba47688ee9e1735e64e17b8f1728f7af42d3128079b53a2f7e2ff3987f22",
     ),
     (
         "parquet",
         "0.01",
         "person_info",
-        "2920aca14524df2adfb19e34aef78548b05ef908eb837ff14c6db45277f89d3a",
+        "5432e4fc670de39776e54e4e634ce537fd7189e1ce3b02f3ae5292df8257acb8",
     ),
     (
         "parquet",
         "0.01",
         "complete_cast",
-        "f32d0c250e3b2ddff74b8d75462b8370991c590c414bda7d6d3f381c4330912b",
+        "f9ce2b1e7ce1ff7139a95b6e33f780b08ddf1e0315795d8ef4d32fd4f7ae6b9a",
     ),
     (
         "parquet",
         "0.01",
         "aka_name",
-        "8395a9d619e18d9710f0ea531fe0022c18a920280d61d554d4d20b8b279b1e6e",
+        "7571c48ce1665a3334fd4200ddbbf4c9d65c3d58662ca983f1dc127e435dedf0",
     ),
     (
         "parquet",
         "0.01",
         "aka_title",
-        "ec9b7a2c4459454ce1f60976a6bcae4ae08abbd1f996e1a21e0da11269ab6674",
+        "3839f88b58d11c232dc5a433cc6d73aa2beefc01845fb34418df95fdc7b81778",
     ),
     (
         "parquet",
         "0.1",
         "kind_type",
-        "b6f9687f9a08d9bce4e5120ef2d6612f0ee0f20ab0c79f0c1c5782ea1d0007ca",
+        "24b5165b3bf1c148d14dbaa3cceca24d61b54f97de9399e5d0d89a3d5e661c8c",
     ),
     (
         "parquet",
         "0.1",
         "company_type",
-        "cbbd77a2a1e76802504fd5506c69d876f065ffba3ab3c693d71a32007a96dbf3",
+        "ad55baf734593b529f63dcc9cd5b00ac7dcdb8e697b4c6dbef56a3c34182d438",
     ),
     (
         "parquet",
         "0.1",
         "info_type",
-        "f61b0c9122d9514c6b065ee7549cc7bb1b8f77bd8e9ecce7d87bcf25a2d18371",
+        "d8796df4573a13fb043de48c81d7cc1eb1c1d7c1ba96eeb9503ff4e49cf00aef",
     ),
     (
         "parquet",
         "0.1",
         "role_type",
-        "34fb1a7af572944f59246dbecac092c7a85c44705914e639b085f5092feebb4b",
+        "72a7683d818b1b3b5d56a2fd22cfe35cd8e64dbe69e50b40f15d910ce232b25a",
     ),
     (
         "parquet",
         "0.1",
         "comp_cast_type",
-        "27c939269a8f61670fb9c0dff46fc6a07f7558acf0a9fe21fc20bb769dd67659",
+        "c2071602d0976bb1fdb87c83d32c9e28a507f1d458ad03ed460f6d36b98267d6",
     ),
     (
         "parquet",
         "0.1",
         "link_type",
-        "c1584947ef2f86e6a7ba2990771ffe919008d7a13794c0085d0b8c7a47c1aaab",
+        "648038e11c9cdf9f67eef00b24a197dffe40a097d8f1f5ce667d49da8607d93a",
     ),
     (
         "parquet",
         "0.1",
         "title",
-        "d6736e0fdacf3264b5c920178d8ce7b6ca17a4baa05d03c98b47137aa62f6ec1",
+        "140695806f417ee866970d618230e6827796df1316eee8588de7267d13bd139e",
     ),
     (
         "parquet",
         "0.1",
         "name",
-        "5b804729daf61e5916926f2cf4998e11a873baa2218db96cafb06671f67764d8",
+        "4bdd1c6c371d23ec40c4212b812349945f50f7c2ca077a63194f4e0413cac2e4",
     ),
     (
         "parquet",
         "0.1",
         "company_name",
-        "58ed3798573ef70ffcaa2c8113acbb2e40f383176eb050ff5d08a7f0c739d409",
+        "a144734e74031f59b67dab63e052fc395e917fadb1c497a1823d51b5fe72245e",
     ),
     (
         "parquet",
         "0.1",
         "keyword",
-        "97d48dc5d6118068b34ad0bd94892f7266cbc30380fc29cb4004fbc5bc449b75",
+        "7ec60f74c437c79f05c8c3b48737f235a84d64103bf5d9726ad49e6cc24e5f12",
     ),
     (
         "parquet",
         "0.1",
         "char_name",
-        "5c54bdc179e45fe536f10b29af7db052d1995854927952b1a4df95bd7bfddb7a",
+        "6d08c5644ef7253dacd558f628b0408db2dda88c712f6c888bed86bdba5ee54a",
     ),
     (
         "parquet",
         "0.1",
         "cast_info",
-        "c8bab470c2a7fee0dbcd2e2ed58cfbbb614f7d7d5f3279082ec7642d65ac064f",
+        "38805fd1bae7f8df0c1cb09ff602c974ad365763bfe195aa96b5963e6ebd8742",
     ),
     (
         "parquet",
         "0.1",
         "movie_companies",
-        "27c512200df2a2debe46893156b75279f3272bff834178b77bcb172982667017",
+        "a5a2e16fda006a77abae64cb639ba20a4b31e99064544d482be2bb23e496274f",
     ),
     (
         "parquet",
         "0.1",
         "movie_info",
-        "263d1fb276f9ec0e6c1a2f6887eb04c03a50529556aa7901b1634bcc4090fb6a",
+        "e49d12feb4288c05bef75f7f8a6ed5d6218e9e54639e0b510a577fc01c68b7e5",
     ),
     (
         "parquet",
         "0.1",
         "movie_info_idx",
-        "1ff2ac8020997d4146ca1ed92c022f781f3534afe7a264511e5d231e22dfc373",
+        "fc2ec55863effd2fbee1ffbf37e9bb01e99e2ff2bda1a7516e045fa566845791",
     ),
     (
         "parquet",
         "0.1",
         "movie_keyword",
-        "f1171c3ff22cb3a8983c1188b0cb51a7e0fa1ee0ceec19b89d3ac1ad9210a9c2",
+        "b7029ee0cb348a240cdaee5d6d32b131a4916caa0aa0682067c8f8bbcd2e73c4",
     ),
     (
         "parquet",
         "0.1",
         "movie_link",
-        "7e8a33c3ce966405f622e97816381a1484de4de6c69fac96f5d50a1b08945bc4",
+        "5cacbc56ee6f124e49ceb47053d549ba1f98ea9b832bd3793a5ea75c4d0fe54b",
     ),
     (
         "parquet",
         "0.1",
         "person_info",
-        "68f4ab728e9ab58e07665619fef12d281c34ed115cb24f3e874cfc913403c239",
+        "70345bb792d907577d6f43e7d9664034390ea535dfb87bea0c5f0bf26aada3ba",
     ),
     (
         "parquet",
         "0.1",
         "complete_cast",
-        "49d1d9746b08b93c13d75bf155bb92a52eb48181e3088e6e1381d140fe72847a",
+        "0d84b320971196d33e62bc41596dd25518dfa90221c360b5c70ce4c5674e7b93",
     ),
     (
         "parquet",
         "0.1",
         "aka_name",
-        "d614b394f435846d2acb77e9a9d5ed5070135655c542cf63954f7835916544ec",
+        "4c54e58413d336b1d4e4bfa99dfa5efdc686e11cab38b62152a4e4a8d3d4fe1f",
     ),
     (
         "parquet",
         "0.1",
         "aka_title",
-        "83092e3e870accaf5b6e759db2e4d515979cb56dba6935a60633fb7b608e1c83",
+        "34d0790e26e9ba744f0f64be3b6c777ccbfb0e28a8ac6a326bc89777e1843bdd",
     ),
 ];
 
@@ -850,6 +850,7 @@ fn seeds_select_the_stream_and_default_to_42() {
 
 #[test]
 fn golden_hashes_are_frozen() {
+    let mut mismatches: Vec<String> = Vec::new();
     for (format, scale, name) in [
         (Format::Tbl, 0.01, "tbl"),
         (Format::Tbl, 0.1, "tbl"),
@@ -862,11 +863,19 @@ fn golden_hashes_are_frozen() {
             let table = file.split('.').next().unwrap();
             let expected = GOLDENS
                 .iter()
-                .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table)
-                .unwrap_or_else(|| panic!("missing golden {name} {scale} {table}: {hash}"));
-            assert_eq!(expected.3, hash, "{name} sf={scale} {table}");
+                .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table);
+            if expected.map(|e| e.3) != Some(hash.as_str()) {
+                mismatches.push(format!(
+                    "    (\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"),"
+                ));
+            }
         }
     }
+    assert!(
+        mismatches.is_empty(),
+        "golden mismatches, replace or add these rows:\n{}",
+        mismatches.join("\n")
+    );
 }
 
 fn part_table(

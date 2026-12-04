@@ -24,6 +24,8 @@ use parquet::file::writer::SerializedFileWriter;
 pub const ROW_GROUP_ROWS: usize = 122_880;
 pub const PARQUET_WRITER_KEY: &str = "benchbox.parquet_writer";
 
+/// Identity recorded in every Parquet file. It carries only the major version,
+/// so Parquet bytes change only when generation changes, not on every release.
 pub fn parquet_writer_identity() -> String {
     format!("benchbox-datagen-{}", env!("CARGO_PKG_VERSION_MAJOR"))
 }
@@ -204,10 +206,7 @@ fn properties(compression: Compression) -> WriterProperties {
     WriterProperties::builder()
         .set_compression(compression.parquet())
         .set_max_row_group_row_count(Some(ROW_GROUP_ROWS))
-        .set_created_by(format!(
-            "benchbox-datagen version {}",
-            env!("CARGO_PKG_VERSION")
-        ))
+        .set_created_by(parquet_writer_identity())
         .set_key_value_metadata(Some(vec![KeyValue::new(
             PARQUET_WRITER_KEY.to_owned(),
             parquet_writer_identity(),

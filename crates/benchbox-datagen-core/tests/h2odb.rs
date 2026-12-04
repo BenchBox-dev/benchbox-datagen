@@ -28,12 +28,12 @@ const GOLDENS: &[(&str, &str, &str)] = &[
     (
         "parquet",
         "0.01",
-        "da8fdfecdb6f95a1b6cd4a185133d3e2d99d78d89cc29f938d5ac89800b24f3c",
+        "bfad12e6bae237c27658c0ac99e82f38fad7972f93219d23a6ced927b786cf42",
     ),
     (
         "parquet",
         "0.1",
-        "0ba84a7de62c1b49306b4b33752150d002e77b698d1e4702bc4cecb032cda7f2",
+        "e43b000ff50f08db1a954e9a1ecca05b3602b87fe294d0ccaf33e807d24ad91e",
     ),
 ];
 
@@ -299,6 +299,7 @@ fn seeds_select_the_stream_and_default_to_42() {
 
 #[test]
 fn golden_hashes_are_frozen() {
+    let mut mismatches: Vec<String> = Vec::new();
     for (format, scale, name) in [
         (Format::Tbl, 0.01, "tbl"),
         (Format::Tbl, 0.1, "tbl"),
@@ -310,11 +311,17 @@ fn golden_hashes_are_frozen() {
         for (_, hash) in actual {
             let expected = GOLDENS
                 .iter()
-                .find(|(f, s, _)| *f == name && *s == scale.to_string())
-                .unwrap_or_else(|| panic!("missing golden {name} {scale}: {hash}"));
-            assert_eq!(expected.2, hash, "{name} sf={scale}");
+                .find(|(f, s, _)| *f == name && *s == scale.to_string());
+            if expected.map(|e| e.2) != Some(hash.as_str()) {
+                mismatches.push(format!("    (\"{name}\", \"{scale}\", \"{hash}\"),"));
+            }
         }
     }
+    assert!(
+        mismatches.is_empty(),
+        "golden mismatches, replace or add these rows:\n{}",
+        mismatches.join("\n")
+    );
 }
 
 #[test]
