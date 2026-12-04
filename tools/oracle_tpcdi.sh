@@ -76,6 +76,7 @@ for sf in "${sfs[@]}"; do
     run=$tmp/run-$sf
     mkdir -p "$run"
     unzip -q "$zip" -d "$run"
+    [ -e "$run/Tools/pdgf" ] || ln -s PDGF "$run/Tools/pdgf"
     data=$out/sf$sf-w$workers
     rm -rf "$data"
     log=$out/sf$sf-w$workers.log
@@ -96,6 +97,8 @@ for sf in "${sfs[@]}"; do
     # PDGF's own log carries the worker count line.
     pdgf_log=$run/Tools/PDGF/logs/pdgf.log
     if ! grep -h "Worker count" "$log" "$pdgf_log" 2>/dev/null | grep -q "Worker count.*\b$workers\b"; then
+        tail -40 "$log" >&2
+        [ ! -f "$pdgf_log" ] || tail -40 "$pdgf_log" >&2
         echo "PDGF did not report 'Worker count' $workers for SF $sf (see $log)" >&2
         exit 1
     fi

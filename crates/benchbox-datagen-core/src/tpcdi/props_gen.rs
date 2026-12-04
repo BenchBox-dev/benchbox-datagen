@@ -5,110 +5,311 @@
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Props {
     pub(super) sf: f64,
+    pub(super) first_batch_date_start: f64,
+    pub(super) t_hist_begin_date: f64,
+    pub(super) one_day_in_milliseconds: f64,
+    pub(super) dm_begin_date: f64,
+    pub(super) fw_begin_date: f64,
+    pub(super) fw_sec_begin_date: f64,
+    pub(super) cm_begin_date: f64,
+    pub(super) one_quarter_in_milliseconds: f64,
+    pub(super) cm_scaling: f64,
+    pub(super) cm_final_row_count: f64,
+    pub(super) a_insert_pct: f64,
+    pub(super) a_scaling: f64,
+    pub(super) c_mmin_historical_size: f64,
+    pub(super) c_insert_pct: f64,
+    pub(super) c_scaling: f64,
+    pub(super) cm_rows_per_update: f64,
+    pub(super) cm_update_last_id: f64,
+    pub(super) wh_hist_updates_last_id: f64,
     pub(super) date_begin_date: f64,
     pub(super) date_end_date: f64,
-    pub(super) one_day_in_milliseconds: f64,
-    pub(super) first_batch_date_start: f64,
     pub(super) first_batch_date_end: f64,
     pub(super) number_of_incremental_batches: f64,
     pub(super) hr_scaling: f64,
     pub(super) percent_null: f64,
     pub(super) hr_broker_scale: f64,
+    pub(super) cm_end_date: f64,
+    pub(super) cm_historical_size: f64,
     pub(super) c_field_update_pct: f64,
     pub(super) cm_acct_c_tier_err_pct: f64,
-    pub(super) cm_scaling: f64,
-    pub(super) cm_final_row_count: f64,
-    pub(super) c_insert_pct: f64,
-    pub(super) c_scaling: f64,
-    pub(super) a_scaling: f64,
-    pub(super) cm_rows_per_update: f64,
-    pub(super) a_insert_pct: f64,
-    pub(super) c_mmin_historical_size: f64,
-    pub(super) cm_update_last_id: f64,
-    pub(super) cm_historical_size: f64,
+    pub(super) cm_acct_dob_err_pct: f64,
     pub(super) c_historical_size: f64,
     pub(super) c_update_pct: f64,
     pub(super) c_inact_pct: f64,
     pub(super) c_min_update_size: f64,
     pub(super) c_update_last_id: f64,
+    pub(super) a_field_update_pct: f64,
+    pub(super) a_update_pct: f64,
+    pub(super) a_inact_pct: f64,
     pub(super) p_hist_scaling: f64,
     pub(super) p_new_pct: f64,
     pub(super) p_match_pct: f64,
     pub(super) p_inc_scaling: f64,
     pub(super) p_updated_pct: f64,
     pub(super) p_deleted_pct: f64,
+    pub(super) fw_end_date: f64,
+    pub(super) fwsp_rating_err_pct: f64,
+    pub(super) fwcmp_scaling: f64,
+    pub(super) fw_quarters: f64,
+    pub(super) fwcm_ps_per_quarter: f64,
+    pub(super) fw_cmp_hist_size: f64,
+    pub(super) fw_cmp_new_percentage: f64,
+    pub(super) fw_cmp_change_percentage: f64,
+    pub(super) fw_cmp_delete_percentage: f64,
+    pub(super) fw_cmp_min_update_size: f64,
+    pub(super) fw_cmp_update_last_id: f64,
+    pub(super) fwcik_pct: f64,
+    pub(super) fwsec_scaling: f64,
+    pub(super) fwse_cs_per_quarter: f64,
+    pub(super) fw_sec_hist_size: f64,
+    pub(super) fw_sec_min_update_size: f64,
+    pub(super) fw_sec_update_last_id: f64,
+    pub(super) fw_fin_hist_size: f64,
+    pub(super) fw_fin_new_percentage: f64,
+    pub(super) fw_fin_change_percentage: f64,
+    pub(super) fw_fin_delete_percentage: f64,
+    pub(super) fw_fin_min_update_size: f64,
+    pub(super) fw_fin_update_last_id: f64,
+    pub(super) dm_end_date: f64,
+    pub(super) dm_updates_count_hist: f64,
+    pub(super) dm_size: f64,
+    pub(super) dm_min_update_size: f64,
+    pub(super) dm_update_last_id: f64,
+    pub(super) wh_hist_begin_date: f64,
+    pub(super) wh_hist_end_date: f64,
+    pub(super) wh_begin_date: f64,
+    pub(super) wh_end_date: f64,
+    pub(super) wh_scaling_h: f64,
+    pub(super) wh_size_hist: f64,
+    pub(super) wh_rows_per_update: f64,
+    pub(super) wh_active_pct: f64,
+    pub(super) t_hist_end_date: f64,
+    pub(super) tlb_perc: f64,
+    pub(super) tls_perc: f64,
+    pub(super) tmb_perc: f64,
+    pub(super) tms_perc: f64,
+    pub(super) tlbcncl_ratio: f64,
+    pub(super) t_charge_invalid_ratio: f64,
+    pub(super) t_comm_invalid_ratio: f64,
+    pub(super) t_hist_scaling: f64,
+    pub(super) ts_update_count: f64,
+    pub(super) ts_trades_per_day: f64,
+    pub(super) ts_hist_size: f64,
+    pub(super) ts_new_percentage: f64,
+    pub(super) ts_change_percentage: f64,
+    pub(super) ts_delete_percentage: f64,
+    pub(super) ts_min_update_size: f64,
+    pub(super) ts_update_last_id: f64,
 }
 
 impl Props {
     pub(super) fn new(sf: f64) -> Self {
-        let date_begin_date = -631152000000.0;
-        let date_end_date = 1609459200000.0;
-        let one_day_in_milliseconds = 86400000.0;
-        let first_batch_date_start = 1499385600000.0;
-        let first_batch_date_end = 1499472000000.0;
-        let number_of_incremental_batches = 2.0;
-        let hr_scaling = 5.0;
-        let percent_null = 0.05;
-        let hr_broker_scale = 0.3;
-        let c_field_update_pct = 0.2;
-        let cm_acct_c_tier_err_pct = 0.001;
-        let cm_scaling = 5.0;
-        let cm_final_row_count = (cm_scaling * sf).floor();
-        let c_insert_pct = 0.7;
-        let c_scaling = 0.005;
-        let a_scaling = 0.01;
-        let cm_rows_per_update = ((1.0 - c_insert_pct) * c_scaling * sf + (a_scaling * sf)).ceil();
-        let a_insert_pct = 0.7;
-        let c_mmin_historical_size = ((1.0 - a_insert_pct) * a_scaling * sf).floor();
-        let cm_update_last_id =
+        let first_batch_date_start: f64 = 1499385600000.0;
+        let t_hist_begin_date: f64 = 1341619200000.0;
+        let one_day_in_milliseconds: f64 = 86400000.0;
+        let dm_begin_date: f64 = 1436227200000.0 - one_day_in_milliseconds;
+        let fw_begin_date: f64 = -94694400000.0;
+        let fw_sec_begin_date: f64 = -86918400000.0;
+        let cm_begin_date: f64 = 1183766400000.0;
+        let one_quarter_in_milliseconds: f64 = 7889400000.0;
+        let cm_scaling: f64 = 5.0;
+        let cm_final_row_count: f64 = (cm_scaling * sf).floor();
+        let a_insert_pct: f64 = 0.7;
+        let a_scaling: f64 = 0.01;
+        let c_mmin_historical_size: f64 = ((1.0 - a_insert_pct) * a_scaling * sf).floor();
+        let c_insert_pct: f64 = 0.7;
+        let c_scaling: f64 = 0.005;
+        let cm_rows_per_update: f64 =
+            ((1.0 - c_insert_pct) * c_scaling * sf + (a_scaling * sf)).ceil();
+        let cm_update_last_id: f64 =
             ((cm_final_row_count - c_mmin_historical_size) / cm_rows_per_update).floor();
-        let cm_historical_size =
+        let wh_hist_updates_last_id: f64 = (cm_update_last_id).floor();
+        let date_begin_date: f64 = -631152000000.0;
+        let date_end_date: f64 = 1609459200000.0;
+        let first_batch_date_end: f64 = 1499472000000.0;
+        let number_of_incremental_batches: f64 = 2.0;
+        let hr_scaling: f64 = 5.0;
+        let percent_null: f64 = 0.05;
+        let hr_broker_scale: f64 = 0.3;
+        let cm_end_date: f64 = first_batch_date_end;
+        let cm_historical_size: f64 =
             (cm_final_row_count - (cm_rows_per_update * cm_update_last_id)).floor();
-        let c_historical_size = cm_historical_size;
-        let c_update_pct = 0.2;
-        let c_inact_pct = 0.1;
-        let c_min_update_size = c_scaling * sf;
-        let c_update_last_id = cm_update_last_id + number_of_incremental_batches;
-        let p_hist_scaling = 5.0;
-        let p_new_pct = 0.3;
-        let p_match_pct = 0.25;
-        let p_inc_scaling = c_scaling / p_match_pct;
-        let p_updated_pct = 0.4;
-        let p_deleted_pct = 1.0 - p_new_pct - p_updated_pct;
+        let c_field_update_pct: f64 = 0.2;
+        let cm_acct_c_tier_err_pct: f64 = 0.001;
+        let cm_acct_dob_err_pct: f64 = 0.001;
+        let c_historical_size: f64 = cm_historical_size;
+        let c_update_pct: f64 = 0.2;
+        let c_inact_pct: f64 = 0.1;
+        let c_min_update_size: f64 = c_scaling * sf;
+        let c_update_last_id: f64 = cm_update_last_id + number_of_incremental_batches;
+        let a_field_update_pct: f64 = 0.2;
+        let a_update_pct: f64 = 0.2;
+        let a_inact_pct: f64 = 0.1;
+        let p_hist_scaling: f64 = 5.0;
+        let p_new_pct: f64 = 0.3;
+        let p_match_pct: f64 = 0.25;
+        let p_inc_scaling: f64 = c_scaling / p_match_pct;
+        let p_updated_pct: f64 = 0.4;
+        let p_deleted_pct: f64 = 1.0 - p_new_pct - p_updated_pct;
+        let fw_end_date: f64 = first_batch_date_end;
+        let fwsp_rating_err_pct: f64 = 0.1;
+        let fwcmp_scaling: f64 = 0.5;
+        let fw_quarters: f64 = ((fw_end_date - fw_begin_date) / one_quarter_in_milliseconds).ceil();
+        let fwcm_ps_per_quarter: f64 = (fwcmp_scaling * sf / fw_quarters).floor();
+        let fw_cmp_hist_size: f64 =
+            fwcmp_scaling * sf - ((fw_quarters - 1.0) * fwcm_ps_per_quarter);
+        let fw_cmp_new_percentage: f64 = 97.0;
+        let fw_cmp_change_percentage: f64 = 1.0;
+        let fw_cmp_delete_percentage: f64 = 2.0;
+        let fw_cmp_min_update_size: f64 = fwcm_ps_per_quarter;
+        let fw_cmp_update_last_id: f64 = fw_quarters - 1.0;
+        let fwcik_pct: f64 = 0.5;
+        let fwsec_scaling: f64 = 0.8;
+        let fwse_cs_per_quarter: f64 = (fwsec_scaling * sf / (fw_quarters - 1.0)).floor();
+        let fw_sec_hist_size: f64 =
+            fwsec_scaling * sf - ((fw_quarters - 2.0) * fwse_cs_per_quarter);
+        let fw_sec_min_update_size: f64 = fwse_cs_per_quarter;
+        let fw_sec_update_last_id: f64 = fw_quarters - 1.0;
+        let fw_fin_hist_size: f64 = 1.0;
+        let fw_fin_new_percentage: f64 = 100.0;
+        let fw_fin_change_percentage: f64 = 0.0;
+        let fw_fin_delete_percentage: f64 = 0.0;
+        let fw_fin_min_update_size: f64 = 1.0;
+        let fw_fin_update_last_id: f64 = fw_quarters - 1.0;
+        let dm_end_date: f64 = first_batch_date_end - one_day_in_milliseconds;
+        let dm_updates_count_hist: f64 = (((dm_end_date as i64) - (dm_begin_date as i64))
+            / (one_day_in_milliseconds as i64)) as f64;
+        let dm_size: f64 = dm_updates_count_hist * fwsec_scaling * sf;
+        let dm_min_update_size: f64 = 1.0;
+        let dm_update_last_id: f64 = dm_updates_count_hist + number_of_incremental_batches - 1.0;
+        let wh_hist_begin_date: f64 = t_hist_begin_date;
+        let wh_hist_end_date: f64 = first_batch_date_end;
+        let wh_begin_date: f64 = first_batch_date_end;
+        let wh_end_date: f64 =
+            first_batch_date_end + one_day_in_milliseconds * number_of_incremental_batches;
+        let wh_scaling_h: f64 = 300.0;
+        let wh_size_hist: f64 = (wh_scaling_h * sf).floor();
+        let wh_rows_per_update: f64 = (wh_size_hist / (wh_hist_updates_last_id + 1.0)).ceil();
+        let wh_active_pct: f64 = 0.8;
+        let t_hist_end_date: f64 = first_batch_date_end;
+        let tlb_perc: f64 = 0.30;
+        let tls_perc: f64 = 0.30;
+        let tmb_perc: f64 = 0.20;
+        let tms_perc: f64 = 1.0 - tlb_perc - tls_perc - tmb_perc;
+        let tlbcncl_ratio: f64 = 0.1;
+        let t_charge_invalid_ratio: f64 = 0.0001;
+        let t_comm_invalid_ratio: f64 = 0.0001;
+        let t_hist_scaling: f64 = 130.0;
+        let ts_update_count: f64 = (((t_hist_end_date as i64) - (t_hist_begin_date as i64))
+            / (one_day_in_milliseconds as i64)) as f64;
+        let ts_trades_per_day: f64 = ((t_hist_scaling * sf) / ts_update_count).ceil();
+        let ts_hist_size: f64 = ts_trades_per_day;
+        let ts_new_percentage: f64 = (tlb_perc + tmb_perc) * 100.0;
+        let ts_change_percentage: f64 = 0.0;
+        let ts_delete_percentage: f64 = (tls_perc + tms_perc) * 100.0;
+        let ts_min_update_size: f64 = ts_trades_per_day;
+        let ts_update_last_id: f64 = ts_update_count - 1.0 + number_of_incremental_batches;
         Self {
             sf,
+            first_batch_date_start,
+            t_hist_begin_date,
+            one_day_in_milliseconds,
+            dm_begin_date,
+            fw_begin_date,
+            fw_sec_begin_date,
+            cm_begin_date,
+            one_quarter_in_milliseconds,
+            cm_scaling,
+            cm_final_row_count,
+            a_insert_pct,
+            a_scaling,
+            c_mmin_historical_size,
+            c_insert_pct,
+            c_scaling,
+            cm_rows_per_update,
+            cm_update_last_id,
+            wh_hist_updates_last_id,
             date_begin_date,
             date_end_date,
-            one_day_in_milliseconds,
-            first_batch_date_start,
             first_batch_date_end,
             number_of_incremental_batches,
             hr_scaling,
             percent_null,
             hr_broker_scale,
+            cm_end_date,
+            cm_historical_size,
             c_field_update_pct,
             cm_acct_c_tier_err_pct,
-            cm_scaling,
-            cm_final_row_count,
-            c_insert_pct,
-            c_scaling,
-            a_scaling,
-            cm_rows_per_update,
-            a_insert_pct,
-            c_mmin_historical_size,
-            cm_update_last_id,
-            cm_historical_size,
+            cm_acct_dob_err_pct,
             c_historical_size,
             c_update_pct,
             c_inact_pct,
             c_min_update_size,
             c_update_last_id,
+            a_field_update_pct,
+            a_update_pct,
+            a_inact_pct,
             p_hist_scaling,
             p_new_pct,
             p_match_pct,
             p_inc_scaling,
             p_updated_pct,
             p_deleted_pct,
+            fw_end_date,
+            fwsp_rating_err_pct,
+            fwcmp_scaling,
+            fw_quarters,
+            fwcm_ps_per_quarter,
+            fw_cmp_hist_size,
+            fw_cmp_new_percentage,
+            fw_cmp_change_percentage,
+            fw_cmp_delete_percentage,
+            fw_cmp_min_update_size,
+            fw_cmp_update_last_id,
+            fwcik_pct,
+            fwsec_scaling,
+            fwse_cs_per_quarter,
+            fw_sec_hist_size,
+            fw_sec_min_update_size,
+            fw_sec_update_last_id,
+            fw_fin_hist_size,
+            fw_fin_new_percentage,
+            fw_fin_change_percentage,
+            fw_fin_delete_percentage,
+            fw_fin_min_update_size,
+            fw_fin_update_last_id,
+            dm_end_date,
+            dm_updates_count_hist,
+            dm_size,
+            dm_min_update_size,
+            dm_update_last_id,
+            wh_hist_begin_date,
+            wh_hist_end_date,
+            wh_begin_date,
+            wh_end_date,
+            wh_scaling_h,
+            wh_size_hist,
+            wh_rows_per_update,
+            wh_active_pct,
+            t_hist_end_date,
+            tlb_perc,
+            tls_perc,
+            tmb_perc,
+            tms_perc,
+            tlbcncl_ratio,
+            t_charge_invalid_ratio,
+            t_comm_invalid_ratio,
+            t_hist_scaling,
+            ts_update_count,
+            ts_trades_per_day,
+            ts_hist_size,
+            ts_new_percentage,
+            ts_change_percentage,
+            ts_delete_percentage,
+            ts_min_update_size,
+            ts_update_last_id,
         }
     }
 }

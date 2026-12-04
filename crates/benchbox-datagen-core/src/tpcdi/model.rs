@@ -34,6 +34,8 @@ pub(super) struct UpdateDef {
 #[derive(Debug)]
 pub(super) struct FieldDef {
     pub(super) name: &'static str,
+    /// The field's `size`: fixed-width output pads values to it.
+    pub(super) size: usize,
     /// Share of updates that change this field, as PDGF reads it (see the design note).
     pub(super) update_percentage: Num,
     pub(super) generator: Gen,
@@ -51,12 +53,38 @@ pub(super) enum Choose {
     SameChoiceAs,
     Random,
     GlobalUnique,
+    /// A field of the same row, regenerated for the state of its id at the update it was
+    /// created in (`from="atInsert"`).
+    IntraTupel,
+    /// `relativeUnique_withoutDeletedInNextUpdate`: each row of an update takes a different
+    /// id of the ones that stay for the next update too.
+    UniqueWithoutNextDeleted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TimeFrame {
     Unset,
-    SameTimeFrame,
+    /// The update of the referencing field (`sameTimeFrame`).
+    Same,
+    /// Always the historical part (update 0).
+    Historical,
+    /// The update `offset + floor(own update * ratio)`, the ratio being the referenced
+    /// table's updates over this table's (`relativeTimeFrame`).
+    Relative,
+    /// The update the id was created in (`atInsert`).
+    AtInsert,
+    /// The TPC-DI `Trade-FinWireSecMapping`: the securities update that covers the day.
+    TradeSecurities,
+    /// The TPC-DI `DailyMarket-FinWireSecMapping`: the securities update behind the day's
+    /// market data.
+    MarketSecurities,
+}
+
+/// The historical part of a `DateTimeGenerator` over an update table.
+pub(super) struct Historical {
+    pub(super) updates: Num,
+    pub(super) start: Num,
+    pub(super) end: Num,
 }
 
 /// A `ReferenceGenerator` (or the TPC-DI plugin subclass that also reports whether the
@@ -91,8 +119,12 @@ pub(super) enum Gen {
         dict: Dict,
         disable_rng: bool,
     },
+    /// With `same_choice_as` the null decision is taken from another field's generator
+    /// (the one carrying that `id`) instead of drawing one.
     Null {
         probability: Num,
+        same_choice_as: Option<(usize, &'static str)>,
+        id: Option<&'static str>,
         inner: &'static Gen,
     },
     RandomAString {
@@ -115,6 +147,8 @@ pub(super) enum Gen {
         format: &'static str,
         fixed_step: bool,
         disable_rng: bool,
+        /// The first updates (`historicalUpdateIDsCount` of them) cover their own date range.
+        historical: Option<Historical>,
     },
     DetailFromDate {
         field: usize,
@@ -135,8 +169,41 @@ pub(super) enum Gen {
     Sequential {
         subs: &'static [Gen],
     },
+    /// With `same_choice_as` the choice is the one another field's probability generator (the
+    /// one carrying that `id`) made for this row, and nothing is drawn.
     Probability {
         choices: &'static [(Num, Gen)],
+        same_choice_as: Option<(usize, &'static str)>,
+        id: Option<&'static str>,
+    },
+    /// The TPC-DI `TradeSourceTradeTypeGenerator`: a new row is a buy, a deleted row a sell,
+    /// the limit or market kind chosen by one draw. `choices` are limit buy, limit sell,
+    /// market buy and market sell.
+    TradeType {
+        choices: &'static [(Num, Gen)],
+        id: Option<&'static str>,
+    },
+    /// PDGF's `ActionDeleteIsAlsoUpdateGenerator`: a deleted row reseeds the stream from its
+    /// first draw, so it gets a new value instead of the one its insert had.
+    ActionDeleteIsAlsoUpdate {
+        inner: &'static Gen,
+    },
+    /// PDGF's `GlobalRowGenerator`: the row's position over all updates.
+    GlobalRow,
+    /// The TPC-DI `GlobalRowIDOfInsertGenerator`: the global row of the insert of the row's id.
+    GlobalRowOfInsert,
+    /// `FormulaGenerator` over `getGlobalRowID() * 4 + add`: a sequence number with four
+    /// slots per global row.
+    GlobalRowDsn {
+        add: i64,
+    },
+    /// PDGF's `AddRandomSecondsGenerator`: another field's date plus a random number of
+    /// seconds in `[min_millis, max_millis]`.
+    AddRandomSeconds {
+        field: usize,
+        format: &'static str,
+        min_millis: i64,
+        max_millis: i64,
     },
     UpperLower {
         mode: CaseMode,
@@ -147,13 +214,97 @@ pub(super) enum Gen {
     ProspectAgencyId {
         field: usize,
     },
-    /// The TPC-DI action label (`NEW`, `UPDCUST`, `INACT`) of the row's update.
-    UpdateAction,
-    /// A generator no ported table needs yet; fails if it is ever run.
-    Unsupported(&'static str),
+    /// PDGF's `UpdateActionTypeGenerator`: a label for new, changed or deleted rows.
+    UpdateAction {
+        labels: [&'static str; 3],
+    },
+    /// The TPC-DI action label of the row's update. Labels are in the order new, changed and
+    /// deleted customer, then added, updated and closed account.
+    CustMgmtAction {
+        labels: [&'static str; 6],
+    },
+    /// PDGF's `CDCSequenceGenerator`: the row's position in the table over all updates.
+    CdcSequence,
+    /// `Account.ca_c_id`: the customer the account belongs to.
+    CustomerId,
+    /// `WatchHistory.w_c_id`: the customer of the watch.
+    WatchCustomer,
+    /// `WatchHistory.w_s_symb`: the symbol of the security of the watch.
+    WatchSymbol {
+        table: &'static str,
+        field: &'static str,
+    },
+    /// `Customer.c_dob`: a birthday relative to the batch date of the row's batch.
+    Birthday {
+        table: &'static str,
+        field: &'static str,
+        error_rate: Num,
+        format: &'static str,
+    },
+    /// `Customer.c_email_*`: `first.[middle.]last@provider` from the row's name fields.
+    CustomerEmail {
+        dict: Dict,
+        l_name: usize,
+        f_name: usize,
+        m_name: usize,
+    },
+    /// `Account.ca_b_id`: the id of a random HR employee holding the broker job.
+    RandomBroker {
+        table: &'static str,
+        field: &'static str,
+    },
     /// The TPC-DI plugin generator for `HR.employeejobcode`.
     HrJobId {
         broker_scale: Num,
+    },
+    /// PDGF's `PaddingGenerator`: pads (or cuts) the child's text to `size` characters. The
+    /// child's number, if any, is kept for readers of the plain value.
+    Padding {
+        size: Num,
+        character: char,
+        pad_to_left: bool,
+        inner: &'static Gen,
+    },
+    /// PDGF's `DoubleGenerator`; with `places` the value is rounded and kept as a scaled integer.
+    Double {
+        min: Num,
+        max: Num,
+        places: Option<u32>,
+    },
+    /// PDGF's `ComputeGenerator`: `left operator right` over the children's plain values.
+    Compute {
+        operator: char,
+        left: &'static Gen,
+        right: &'static Gen,
+        places: Option<u32>,
+    },
+    /// PDGF's `ConvertNumberToStringGenerator`: the child's number written in the digits of
+    /// `characters`, `size` places wide.
+    ConvertNumber {
+        size: Num,
+        characters: &'static str,
+        inner: &'static Gen,
+    },
+    /// PDGF's `PermutationReferenceGenerator`: every row of an update takes a different
+    /// existing row of the referenced update table.
+    PermutationReference {
+        table: &'static str,
+        field: &'static str,
+    },
+    /// The TPC-DI plugin's `FinwirePTSGenerator`: the timestamp of a row of a quarter's file.
+    FinwirePts {
+        reference: Option<(&'static str, &'static str)>,
+        start: Num,
+        end: Num,
+        format: &'static str,
+        update_id_offset: Num,
+    },
+    /// The TPC-DI plugin's `FoundingDateGenerator`: a date from `start` to a year before the
+    /// row's `PTS`.
+    FoundingDate {
+        field: usize,
+        start: i64,
+        format: &'static str,
     },
 }
 

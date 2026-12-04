@@ -58,6 +58,22 @@ pub(super) const fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
+/// `Calendar.add(Calendar.MONTH, months)` in UTC: the same day of the month (cut back to the
+/// month's last day when it is shorter) and time of day.
+pub(super) fn add_months(millis: i64, months: i64) -> i64 {
+    let civil = Civil::from_millis(millis);
+    let index = civil.year * 12 + civil.month - 1 + months;
+    let (year, month) = (index.div_euclid(12), index.rem_euclid(12) + 1);
+    let first = days_from_civil(year, month, 1);
+    let last = days_from_civil(
+        index.div_euclid(12) + i64::from(month == 12),
+        month % 12 + 1,
+        1,
+    ) - 1;
+    let day = (first + civil.day - 1).min(last);
+    day * MILLIS_PER_DAY + millis.rem_euclid(MILLIS_PER_DAY)
+}
+
 /// A broken-down UTC instant.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Civil {
@@ -204,9 +220,74 @@ fn push_padded(out: &mut String, value: i64, width: usize) {
     write!(out, "{value:0width$}").expect("writing to a String cannot fail");
 }
 
+/// PDGF's `NumberUtils.pow(10, places)`.
+pub(super) fn pow10(places: u32) -> i64 {
+    10i64.pow(places)
+}
+
+/// `NumberUtils.doubleToScaledLongFast(num, places, HALF_EVEN)`: PDGF's default rounding.
+/// A value whose scaled integer part is even rounds up only past one half; an odd one is
+/// rounded half up (`Math.round`), so ties go to the even neighbour.
+pub(super) fn scaled_long_half_even(num: f64, places: u32) -> i64 {
+    let pow = pow10(places) as f64;
+    let negative = num < 0.0;
+    let scaled = if negative { -num * pow } else { num * pow };
+    let floored = scaled.floor();
+    let result = if (scaled as i64) & 1 == 0 {
+        if scaled - floored > 0.5 {
+            (floored + 1.0) as i64
+        } else {
+            floored as i64
+        }
+    } else {
+        (floored + if scaled - floored >= 0.5 { 1.0 } else { 0.0 }) as i64
+    };
+    if negative { -result } else { result }
+}
+
+/// `NumberUtils.longToNumberWithDecimalPlaces`: a scaled integer written with its decimal
+/// point, at least one digit before it.
+pub(super) fn decimal_text(value: i64, places: u32) -> String {
+    if places == 0 {
+        return value.to_string();
+    }
+    let digits = value.unsigned_abs().to_string();
+    let places = places as usize;
+    let mut out = String::with_capacity(digits.len() + places + 3);
+    if value < 0 {
+        out.push('-');
+    }
+    if digits.len() <= places {
+        out.push_str("0.");
+        out.extend(std::iter::repeat_n('0', places - digits.len()));
+        out.push_str(&digits);
+    } else {
+        let (whole, fraction) = digits.split_at(digits.len() - places);
+        out.push_str(whole);
+        out.push('.');
+        out.push_str(fraction);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn months_are_added_like_a_calendar_does() {
+        let at = |y, m, d| days_from_civil(y, m, d) * MILLIS_PER_DAY;
+        assert_eq!(add_months(at(1967, 4, 1), 3), at(1967, 7, 1));
+        assert_eq!(add_months(at(1967, 11, 1), 3), at(1968, 2, 1));
+        // A day past the end of a shorter month is cut back to that month's last day.
+        assert_eq!(add_months(at(2020, 1, 31), 1), at(2020, 2, 29));
+        assert_eq!(add_months(at(2021, 1, 31), 1), at(2021, 2, 28));
+        assert_eq!(add_months(at(2021, 3, 1), -3), at(2020, 12, 1));
+        assert_eq!(
+            add_months(at(2021, 3, 1) + 5_000, 1),
+            at(2021, 4, 1) + 5_000
+        );
+    }
 
     fn fmt(pattern: &str, millis: i64) -> String {
         let mut out = String::new();
@@ -253,5 +334,27 @@ mod tests {
     fn unsupported_letters_are_rejected() {
         assert!(DatePattern::parse("yyyy-DDD").is_err());
         assert!(DatePattern::parse("'open").is_err());
+    }
+
+    #[test]
+    fn scaled_longs_round_half_even_in_pdgfs_fast_form() {
+        // An even integer part rounds up only past one half, an odd one at one half.
+        assert_eq!(scaled_long_half_even(2.5, 0), 2);
+        assert_eq!(scaled_long_half_even(3.5, 0), 4);
+        assert_eq!(scaled_long_half_even(2.500_1, 0), 3);
+        assert_eq!(scaled_long_half_even(0.125, 2), 12);
+        assert_eq!(scaled_long_half_even(-0.126, 2), -13);
+        assert_eq!(scaled_long_half_even(0.0, 2), 0);
+    }
+
+    #[test]
+    fn decimals_keep_a_digit_before_the_point() {
+        assert_eq!(decimal_text(1234, 2), "12.34");
+        assert_eq!(decimal_text(5, 2), "0.05");
+        assert_eq!(decimal_text(55, 2), "0.55");
+        assert_eq!(decimal_text(0, 2), "0.00");
+        assert_eq!(decimal_text(-5, 2), "-0.05");
+        assert_eq!(decimal_text(-1234, 2), "-12.34");
+        assert_eq!(decimal_text(77, 0), "77");
     }
 }

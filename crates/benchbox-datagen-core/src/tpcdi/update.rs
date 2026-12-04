@@ -8,13 +8,49 @@
 //! function of the table seed, so any row's history can be recomputed on its own.
 
 use super::permutation::Permutation;
-use super::rng::{PdgfDefaultRandom, field_seed, row_seed, update_seed};
+use super::rng::{PdgfDefaultRandom, field_seed, hash, row_seed, update_seed};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Action {
     New,
     Change,
     Delete,
+}
+
+/// What a TPC-DI customer or account update does, which is finer than [`Action`]: the
+/// action label of `CustMgmtUpdateActionTypeGenerator` follows it (PDGF's
+/// `CustomerAccountBlackBox.CaACTION`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CaAction {
+    New,
+    UpdCust,
+    Inact,
+    AddAcct,
+    UpdAcct,
+    CloseAcct,
+}
+
+impl CaAction {
+    /// The position of this action's label in a `CustMgmtAction` label list.
+    pub(super) fn label_index(self) -> usize {
+        match self {
+            Self::New => 0,
+            Self::UpdCust => 1,
+            Self::Inact => 2,
+            Self::AddAcct => 3,
+            Self::UpdAcct => 4,
+            Self::CloseAcct => 5,
+        }
+    }
+
+    /// The action of an account row for the action of its update.
+    pub(super) fn of_account(action: Action) -> Self {
+        match action {
+            Action::New => Self::AddAcct,
+            Action::Change => Self::UpdAcct,
+            Action::Delete => Self::CloseAcct,
+        }
+    }
 }
 
 /// The last action that touched an id as of some update, and the update it happened in.
@@ -32,6 +68,11 @@ pub(super) struct Upd {
     pub(super) action: Action,
     pub(super) update_id: i32,
     pub(super) field_update_ids: Option<Vec<i32>>,
+    /// Set for the updates of `Account` and of `CustomerMgmt` rows.
+    pub(super) ca_action: Option<CaAction>,
+    /// Rows the scheduler writes in this update; spread generators divide the update's time
+    /// range among them. Zero when the update is not scheduled as a whole.
+    pub(super) rows_this_update: i64,
 }
 
 /// A chain of permutations in which each generation removes the ids it deletes from the
@@ -57,7 +98,7 @@ pub(super) struct Inverse {
 }
 
 impl GrowingOffsetPermutation {
-    fn new(
+    pub(super) fn new(
         totals: Vec<i64>,
         offsets: Vec<i64>,
         rng: &mut PdgfDefaultRandom,
@@ -102,6 +143,11 @@ impl GrowingOffsetPermutation {
                 return value + self.offset_sums[g_];
             }
         }
+    }
+
+    /// Ids deleted going into the generation after `generation`.
+    pub(super) fn offset(&self, generation: i32) -> i64 {
+        self.offsets[generation as usize]
     }
 
     pub(super) fn size(&self, generation: i32) -> i64 {
@@ -176,12 +222,24 @@ pub(super) struct UpdateBlackBox {
     deleted_per_update: i64,
     changed_per_update: i64,
     last_update_id: i32,
-    table_seed: i64,
     field_seeds: Vec<i64>,
     field_update_pcts: Vec<f64>,
     perm: GrowingOffsetPermutation,
     changed_offsets: Vec<i64>,
     all_new: bool,
+    /// Per update, the permutation that shuffles new, changed and deleted rows into the
+    /// order of the update's file.
+    update_lines: Vec<Permutation>,
+    /// Tables with their own black box (`DailyMarketBlackBox`) say how many rows each update
+    /// has; the row counts and the running totals the generators read come from here.
+    custom_rows: Option<CustomRows>,
+}
+
+/// Per update, the rows of an all-new table and the rows through that update.
+#[derive(Debug)]
+struct CustomRows {
+    rows: Vec<i64>,
+    through: Vec<i64>,
 }
 
 /// What `UpdateBlackBox.initialize` reads from the table definition.
@@ -238,6 +296,12 @@ impl UpdateBlackBox {
         changed_offsets[updates - 1] = offsets[updates - 2];
         let mut rng = PdgfDefaultRandom::new(p.table_seed);
         let perm = GrowingOffsetPermutation::new(totals, offsets, &mut rng)?;
+        let mut update_lines = Vec::with_capacity(updates);
+        for update in 0..updates {
+            let rows = if update == 0 { p.hist_rows } else { min };
+            let seed = 2i64.wrapping_add(hash(update as i64 + p.table_seed));
+            update_lines.push(Permutation::new(rows, &mut PdgfDefaultRandom::new(seed))?);
+        }
         let field_seeds = (0..p.field_update_percentages.len())
             .map(|f| field_seed(p.table_seed, f as i64))
             .collect();
@@ -248,24 +312,134 @@ impl UpdateBlackBox {
             deleted_per_update: deleted,
             changed_per_update: changed,
             last_update_id: p.last_update_id,
-            table_seed: p.table_seed,
             field_seeds,
             field_update_pcts: p.field_update_percentages,
             perm,
             changed_offsets,
             all_new: deleted == 0 && changed == 0,
+            update_lines,
+            custom_rows: None,
         })
+    }
+
+    /// An all-new table whose updates have the given numbers of rows (`DailyMarketBlackBox`).
+    /// Its largest id and row of an update are both the running total of rows through that
+    /// update, which is one past the true last row, so every later update's ids start one
+    /// further on.
+    pub(super) fn with_rows(mut self, rows: Vec<i64>) -> Result<Self, String> {
+        if !self.all_new || rows.len() != self.last_update_id as usize + 1 {
+            return Err("custom rows need an all-new table with a count per update".to_owned());
+        }
+        let mut through = Vec::with_capacity(rows.len());
+        let mut total = 0;
+        for &count in &rows {
+            total += count;
+            through.push(total);
+        }
+        self.custom_rows = Some(CustomRows { rows, through });
+        Ok(self)
     }
 
     pub(super) fn last_update_id(&self) -> i32 {
         self.last_update_id
     }
 
-    pub(super) fn table_seed(&self) -> i64 {
-        self.table_seed
+    pub(super) fn changed_ids_count(&self, update: i32) -> i64 {
+        if update == 0 {
+            0
+        } else {
+            self.changed_per_update
+        }
+    }
+
+    pub(super) fn deleted_ids_count(&self, update: i32) -> i64 {
+        if update == 0 {
+            0
+        } else {
+            self.deleted_per_update
+        }
+    }
+
+    /// `getChangedID`: the `index`th id changed by `update`.
+    pub(super) fn changed_id(&self, update: i32, index: i64) -> i64 {
+        self.perm
+            .permutation(index + self.perm_offset(update - 1), update - 1)
+    }
+
+    /// `getDeletedID`: the `index`th id deleted by `update`.
+    pub(super) fn deleted_id(&self, update: i32, index: i64) -> i64 {
+        self.perm.permutation(index, update - 1)
+    }
+
+    /// The deletions of an update are the first positions of the previous generation.
+    fn perm_offset(&self, generation: i32) -> i64 {
+        self.perm.offset(generation)
+    }
+
+    /// `getInternalPermutation`.
+    pub(super) fn internal_permutation(&self) -> &GrowingOffsetPermutation {
+        &self.perm
+    }
+
+    /// The row of `update`'s file that the new, changed or deleted slot at `position` fills
+    /// (`updateLinesPermutation`): the slots are new ids in order, then changed ids, then
+    /// deleted ids.
+    pub(super) fn line_slot(&self, update: i32, row: i64) -> i64 {
+        self.update_lines[update as usize].permutation(row)
+    }
+
+    /// The new or deleted id a row of an update is in `TradeSourceUpdateBlackBox`, which
+    /// alternates the two (new, deleted, new, ...) for as long as both last and then runs
+    /// on with the rest. Update 0 is all new ids.
+    pub(super) fn alternating_row(&self, update: i32, row: i64) -> (Action, i64) {
+        if update == 0 {
+            return (Action::New, self.new_id(0, row));
+        }
+        let deleted = self.deleted_ids_count(update);
+        if row < deleted * 2 {
+            if row % 2 == 0 {
+                (Action::New, self.new_id(update, row / 2))
+            } else {
+                (Action::Delete, self.deleted_id(update, (row - 1) / 2))
+            }
+        } else {
+            (Action::New, self.new_id(update, row - deleted))
+        }
+    }
+
+    /// `TradeSourceRowIDMappingProvider.getRowID` for the insert of `id`: its row in the
+    /// update that created it, then counted from the first row of the table.
+    pub(super) fn alternating_insert_row(&self, id: i64) -> Result<i64, String> {
+        let update = self.new_in_update(id)?;
+        if update == 0 {
+            return Ok(id);
+        }
+        let index = id - (self.max_id(update - 1) + 1);
+        let deleted = self.deleted_ids_count(update);
+        let row = if index * 2 < deleted * 2 {
+            index * 2
+        } else {
+            deleted + index
+        };
+        Ok(self.max_row_id(update - 1) + 1 + row)
+    }
+
+    /// `DefaultRowIDProvider.getRowID` for a table whose updates are all new ids: the row
+    /// an id occupies in its update.
+    pub(super) fn row_in_update(&self, id: i64, update: i32) -> Result<i64, String> {
+        if update == 0 {
+            return Ok(id);
+        }
+        if !self.all_new {
+            return Err("row ids are only derived for tables whose updates are all new".to_owned());
+        }
+        Ok(id - self.max_id(update - 1) - 1)
     }
 
     pub(super) fn rows_in_update(&self, update: i32) -> i64 {
+        if let Some(custom) = &self.custom_rows {
+            return custom.rows[update as usize];
+        }
         if update == 0 {
             self.hist_rows
         } else {
@@ -274,10 +448,24 @@ impl UpdateBlackBox {
     }
 
     pub(super) fn max_id(&self, update: i32) -> i64 {
+        if let Some(custom) = &self.custom_rows {
+            return custom.through[update as usize];
+        }
         self.hist_rows - 1 + self.new_per_update * i64::from(update)
     }
 
+    /// `getMaxRowID`: the last row of the table's output through `update`.
+    pub(super) fn max_row_id(&self, update: i32) -> i64 {
+        if let Some(custom) = &self.custom_rows {
+            return custom.through[update as usize];
+        }
+        self.hist_rows - 1 + self.min_new_rows * i64::from(update)
+    }
+
     pub(super) fn new_ids_count(&self, update: i32) -> i64 {
+        if let Some(custom) = &self.custom_rows {
+            return custom.rows[update as usize];
+        }
         if update == 0 {
             self.hist_rows
         } else {
@@ -369,6 +557,8 @@ impl UpdateBlackBox {
             action: at.action,
             update_id: at.update_id,
             field_update_ids: None,
+            ca_action: None,
+            rows_this_update: 0,
         })
     }
 
@@ -508,6 +698,26 @@ mod tests {
         .unwrap()
     }
 
+    /// A table with the given new, changed and deleted percentages.
+    fn table(
+        hist: i64,
+        min: i64,
+        last: i32,
+        (new, changed, deleted): (f64, f64, f64),
+    ) -> UpdateBlackBox {
+        UpdateBlackBox::new(UpdateParams {
+            hist_rows: hist,
+            min_update_size: min,
+            new_percentage: new,
+            change_percentage: changed,
+            delete_percentage: deleted,
+            last_update_id: last,
+            table_seed: 42,
+            field_update_percentages: vec![0.0],
+        })
+        .unwrap()
+    }
+
     #[test]
     fn ids_partition_into_new_changed_and_deleted_consistently() {
         let b = bb(100, 10, 3);
@@ -557,5 +767,42 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn alternating_rows_agree_with_the_rows_of_their_inserts() {
+        // Update 0 has 6 rows; each later update has 6, of which 3 are new and 3 deleted.
+        let ubb = table(6, 6, 8, (50.0, 0.0, 50.0));
+        let mut deleted_ids = std::collections::HashSet::new();
+        for update in 0..=8 {
+            for row in 0..6 {
+                let (action, id) = ubb.alternating_row(update, row);
+                let global = ubb.max_row_id(update - 1).max(-1) + 1 + row;
+                match action {
+                    Action::New => assert_eq!(ubb.alternating_insert_row(id).unwrap(), global),
+                    Action::Delete => {
+                        assert!(deleted_ids.insert(id), "id {id} is deleted twice");
+                        assert!(ubb.alternating_insert_row(id).unwrap() < global);
+                    }
+                    Action::Change => unreachable!("trades are never changed"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn custom_rows_run_ids_on_from_the_running_total() {
+        let ubb = table(1, 1, 2, (100.0, 0.0, 0.0))
+            .with_rows(vec![4, 3, 5])
+            .expect("an all-new table takes custom rows");
+        assert_eq!(
+            [ubb.rows_in_update(1), ubb.max_row_id(0), ubb.max_row_id(1)],
+            [3, 4, 7]
+        );
+        assert_eq!(
+            [ubb.new_id(0, 3), ubb.new_id(1, 0), ubb.new_id(2, 4)],
+            [3, 5, 12]
+        );
+        assert_eq!(ubb.row_in_update(ubb.new_id(2, 4), 2).unwrap(), 4);
     }
 }

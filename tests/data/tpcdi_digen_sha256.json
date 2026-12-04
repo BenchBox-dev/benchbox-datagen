@@ -5721,6 +5721,1912 @@
     "sha256": "ef3744f110986a5edb9753d2942875fa63d2f02ae5fc92ab303bd5c3025b5170",
     "rows": 11
    }
+  },
+  "100": {
+   "Batch1/BatchDate.txt": {
+    "sha256": "076ec481c3a1177700b154dadca287c0a3ef2e52528e9505a151b79268a9bc19",
+    "rows": 1
+   },
+   "Batch1/CashTransaction.txt": {
+    "sha256": "7eb0013fca940ba513526741dabb09ee972a3b956a4414be5f48b60a11d7a427",
+    "rows": 12030759
+   },
+   "Batch1/CashTransaction_audit.csv": {
+    "sha256": "4118d2235783899fcacea26a5ac28e666ac4239bd5b6396918797c4362d3b0ee",
+    "rows": 5
+   },
+   "Batch1/CustomerMgmt.xml": {
+    "sha256": "1a8159fe2a8c50e381821fc6862f9bde411ba01efa2e01d85888d169608aa473",
+    "rows": 10766079
+   },
+   "Batch1/CustomerMgmt_audit.csv": {
+    "sha256": "a8e8bd26b101d78b55d305e1d40ef5b039e84ede83365fd774723ad7f563b2aa",
+    "rows": 12
+   },
+   "Batch1/DailyMarket.txt": {
+    "sha256": "fee4588bdac48c4453a91cb52e63b10c57fb9a218ecbd38e4fab425c2e6a302a",
+    "rows": 54542180
+   },
+   "Batch1/DailyMarket_audit.csv": {
+    "sha256": "9a5bafbb4a23634125793ac8296f9b7422212a4b518334d456519f4f49c19975",
+    "rows": 2
+   },
+   "Batch1/Date.txt": {
+    "sha256": "a84341b9e6d9c732b5104956b7d8da7966a01cdba3371736266d7cbb92412daa",
+    "rows": 25933
+   },
+   "Batch1/Date_audit.csv": {
+    "sha256": "ce6d0cc52e4e381201abb22cbc43a68408dd3f948f3546a174f158bc629548c8",
+    "rows": 1
+   },
+   "Batch1/FINWIRE1967Q1": {
+    "sha256": "3a9c0f138d81d678b3315984e785b5db12873ad98d735792234da6cb3ea5f284",
+    "rows": 308
+   },
+   "Batch1/FINWIRE1967Q1_audit.csv": {
+    "sha256": "fc36f80c1c7ee10d62610afc115909ce5152410de07b1a804940d7651255aba6",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1967Q2": {
+    "sha256": "8640eee542118b2d97d66a17f4c000dfb06f8ebe46a53e37b4785ae7de78ccab",
+    "rows": 958
+   },
+   "Batch1/FINWIRE1967Q2_audit.csv": {
+    "sha256": "8cfbc0ac2ec05bdf51ff0f703fdb19f33d58e8843187dc51981f69386e24dfce",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1967Q3": {
+    "sha256": "4dd1daea09235252c787b55b7ceb745658ae89258ac0472f09a28affc5234796",
+    "rows": 1186
+   },
+   "Batch1/FINWIRE1967Q3_audit.csv": {
+    "sha256": "6c7a36124b8faa937190c66303c983c5ccf3b63c67b8f80831977f6a24d89140",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1967Q4": {
+    "sha256": "e698e018b17d103f2ab64ea0441b83e5d1c7c3bb95c9b850f25966b346d7c8a9",
+    "rows": 1422
+   },
+   "Batch1/FINWIRE1967Q4_audit.csv": {
+    "sha256": "664cb33f3b2ebb3347812af717926b2a99ac742f06bfa8ba8eda81bb9e8195c8",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1968Q1": {
+    "sha256": "8469eec100dc9a3c2375f08cb116582fed8532b561c0c9747e8cd5b61fdfc72f",
+    "rows": 1658
+   },
+   "Batch1/FINWIRE1968Q1_audit.csv": {
+    "sha256": "744371b34901cd366e55f824b6f83d17fb4ca6e54375e1b31bb20a718750f0d0",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1968Q2": {
+    "sha256": "d59fe53f7b111e76e893d98165ba666dba8ec72647a1bb7c690206e1ee02497b",
+    "rows": 1894
+   },
+   "Batch1/FINWIRE1968Q2_audit.csv": {
+    "sha256": "5266bd911160dff4f56e9402205f53ea191918277495159e97a5811f32ac73e6",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1968Q3": {
+    "sha256": "da478542d29d905223c4a0143d3d733a7f4b3c8347a6653196fe6f96762dc1d4",
+    "rows": 2130
+   },
+   "Batch1/FINWIRE1968Q3_audit.csv": {
+    "sha256": "9ee75b174a126ddf46daf98279cab21e773e78c2d8135c7bc59f5cd22872ee26",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1968Q4": {
+    "sha256": "9b42c8192648fd3e93b40a3956bdb98c33136db2519bff22f96376d1c2321bbb",
+    "rows": 2366
+   },
+   "Batch1/FINWIRE1968Q4_audit.csv": {
+    "sha256": "99c3e3993eb3487ff3db0a8f62ed712ebcf86ff18dba247b29be78bec7105a04",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1969Q1": {
+    "sha256": "82897824d5fd1f94d49afc697f8aabcf0308c056a8be8325a7549ff8f8acb924",
+    "rows": 2602
+   },
+   "Batch1/FINWIRE1969Q1_audit.csv": {
+    "sha256": "043aad178f2d5ed38b2304bf1147d215adf1fd5498acd797fa15737c184b0873",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1969Q2": {
+    "sha256": "7d8de182e7496463d8be34c88b1815e09d94248d2b45341fbbf66ba4989810e4",
+    "rows": 2838
+   },
+   "Batch1/FINWIRE1969Q2_audit.csv": {
+    "sha256": "aba4e626ec186ce8045a07fd573eaaf3479bf522933acd8b662bba78d5f7a71d",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1969Q3": {
+    "sha256": "60923a0512e241e3fed5443b09f56ed9a9c371fd01199c83382e8e2daec8cfd5",
+    "rows": 3074
+   },
+   "Batch1/FINWIRE1969Q3_audit.csv": {
+    "sha256": "7ae87e0acb0de4f67af276a9aefd9941b6df21feb1ab7b3e318a9470620fe86f",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1969Q4": {
+    "sha256": "fbd06e2ab11a3867af9400c797dd83f78d82b5c9bd99a328644e415f1079368c",
+    "rows": 3310
+   },
+   "Batch1/FINWIRE1969Q4_audit.csv": {
+    "sha256": "d78155b610c16a62b808c30d30c7bb38f0415d356efdeb14489551bf1381e2f7",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1970Q1": {
+    "sha256": "b79766d99c07be0aab0d74d7b33e80962634cbd4c06462fa7ca180b3fc26eaab",
+    "rows": 3546
+   },
+   "Batch1/FINWIRE1970Q1_audit.csv": {
+    "sha256": "eb03b7c75a0ccf2c33270ff16675b90cbcd6ed8d362b44111d38567082087a52",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1970Q2": {
+    "sha256": "e05d91a4c0a361522281634ebc47bd77bc1841b3790461b50a8ea793f8ed8e0c",
+    "rows": 3782
+   },
+   "Batch1/FINWIRE1970Q2_audit.csv": {
+    "sha256": "56cf3aa7c2e7727a76646cf1bd904d524492fae6564ad39180ef152f287177b8",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1970Q3": {
+    "sha256": "e0083d071d481b6c3ca8a4afb2e9781207a8c5354de121c00f244776cf5f146e",
+    "rows": 4018
+   },
+   "Batch1/FINWIRE1970Q3_audit.csv": {
+    "sha256": "a178c9c5903086ef628358a90dd58797a7d8725eda353002f00ddae5c4a523d9",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1970Q4": {
+    "sha256": "0e199ac3d682792e8e416443097e81210b59885f4f5dceb7a9dda50c55716df1",
+    "rows": 4254
+   },
+   "Batch1/FINWIRE1970Q4_audit.csv": {
+    "sha256": "4bc489c9a371759357feb2a957a168d9e4aa07f1b8ad3e9980affee76c3a2b6b",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1971Q1": {
+    "sha256": "43879a572bc173b81f00aa3c4d3cb83b4029367c9dafbf728a354564eafc052a",
+    "rows": 4490
+   },
+   "Batch1/FINWIRE1971Q1_audit.csv": {
+    "sha256": "429e38b276bb96127b9c213c1189ff830a10be7468c19139d991102ef8af8097",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1971Q2": {
+    "sha256": "01b9a807d4844947b0139ce1a57cf58b64a89123501acfe68167717d7593875f",
+    "rows": 4726
+   },
+   "Batch1/FINWIRE1971Q2_audit.csv": {
+    "sha256": "9f3d9dcdbfbf21ac9c4a1e4d41bf1f0dc77621eb1e7b891937985fa8daccfb11",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1971Q3": {
+    "sha256": "495e3396ae0db1b05c58d4542fa802d02ebf8c0b9ce564b6cd470f55a01cb23c",
+    "rows": 4962
+   },
+   "Batch1/FINWIRE1971Q3_audit.csv": {
+    "sha256": "c4bb5110cd789add962bb2ac9b6d5d07dcbd7a6bc76527d0ad6683299be50dda",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1971Q4": {
+    "sha256": "7104b7e5cae6bf8aeafd6b90c2799f348119cceb3bca529be12b90c293bae952",
+    "rows": 5198
+   },
+   "Batch1/FINWIRE1971Q4_audit.csv": {
+    "sha256": "a3693d7f02c1e16242ef9aa86e2ccbf64471a01812557644c522451fcf1c24c5",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1972Q1": {
+    "sha256": "74ff28838d394fc5187011034979daf9ed1c8d186f9a75fb6c128eb99993d169",
+    "rows": 5434
+   },
+   "Batch1/FINWIRE1972Q1_audit.csv": {
+    "sha256": "c0aa1f5fa94ebb19f344bab0f71993f78e5e2633c47ff20455e121a2763c44cf",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1972Q2": {
+    "sha256": "331465361f8e0a15594e5903a8801d6154c881ff89a7470a6f920506bfa7a848",
+    "rows": 5670
+   },
+   "Batch1/FINWIRE1972Q2_audit.csv": {
+    "sha256": "1eeda160a672376c8fe3579f010529dab28eee9dc6073ed71ffae8603a85a716",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1972Q3": {
+    "sha256": "8f32e043812d175f30ee4f9d6d37a38c426711fdf183f0c9e37de64c59bff961",
+    "rows": 5906
+   },
+   "Batch1/FINWIRE1972Q3_audit.csv": {
+    "sha256": "19505c2271d4a56628e14069fb01d90721d8b9a70741f325c869bfeaf677d2a5",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1972Q4": {
+    "sha256": "12957d452b5bee16115a142fb8ba831b2e9b2f4ab7fe69760befc243e8612529",
+    "rows": 6142
+   },
+   "Batch1/FINWIRE1972Q4_audit.csv": {
+    "sha256": "b3668581b9083580cd37cf204a89cafbfda2c4abe5fb47004937d3b4e6d7b948",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1973Q1": {
+    "sha256": "5c97700655b0b83a16253c2ecd55f0bbed62a98dc764db11a7a2fa166b007387",
+    "rows": 6378
+   },
+   "Batch1/FINWIRE1973Q1_audit.csv": {
+    "sha256": "efa65315c1af5c344d779a5d41c07c287fb90b260bed3ce58abc9b7c73ba1c3a",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1973Q2": {
+    "sha256": "c68006b56b74f8f16816f2e7c92b26cf31e9ef5c974fef3ea08e7162e3838a45",
+    "rows": 6614
+   },
+   "Batch1/FINWIRE1973Q2_audit.csv": {
+    "sha256": "77a8b4fb5b8cbbd594ac014aeae24f3f5636713ef058b8a071f5d9f392105337",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1973Q3": {
+    "sha256": "1b5ad7cfd8a0ba84c750d193b179a013afa6f5324d2862df9e069850596e286e",
+    "rows": 6850
+   },
+   "Batch1/FINWIRE1973Q3_audit.csv": {
+    "sha256": "e2a199469f90d102a33fc072677031f5093439213a07a184ebc46f1a2ed8c926",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1973Q4": {
+    "sha256": "161375b268e06d3986f289674583aaa8a48996b3fd06a381c67dfdbf77de98bc",
+    "rows": 7086
+   },
+   "Batch1/FINWIRE1973Q4_audit.csv": {
+    "sha256": "fce9f76f752cfe0de7df3b8b6abc34210a7b497cc1d1f397e2966c85b7effaf6",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1974Q1": {
+    "sha256": "f7255a14972dedca9d75102f35ce9eb62f4853bb9b0e4176b76c49e750a127a4",
+    "rows": 7322
+   },
+   "Batch1/FINWIRE1974Q1_audit.csv": {
+    "sha256": "af2065766f53b7e97bb0d27cfacba7be93b157749eded0c532051d2e660b0cd8",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1974Q2": {
+    "sha256": "7c3329fbb17963dab8ac3e04dd1850874a3353505f902ad695fb37dd7386d2c1",
+    "rows": 7558
+   },
+   "Batch1/FINWIRE1974Q2_audit.csv": {
+    "sha256": "a051d0f96fa038b269c2c73429003eddf59c4f94cf74ddc57a2de3a0a02defd1",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1974Q3": {
+    "sha256": "825bf4d3132b7032644db1c6742988f5b48b6a7a4a622810a7de17f834acd6ea",
+    "rows": 7794
+   },
+   "Batch1/FINWIRE1974Q3_audit.csv": {
+    "sha256": "24cbe4e0be56653e6e1cbc984f8a33cbe9dfabf065cf30d0e74de02341bf429b",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1974Q4": {
+    "sha256": "1deff82a65b9e22dc8f7b934fc8137e0c3446601db20c684f1879d18dfc29ac1",
+    "rows": 8030
+   },
+   "Batch1/FINWIRE1974Q4_audit.csv": {
+    "sha256": "db51e923d94e74928c556bf1eaa8fb39319da335f1c2d8241632277761a530e2",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1975Q1": {
+    "sha256": "eafd2a359278d5ea1312bb9aa7afe5d4fe1da9ee6718349d3e17ad093181b408",
+    "rows": 8266
+   },
+   "Batch1/FINWIRE1975Q1_audit.csv": {
+    "sha256": "c59efcc2621ebb5e7b98aec8029ad012bbc0b133cb265d51b87d715adb03da28",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1975Q2": {
+    "sha256": "eafcbf79deb7a6a9f4f60f728f7fefa938880ab7fa0ec829b7bda9cab20145f9",
+    "rows": 8502
+   },
+   "Batch1/FINWIRE1975Q2_audit.csv": {
+    "sha256": "75173d3cb750a7a4f0e9e4f8d3ca0989af010ac25037b2ba025a433ccbb0de6d",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1975Q3": {
+    "sha256": "d62577dbe70ec3aea7dd2458c4bdc5b16cf40c357200a6811c5b5bf1fcd002ab",
+    "rows": 8738
+   },
+   "Batch1/FINWIRE1975Q3_audit.csv": {
+    "sha256": "6b544e544831817710cf0aa836c4deca80b38a1553ce40851d68d356c8ebffc0",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1975Q4": {
+    "sha256": "95004deeeda949bfbdb2d4b8d1ff60b69b90a64082b5a88ecee211169238e61e",
+    "rows": 8974
+   },
+   "Batch1/FINWIRE1975Q4_audit.csv": {
+    "sha256": "ee7c7cfc46317b36a86b9a0984f0b4d14464435a1df958d4810c3397a9fbcadc",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1976Q1": {
+    "sha256": "0461bd665b3000fa5e1be3ae3fb467243be7bfb103051a82d69da9c3d4b8d432",
+    "rows": 9210
+   },
+   "Batch1/FINWIRE1976Q1_audit.csv": {
+    "sha256": "e4ed3e4d3a093efeece28ea694256ecedcd588c08dcb747385ed50d08a5a64a3",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1976Q2": {
+    "sha256": "a065c61125a38c54e1099426a7f0fea025f126eb5f659304631b087e4fc7521f",
+    "rows": 9446
+   },
+   "Batch1/FINWIRE1976Q2_audit.csv": {
+    "sha256": "afe605a98d1d08073a68c86eea2f19f5ddf015f70dec9844a0831aac9ce5f6c3",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1976Q3": {
+    "sha256": "8576a22d77fe32843bfec7e5ad23bc29ece016601e08b45f0a77dbf87eaa0688",
+    "rows": 9682
+   },
+   "Batch1/FINWIRE1976Q3_audit.csv": {
+    "sha256": "c422dfc7862b0d3d9d1fe0035a40333fe89cf6bc2fe150cf4d964cd2e45d613d",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1976Q4": {
+    "sha256": "594b6a96b1387a90af6a17e28b694baf9332701687880543e7d64f7940fb591e",
+    "rows": 9918
+   },
+   "Batch1/FINWIRE1976Q4_audit.csv": {
+    "sha256": "3fc668058b17851cfd2f219e8e547f89c30db8070ca5aa286a5c5fd3f3b630ef",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1977Q1": {
+    "sha256": "699d627ed73dfc5b2c70d40bfbd8ec46d8eb6e575f3d1977a858fb191d5bf086",
+    "rows": 10154
+   },
+   "Batch1/FINWIRE1977Q1_audit.csv": {
+    "sha256": "def9b536dad7a056854e0322ea1b525b3b5f622ca70667224e551be1225e353d",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1977Q2": {
+    "sha256": "817f93e22dd2811bf094b98dfca3ecde41875941b8d1f62f8187bc7f950df669",
+    "rows": 10390
+   },
+   "Batch1/FINWIRE1977Q2_audit.csv": {
+    "sha256": "a91e213a53a91ccf70a09114ce72448094635d43c9c40ad5eefa7b9a275f7fea",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1977Q3": {
+    "sha256": "33ef8883ee176e6cd770765fd5b7ef595ce5abbbddadcff066683e4a0df7cb0c",
+    "rows": 10626
+   },
+   "Batch1/FINWIRE1977Q3_audit.csv": {
+    "sha256": "d7e78c6a76269a3aae22e511d810abca0dead2b7f0d0f0243390050e4af1205d",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1977Q4": {
+    "sha256": "d4c45fb2743eb8905f68acec2d68561b03f5fb1cfda7e6d886d0f38e0910277e",
+    "rows": 10862
+   },
+   "Batch1/FINWIRE1977Q4_audit.csv": {
+    "sha256": "f23584bef8379caee774fdf7824efaf912c76b66717c030c423b8f6631984357",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1978Q1": {
+    "sha256": "d1795f4a22d1629d905a6a563ea697b3ca4c9e208eb1a3f5d2a19bc53ce661aa",
+    "rows": 11098
+   },
+   "Batch1/FINWIRE1978Q1_audit.csv": {
+    "sha256": "0b3168b268aed38a960edb68e8544b351c5a40ceeb050ee63fe62a20cd4913fb",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1978Q2": {
+    "sha256": "6e7c190b26972160804438554b42124028f10e49eda2a1bb7500210b01ea3e6b",
+    "rows": 11334
+   },
+   "Batch1/FINWIRE1978Q2_audit.csv": {
+    "sha256": "47934aaa3218338e26143ecdba4969313c38703ff9ddd6bdc8b3ff837b2d628c",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1978Q3": {
+    "sha256": "31dc43b5594e0faa401485d1c766d10e0b3a2baee22ced801dc3f183f38d7aae",
+    "rows": 11570
+   },
+   "Batch1/FINWIRE1978Q3_audit.csv": {
+    "sha256": "2d3728447727f0dd74517638cd8e87d61ebe47412045cf3059ad5010d64f2d5c",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1978Q4": {
+    "sha256": "dd149ec450db4ed5291284dbebf34667cf45c145a31a3f8af1532dccc97c7a30",
+    "rows": 11806
+   },
+   "Batch1/FINWIRE1978Q4_audit.csv": {
+    "sha256": "90725dc1a18cfaaf37b07c021238ac137915f8bb0a392e475ac2ae9c080d7fb6",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1979Q1": {
+    "sha256": "de6159f9ef92586fbaeb470fa08c204eea330b7cb82dc1ff8f794bbfc6ff5f39",
+    "rows": 12042
+   },
+   "Batch1/FINWIRE1979Q1_audit.csv": {
+    "sha256": "819e6647376dba782907da3a84901782cfbafa15e8c9c8725770994d4f40f43a",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1979Q2": {
+    "sha256": "4a588016c169b2ce8ff67cec963337373cddc709211085c7611c2d57e8adb834",
+    "rows": 12278
+   },
+   "Batch1/FINWIRE1979Q2_audit.csv": {
+    "sha256": "9d6c9b4d40f721a3f8fa5ebb4b0c8b62e2dd791e2b2f0cf0e4f296988fc74cd3",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1979Q3": {
+    "sha256": "e4023f45adbfcb54305ab526b19f8cecf21e73fe721fa2eebdee4dd256aba5e3",
+    "rows": 12514
+   },
+   "Batch1/FINWIRE1979Q3_audit.csv": {
+    "sha256": "ba4acfe568557518e4134059ecafaf5f75ae284e3e786630dc03a0a5dea2aa07",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1979Q4": {
+    "sha256": "c2da7285935e2ea51ae123d8babe9863e10707b80cabdbdab8e318f8480753fe",
+    "rows": 12750
+   },
+   "Batch1/FINWIRE1979Q4_audit.csv": {
+    "sha256": "89ce41dd24b5e6f81beaa5d384f43fb43de9814c6ee48c960cc1b45b19da5d13",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1980Q1": {
+    "sha256": "aaf261ac3de085c34b8207be3becf67bf6bccc4a28130d0db6d9de6e53818863",
+    "rows": 12986
+   },
+   "Batch1/FINWIRE1980Q1_audit.csv": {
+    "sha256": "2bf1c7920ee3318b86734fccc45eb799c7b9007097b736758217bf0a60cd06ba",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1980Q2": {
+    "sha256": "eedda0f18c787470668a657dbdc9a556b0b4cdc1e243b2b445b6122f352f7c03",
+    "rows": 13222
+   },
+   "Batch1/FINWIRE1980Q2_audit.csv": {
+    "sha256": "82057ee3ff2470f0dcd6697f1dc46c486cc11e4259cd35b9f8eb86859d3b9c40",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1980Q3": {
+    "sha256": "bf3b3d17d04f1c354e83825f80f1bbc8c62cd6b879075c7d8bb9b1f4c42be109",
+    "rows": 13458
+   },
+   "Batch1/FINWIRE1980Q3_audit.csv": {
+    "sha256": "a4c2cf3f101f5355d350bacaf449fe9805f86653a5c0ae77cc8e324f99140f38",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1980Q4": {
+    "sha256": "7138362885497d6db5754c78d2b91ae094cd6577bb73092bae15705398fbc64b",
+    "rows": 13694
+   },
+   "Batch1/FINWIRE1980Q4_audit.csv": {
+    "sha256": "141b00e159e484c18b36b551db258f546a5c34de4dfd7f57e7282d88b6a15813",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1981Q1": {
+    "sha256": "d6787aeac0128e43ca5e9fb3774c7e2c2e8235fb18e8112359f03c51c1628f69",
+    "rows": 13930
+   },
+   "Batch1/FINWIRE1981Q1_audit.csv": {
+    "sha256": "62bcbd2157a3366ffa70814cc813638101d0eaec70d32bba58e2a90fb0a69764",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1981Q2": {
+    "sha256": "ef6f035a4bf0ce3e63ea58c26a8a0c34138c4fc469d8bcb634909d13dfa341ca",
+    "rows": 14166
+   },
+   "Batch1/FINWIRE1981Q2_audit.csv": {
+    "sha256": "880f45b0718bd0e8232592021617a7f2f9ad3623023fe4262d789833c6b076a4",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1981Q3": {
+    "sha256": "bc46110bf49a18262964b97590d7322cdc273710341b00ffceba603286490a03",
+    "rows": 14402
+   },
+   "Batch1/FINWIRE1981Q3_audit.csv": {
+    "sha256": "9c06dd6853a3847798b0be91e8f5a31a3ced29a764e07b452e876eb55530f93f",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1981Q4": {
+    "sha256": "0c6dce3de37c5e8c300370e8745a35c275cc9353c8b560265805c50667f403ca",
+    "rows": 14638
+   },
+   "Batch1/FINWIRE1981Q4_audit.csv": {
+    "sha256": "577fba96703ae0c6f7bfbfd8fa5f80d0fe058ca6103dd995b5dae873c85ab4e9",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1982Q1": {
+    "sha256": "1722a0e058901fc081ee8a3b2adf858cad0dbf34f7e4df3ecebb8e80f90cc607",
+    "rows": 14874
+   },
+   "Batch1/FINWIRE1982Q1_audit.csv": {
+    "sha256": "05f494312b62cfe8ad27deafa507c723623707fb850f48b08760ba3beedd8c80",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1982Q2": {
+    "sha256": "e106dcd24c5f8c9e60ac7e36d8f580f32d8f657219a88bc9f4f7c4e3f74eba8b",
+    "rows": 15110
+   },
+   "Batch1/FINWIRE1982Q2_audit.csv": {
+    "sha256": "54ec3bcf2ff4f926dee57ff98e6cdcda435102676499348aa3bd3e1e0c18db8c",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1982Q3": {
+    "sha256": "ba087f4540c5d7259bbfa2e1bf7b3bb6cabe02be0a6351fb98f518e78476beff",
+    "rows": 15346
+   },
+   "Batch1/FINWIRE1982Q3_audit.csv": {
+    "sha256": "8e675dc658c28711c7ebb942d5d224bf78070f4637fe3fa4bf92812cc74608f0",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1982Q4": {
+    "sha256": "19323babfa749f1136e153845a5755d87214ff77caec117026bd956427112f0d",
+    "rows": 15582
+   },
+   "Batch1/FINWIRE1982Q4_audit.csv": {
+    "sha256": "3d2544b891ceab65a5e439ca1b1dd911cf0b2d65c8ded7eb84d743e614ab8b68",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1983Q1": {
+    "sha256": "f6a7883595ae1f5426d1fb7652b6b9d5d7499f47e68964a55d41d13fa764029c",
+    "rows": 15818
+   },
+   "Batch1/FINWIRE1983Q1_audit.csv": {
+    "sha256": "292ea05f81d295898b3fe3b11f4f877531d72bab6aefec9175d728b31ef54a32",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1983Q2": {
+    "sha256": "f493f3f56486a69c2f3dcd63b9edff5f9e915dfa756d512d0fa01704d89839b9",
+    "rows": 16054
+   },
+   "Batch1/FINWIRE1983Q2_audit.csv": {
+    "sha256": "164cac101d540d7dda31595111954208ed92637ced584146724eef99079d0bef",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1983Q3": {
+    "sha256": "3bb6b05e720eb0630cc2eed6119de2ee18e685c22b589cb13c9a650d7eaa15e1",
+    "rows": 16290
+   },
+   "Batch1/FINWIRE1983Q3_audit.csv": {
+    "sha256": "b9acf1d8754854ff09db9c2d6a9a0e28a3f6c26614e8c14c2689110cc3c74736",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1983Q4": {
+    "sha256": "10ae49deb8797b2100a7a5fa380e846605a8412f9024306ec2e2c57b03821c4b",
+    "rows": 16526
+   },
+   "Batch1/FINWIRE1983Q4_audit.csv": {
+    "sha256": "09279a03aee9aba1a31a43161b8118e37f6e4f1caf80183b08ecbdac3b8481e3",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1984Q1": {
+    "sha256": "2a91dc951091f156378ef36b47b565ad994dae64ae34ae5422da17c90fb1472d",
+    "rows": 16762
+   },
+   "Batch1/FINWIRE1984Q1_audit.csv": {
+    "sha256": "d94109211d50a59a9babf512280c613c6a6310aac1ffebe74015ea1cd8464381",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1984Q2": {
+    "sha256": "7e7d4403b7250c67572cee757405cb0c086df4c5ab84e39078ba03da38d7dcd0",
+    "rows": 16998
+   },
+   "Batch1/FINWIRE1984Q2_audit.csv": {
+    "sha256": "ab08a8479580fb02675fb9f01c6593de44d55f0dcbb30f2f9a4e45ba3cf722d3",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1984Q3": {
+    "sha256": "69b7f9e87aaa8b4095301a47473a3b6a661909c1c5c5ec21eba64215fd1cd154",
+    "rows": 17234
+   },
+   "Batch1/FINWIRE1984Q3_audit.csv": {
+    "sha256": "6ecfe72dd466a40e8ad0c6cea4768f76d348bcba4fdbc017e3e43b4b70ae3029",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1984Q4": {
+    "sha256": "e76cb1f654d31a661b16207be8db7fdae9bd8b7162ccaafb19d6f3854e677518",
+    "rows": 17470
+   },
+   "Batch1/FINWIRE1984Q4_audit.csv": {
+    "sha256": "ecc7d1f6bd73178779d2d4087d94b1f172356b33597ebddb3a9f4a1dd9dcadc9",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1985Q1": {
+    "sha256": "b244c63e3fc1e8c14bbefda7114b1ebd1d8dd8b29875e52944ee202b91272083",
+    "rows": 17706
+   },
+   "Batch1/FINWIRE1985Q1_audit.csv": {
+    "sha256": "d54a27a5fcc0622ae25f7a7012cdd8c7842562a4eacd70f474285b4593eeda7d",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1985Q2": {
+    "sha256": "d8c6cfa0a6c7ad789ab837763f13084b909ef241426056320311a6155f4cbc71",
+    "rows": 17942
+   },
+   "Batch1/FINWIRE1985Q2_audit.csv": {
+    "sha256": "3e4f6ddc0d5140768b7002f76da2c6cfa66aeb42dad464904e34f257f8aded50",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1985Q3": {
+    "sha256": "dde517cbe8dd7be72653339964568afe6530198dadcf5bcd9b37862c9c9a0114",
+    "rows": 18178
+   },
+   "Batch1/FINWIRE1985Q3_audit.csv": {
+    "sha256": "2403e6060c84a4006ad4a7327f598d1e9b05d41c77b701488aa4425d3481ffc5",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1985Q4": {
+    "sha256": "0d0f915ab05f2f87a1c363414e2f2c5ba0c1b6a786b619024f2c3001a4a300c6",
+    "rows": 18414
+   },
+   "Batch1/FINWIRE1985Q4_audit.csv": {
+    "sha256": "6546f9e610f93824d8dc64f98191d2194265e155bddb552fb24f17172f709195",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1986Q1": {
+    "sha256": "3ae9c11cf41eab85d9a1304da387c1ff702a3d646eeb9a3cfa84d2d413adfc03",
+    "rows": 18650
+   },
+   "Batch1/FINWIRE1986Q1_audit.csv": {
+    "sha256": "63c20d9e243123d9113993a97b44e508067b2ddfd0acd1aa79e068889ca03b89",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1986Q2": {
+    "sha256": "68ae552e5679e871bb8b23cb4dd403133577d0926bcac8d05e543a3ef716faa7",
+    "rows": 18886
+   },
+   "Batch1/FINWIRE1986Q2_audit.csv": {
+    "sha256": "8be394c93ccf5c545ab8fdd9287f15b5013baf7e9b74dd87a175389625f2d1c2",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1986Q3": {
+    "sha256": "2be0d5028c684bb0c19549c0d0cba8cc76883b8479772d6d28093caf76f64d35",
+    "rows": 19122
+   },
+   "Batch1/FINWIRE1986Q3_audit.csv": {
+    "sha256": "defc8e57ea5f0738df9cd0edd3d252c33b45df318c8503229b254c015507d75d",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1986Q4": {
+    "sha256": "05134beff9637c350d707e64c2c11d4a33924944fb96a1b438fc041ac86ca717",
+    "rows": 19358
+   },
+   "Batch1/FINWIRE1986Q4_audit.csv": {
+    "sha256": "b95a96ccb5cd3e2074b062e6c431d62227e8ed227be799cef754a99a665369c6",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1987Q1": {
+    "sha256": "3436d580c39657e2307df6a82d303b4444a8bf5bd78279a1254dd78cee5c9847",
+    "rows": 19594
+   },
+   "Batch1/FINWIRE1987Q1_audit.csv": {
+    "sha256": "c40fa3a74d305b72c6e9d8c375562993f701d3aea670ed71885487422fe62c17",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1987Q2": {
+    "sha256": "2d677e7a74fb1c47729d35e7c572f9ddd4dd2c6a1fac494b33c3ab53036ab54c",
+    "rows": 19830
+   },
+   "Batch1/FINWIRE1987Q2_audit.csv": {
+    "sha256": "d2f312745f19468627c2b94f5b00fa3d535d980a46ee5743d84bb2e9a7e5627e",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1987Q3": {
+    "sha256": "751e8176c274f6d7addcc7ec944beab084d4935db114e32d37229f58e0109f50",
+    "rows": 20066
+   },
+   "Batch1/FINWIRE1987Q3_audit.csv": {
+    "sha256": "52d9f634b8b0f39fc56657d48c6e320e19ef2cda5de3287d8a3f866a2f8ecbf4",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1987Q4": {
+    "sha256": "ba3c06a92b50f52234a9299535eac3ff9934263e574cb43b1c4e6360164ca15f",
+    "rows": 20302
+   },
+   "Batch1/FINWIRE1987Q4_audit.csv": {
+    "sha256": "017a664a1cfd826abfbe809e8b1cc684fa1d80701d0c31e54744fcee5204ff14",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1988Q1": {
+    "sha256": "2632de8aafb7186911d8ea7b1a954c7b7a651496ce6d96c2768a319d40915461",
+    "rows": 20538
+   },
+   "Batch1/FINWIRE1988Q1_audit.csv": {
+    "sha256": "f7de9f4ca739bf927e59938a3d3ca964dc73cca9a58b109f2ba4ee40b6c67159",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1988Q2": {
+    "sha256": "8f90ac462692e05b3d2e54c7bf039afa906cad7078c57170cef89a95e588e76d",
+    "rows": 20774
+   },
+   "Batch1/FINWIRE1988Q2_audit.csv": {
+    "sha256": "c83e7fab8579063255ba5ee6207559d9a3ca2b01615db5851a3a9f635d5ad8bd",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1988Q3": {
+    "sha256": "ee48316f77a3d351051c05bcccd0abb35c711506281d2667a256beaa1227bb5e",
+    "rows": 21010
+   },
+   "Batch1/FINWIRE1988Q3_audit.csv": {
+    "sha256": "9788ea72f1ddb18be4d5e54385ea0ca4ec8187487b810d7bd8812e082b046df9",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1988Q4": {
+    "sha256": "349ebcab1e72d8b3c8c72897886d32fd87bce46ea51f43e1ac4f4f27025eef4a",
+    "rows": 21246
+   },
+   "Batch1/FINWIRE1988Q4_audit.csv": {
+    "sha256": "59212517ed1316ec28a7761386988a5ecbfb249cc214a0c7f7384f4fb80d69f6",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1989Q1": {
+    "sha256": "f426db3cdade7fd68a68a4d980351203fae44326c0b2dfe4f2230c4eada88b2a",
+    "rows": 21482
+   },
+   "Batch1/FINWIRE1989Q1_audit.csv": {
+    "sha256": "00923651c1c098c16ff13a1e9676abdbfe799c98e8e3599e18b4943e9e1ab7a0",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1989Q2": {
+    "sha256": "53c0aca24772e676a832e3844081bb63589f345a23fdbafae8f9cbfbc3809275",
+    "rows": 21718
+   },
+   "Batch1/FINWIRE1989Q2_audit.csv": {
+    "sha256": "6743af24b49bfdcd6843c5ca2a1bf86ebb256f06920f83ab4b91b9f31e73a8e6",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1989Q3": {
+    "sha256": "b5ceb8d9116da6bdee0428b46653983287960cf0bd42933b47d1117830b7d108",
+    "rows": 21954
+   },
+   "Batch1/FINWIRE1989Q3_audit.csv": {
+    "sha256": "a0e3b26386569645ebcbe2fd7733c11b1153688d4c36306cf0504533f61991e9",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1989Q4": {
+    "sha256": "754293dc7630f6b295f804f24e2351ef76cc4a84c444d78cb18d94912cba6b86",
+    "rows": 22190
+   },
+   "Batch1/FINWIRE1989Q4_audit.csv": {
+    "sha256": "02aaa404a259baa81881b29b3245cbe22bd7166e84eef57ecaebeb36cd8c5911",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1990Q1": {
+    "sha256": "92ce9ec1c83a6127b240ca660b41ce952555a015d1c1f3394366d0adf10a6a5e",
+    "rows": 22426
+   },
+   "Batch1/FINWIRE1990Q1_audit.csv": {
+    "sha256": "3c8f6b6e3ad515edd11d4b439856d4de13c7a3af7d712a1b0e37714540ad21cb",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1990Q2": {
+    "sha256": "12069bafb1e84187e86afce06814f5386c82f4c77efa956a270562606cb8c4c9",
+    "rows": 22662
+   },
+   "Batch1/FINWIRE1990Q2_audit.csv": {
+    "sha256": "7883095cea327f3c12665a7b4133293bbebe9f2c9e38d98de5a7b35794b3ae53",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1990Q3": {
+    "sha256": "73362bf43238b0ad33906d53af120dee7851eb16d20af4b6b60890f6d510dac9",
+    "rows": 22898
+   },
+   "Batch1/FINWIRE1990Q3_audit.csv": {
+    "sha256": "42398af12a9788f2690241e59e8a124584d4407daa78d3b7d844922611368547",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1990Q4": {
+    "sha256": "a572cea76cf2ed0ae88d96f35bdd0e988657b1470ffc495f41ab014641f81fc5",
+    "rows": 23134
+   },
+   "Batch1/FINWIRE1990Q4_audit.csv": {
+    "sha256": "f06eb53d7dacdf96940657590a06dab05cc4a2e151acd62147023522bfb12d1c",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1991Q1": {
+    "sha256": "cafa475bd89aa8cebff6e1e614fa0e5347f056815d40167db402ad42e5f1d782",
+    "rows": 23370
+   },
+   "Batch1/FINWIRE1991Q1_audit.csv": {
+    "sha256": "563a148e99847acb433918cca7d1c0f2e6210a51931ad285a99e150e2d3aa9fc",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1991Q2": {
+    "sha256": "59404dd2d20f1e37d906a88fd2ee50beecd8023f0bf87ca26262367b98757fe0",
+    "rows": 23606
+   },
+   "Batch1/FINWIRE1991Q2_audit.csv": {
+    "sha256": "c86656d350171e083b11ff194f275acc8954bc7396d9615b0d73d0f3ad3ef614",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1991Q3": {
+    "sha256": "0458890394ee5d42773b462969d8d3e6a323eab332b96416a08eca6c4025449b",
+    "rows": 23842
+   },
+   "Batch1/FINWIRE1991Q3_audit.csv": {
+    "sha256": "9b9ba5e4b468b30b7ba82b25bc9c575192b78e64435d754b3cb42f5d03f95d68",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1991Q4": {
+    "sha256": "6527de544fd99be5af2d55e6ee7fde033fc8c8a7d57b89d47a75be67061dc199",
+    "rows": 24078
+   },
+   "Batch1/FINWIRE1991Q4_audit.csv": {
+    "sha256": "214f90c81a560e84d0b50bb2ac51a45eca6671d374b5446e6ca68e9e61b290aa",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1992Q1": {
+    "sha256": "0973020973716c2c93ea2a449e6d571b7410d4dd2f423871db1cf6ca2a9fe21d",
+    "rows": 24314
+   },
+   "Batch1/FINWIRE1992Q1_audit.csv": {
+    "sha256": "37009d9bb0c11281b73a6eeb9ee2faa6b9988ccf29b67dc484b9daab6f538a27",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1992Q2": {
+    "sha256": "37ab1a60cc8f09b1ce9524c03569fadef79c40a76e33154aa04abed7adc1e0f7",
+    "rows": 24550
+   },
+   "Batch1/FINWIRE1992Q2_audit.csv": {
+    "sha256": "f9f3f4c8d9d07c15683a5ec0c61a9bff9a39fb7e9f1a41349eb1814ec5e7fe9f",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1992Q3": {
+    "sha256": "cfbd32b936a242e9070232b5c2e0a7067e5fb63e40d90c34dc9a68e233876810",
+    "rows": 24786
+   },
+   "Batch1/FINWIRE1992Q3_audit.csv": {
+    "sha256": "8444fe05021ac3d05736149478bcae418980de3f6ed5befd0283fc0e293a3940",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1992Q4": {
+    "sha256": "e2723f31e50d3ed3fe2d9dd1b41762905a88c545caf6c02c39152ef7ac65f0a1",
+    "rows": 25022
+   },
+   "Batch1/FINWIRE1992Q4_audit.csv": {
+    "sha256": "60ed126dc87de0af20d72aea5b249a7207c97250720b0f4481e1ef13dc90b70d",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1993Q1": {
+    "sha256": "cd1a6feff52c537034e7c4b0ef60053b72f0f8c6c473f6161390348492cb0c21",
+    "rows": 25258
+   },
+   "Batch1/FINWIRE1993Q1_audit.csv": {
+    "sha256": "0ceefd1a0ce854aaf02a016e67f81137ad99aaed2486e7cc2c055330df58b086",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1993Q2": {
+    "sha256": "c2e0c11d433f02dfb47a4807b3ae9036eb9f5cd358f8fe8ec1413a315c114a6a",
+    "rows": 25494
+   },
+   "Batch1/FINWIRE1993Q2_audit.csv": {
+    "sha256": "df0f3b3311824dc9a840ea9263a18b923d43b9320766188204eb6eb2cdfd5cbb",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1993Q3": {
+    "sha256": "d9674640a30f200baabc35499024b23101ab7bdefde9da8c6752dd1b225ee597",
+    "rows": 25730
+   },
+   "Batch1/FINWIRE1993Q3_audit.csv": {
+    "sha256": "3f6ecfb04e8d03d2664f7f1e8653b1b56b6dec1749908bbb624ff61014af6312",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1993Q4": {
+    "sha256": "0ab71abbacb7e9574d49f997d3a7da8d8c9d610eacd4a181f8ee3520fc2e6b0a",
+    "rows": 25966
+   },
+   "Batch1/FINWIRE1993Q4_audit.csv": {
+    "sha256": "f903f6b3830c65d7da92c659323fc698e1892a965bcb51e2fb755b199046e2d6",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1994Q1": {
+    "sha256": "94c617023c8b729c2be168c8cbfc9fe2865433fc90133d8b0d8447163144ee9a",
+    "rows": 26202
+   },
+   "Batch1/FINWIRE1994Q1_audit.csv": {
+    "sha256": "71723b136a3b6177c80c33be3d51bbfe84f4b618d06b5502961b73c2228e6c3f",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1994Q2": {
+    "sha256": "3adcf3f6875f5434d8dffc6a48af1754bf96f06dd04356722558cea6470159cd",
+    "rows": 26438
+   },
+   "Batch1/FINWIRE1994Q2_audit.csv": {
+    "sha256": "835689eaf390b5bd3dce2b322b8a1b808968790fecd38b3bc922cf42f2c590b1",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1994Q3": {
+    "sha256": "139293ddf3a2ebef9d23ed9d2a2f65703a845d9aa49cc2bde5973a3e46a94105",
+    "rows": 26674
+   },
+   "Batch1/FINWIRE1994Q3_audit.csv": {
+    "sha256": "f4a666c217b051c118920e0c632a94284975168518ebbe7cee8cc6589c5d04f8",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1994Q4": {
+    "sha256": "bb83117e9c62645e638443bd37503f5c66f98d6a9292dcdcb98c394607df0943",
+    "rows": 26910
+   },
+   "Batch1/FINWIRE1994Q4_audit.csv": {
+    "sha256": "c9ad8ff79713e43c81ca90b701a31a3e1dfe75e0b26eebcbdfe3e96e5ecef98a",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1995Q1": {
+    "sha256": "53795eef34d57677a1521e0c32cca3b6b2563f0be77533edc8d8929ba7308755",
+    "rows": 27146
+   },
+   "Batch1/FINWIRE1995Q1_audit.csv": {
+    "sha256": "3413f2eaebc555a5d8d83f93db7442b5cfc59f4c5587b684713a126d17285b33",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1995Q2": {
+    "sha256": "4005b27892ca2da39c2efcab50d55dbd3c0aa8fe4dff247c198df6389ed097e3",
+    "rows": 27382
+   },
+   "Batch1/FINWIRE1995Q2_audit.csv": {
+    "sha256": "f486b3976e1d6109947c7f2fcf9ef9f736422ee3689ea29860dd8963a2f4a487",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1995Q3": {
+    "sha256": "e7e7866b88fb91d95f4fbef149cefd093c8be81d6822c70e4567239791fac158",
+    "rows": 27618
+   },
+   "Batch1/FINWIRE1995Q3_audit.csv": {
+    "sha256": "652c52203409a30bade8c7dfcc54070d4681b874b79c0db92f394869aded5779",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1995Q4": {
+    "sha256": "23c7db837f1769d03f8d6ff04c3e847f74594875684bbfa47b510e394754f137",
+    "rows": 27854
+   },
+   "Batch1/FINWIRE1995Q4_audit.csv": {
+    "sha256": "47b48e71251989c02d36537e9bd3fabec217e7fdbb0b444a98450fca42482f23",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1996Q1": {
+    "sha256": "60adf927450aebc419b6f49bf0a3ecacd434881a76228a879ac5962b6bc68b9e",
+    "rows": 28090
+   },
+   "Batch1/FINWIRE1996Q1_audit.csv": {
+    "sha256": "10088d8e1ee89ce6a6a5103302a9d1a47cfdef842e1c35ee156f9bd77defc059",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1996Q2": {
+    "sha256": "eaacfd6e68d1d958625921664e853156912a1c60b8720ccfc5832e3109094111",
+    "rows": 28326
+   },
+   "Batch1/FINWIRE1996Q2_audit.csv": {
+    "sha256": "b723179d7216d8c94e7342f23bd7a2400259fde01fd8565b4d71a6a92b06f7fb",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1996Q3": {
+    "sha256": "536858a12c227f50199768ab64b554bb9ce9dfa61738c0d1c7896062d0c4cad6",
+    "rows": 28562
+   },
+   "Batch1/FINWIRE1996Q3_audit.csv": {
+    "sha256": "2f18be9d970d028118334d19797494b595d6400960c32768607825bb59e52b10",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1996Q4": {
+    "sha256": "c89a41183c498e5f7583a4927c5d9d0a4c2812894281a5844a661ab681b1b842",
+    "rows": 28798
+   },
+   "Batch1/FINWIRE1996Q4_audit.csv": {
+    "sha256": "2006b09266cfab2d0cbb807be6d3be468888f861344cf043d79063570155e1ff",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1997Q1": {
+    "sha256": "8fefdce79335b97cde57cc2ebc2d4b456a2c6c5e2327985e54934a7e781fe7b7",
+    "rows": 29034
+   },
+   "Batch1/FINWIRE1997Q1_audit.csv": {
+    "sha256": "b99d30d4641870fc1ac0a594ce1312dff7de397123f79c1291ba8352d2d344c4",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1997Q2": {
+    "sha256": "c0a3be9ab1b834d0199ae7739693059a6e6b773a3873d92512854b408cbf1a19",
+    "rows": 29270
+   },
+   "Batch1/FINWIRE1997Q2_audit.csv": {
+    "sha256": "ce1e98b418401b259fc62f7d9144bb4dd344cc206be038b58115ddb0e690e067",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1997Q3": {
+    "sha256": "bd8ad3a586f44bbd67f63bfc82da690b77545526b3c1e6a0865e063295730b61",
+    "rows": 29506
+   },
+   "Batch1/FINWIRE1997Q3_audit.csv": {
+    "sha256": "4a72662a5f0ee61eed131cf478c6dfae2b8dd99536f3766038fe3182e0f34335",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1997Q4": {
+    "sha256": "cd6a48a556bcbad88155f036444e442fdcccef96bbb7288ee29b18b50e0e1b44",
+    "rows": 29742
+   },
+   "Batch1/FINWIRE1997Q4_audit.csv": {
+    "sha256": "84394f5bf491f59c4ddb0a71b30be74899bb2429a04e0554fd724f634da50c8b",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1998Q1": {
+    "sha256": "afd97ffebb1b956e5655c6b4e13779b2748ac5459659d54485098cc9287f8f5c",
+    "rows": 29978
+   },
+   "Batch1/FINWIRE1998Q1_audit.csv": {
+    "sha256": "21ff775e10b8437cb2248547f706367fe97206f0692e6c13c192fcd678dfc60e",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1998Q2": {
+    "sha256": "33ace16489e659efb0e021ff95ca06e2baf101dc6be3248b5b191bfda8599d3f",
+    "rows": 30214
+   },
+   "Batch1/FINWIRE1998Q2_audit.csv": {
+    "sha256": "c3cf21710b46de88c3879aec0c4fd834f7a50ea3db0efe3879f5c4baa8a2baac",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1998Q3": {
+    "sha256": "4c15f10c4d0ba3bd6db98bbf37a35f08a06d458c815434d757072ec1175d34a4",
+    "rows": 30450
+   },
+   "Batch1/FINWIRE1998Q3_audit.csv": {
+    "sha256": "d44c09942aa6c0e2850f76bc45a877164571d7f01e26947976f34b90dde971ff",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1998Q4": {
+    "sha256": "ec69eac6f5236a46847ab77d995dd61de4dd5575521ead12bf7f751a2154d60f",
+    "rows": 30686
+   },
+   "Batch1/FINWIRE1998Q4_audit.csv": {
+    "sha256": "aa8a0dcaf42a8b9eb7f7074131b65022d16f706111166b088937cb943faf1c5d",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1999Q1": {
+    "sha256": "112b30c5c88cb680a23f04a00ce16d901e17590501c664373a0fbaff3ec6cec1",
+    "rows": 30922
+   },
+   "Batch1/FINWIRE1999Q1_audit.csv": {
+    "sha256": "b4282b42eb9ec0635a90724a2ffa13d5800fe4be0bfe6b69fb08c7808ce6e801",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1999Q2": {
+    "sha256": "f7617e5e09c0613df631b5e787915fd9f7651f7f09a504ea37c5b11c0a181137",
+    "rows": 31158
+   },
+   "Batch1/FINWIRE1999Q2_audit.csv": {
+    "sha256": "e4b0f34068552c5fdbd413ba685f10654a1a68fec82557c8f2687ed92e23af50",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1999Q3": {
+    "sha256": "c751872fc635396d6ff05604e8cfc1993e4cf5bb9cbc4633ad6769326ee0663e",
+    "rows": 31394
+   },
+   "Batch1/FINWIRE1999Q3_audit.csv": {
+    "sha256": "851dceed77f3475dd491c0d7ab7a0d45fffb8934b3d216931adbfa1d54facffd",
+    "rows": 7
+   },
+   "Batch1/FINWIRE1999Q4": {
+    "sha256": "42dd920fffdec80bfa70bc774bb07b4453f177e30c8959fceaa5a1aca13f9065",
+    "rows": 31630
+   },
+   "Batch1/FINWIRE1999Q4_audit.csv": {
+    "sha256": "4ab97b6c835d167c4e5d8d0456209c6419bdcf38003816d76744541ceff5a054",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2000Q1": {
+    "sha256": "b026f6974220611886258b5a508b5fb2759977f94dce9995ca30f221b34c8b5d",
+    "rows": 31866
+   },
+   "Batch1/FINWIRE2000Q1_audit.csv": {
+    "sha256": "1ecbe21857db232bf01c9912f85b134f3cbd791d774bf36f6ada8edc5893b50f",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2000Q2": {
+    "sha256": "24f6661717e2e831e35c11a4492ffb5a4a00c92732711713bfaf7585977472ad",
+    "rows": 32102
+   },
+   "Batch1/FINWIRE2000Q2_audit.csv": {
+    "sha256": "1c8ad305a00d483dae45408fcf29afde8f6bc26f270db6063f9b261722ab0ce3",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2000Q3": {
+    "sha256": "4def23c439ec7d0b13111e800d8ef2298930c3062c122630c45e74dfd64171dc",
+    "rows": 32338
+   },
+   "Batch1/FINWIRE2000Q3_audit.csv": {
+    "sha256": "b4a20277534c968581ab9c176ed7e223a32d323497de2895765fa97be1acaf1f",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2000Q4": {
+    "sha256": "bacfb29479519b3dee487952b73654f85918199aa433e5e035a745d69ba82ad0",
+    "rows": 32574
+   },
+   "Batch1/FINWIRE2000Q4_audit.csv": {
+    "sha256": "cf37442df2aeeb6cf4985cad4ef8f27c6fc3e5d3d66e86a9d605e11f6c8c44fe",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2001Q1": {
+    "sha256": "938543a2bb01709f81da657382db06dd3c0a9d6428269fb6d3ff40aa62c7f600",
+    "rows": 32810
+   },
+   "Batch1/FINWIRE2001Q1_audit.csv": {
+    "sha256": "ee6864de0e9c0f2e9f787be8288cd550e671384a6386280028704a568f822d1c",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2001Q2": {
+    "sha256": "60149a9b38f7f450bad08ac5629bc842784d8b520cae2dd8535d4f2eb7d8ad33",
+    "rows": 33046
+   },
+   "Batch1/FINWIRE2001Q2_audit.csv": {
+    "sha256": "b3e8cd522f2c59a14b7260041bde04b86bb6aeacef23495e4418a1130a00da65",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2001Q3": {
+    "sha256": "33a8f120d7ffadce10e30c35932fb36402e1b95f44823c6b0d09fab0c8710978",
+    "rows": 33282
+   },
+   "Batch1/FINWIRE2001Q3_audit.csv": {
+    "sha256": "9720c1a4f3fda02d4011297c5f4b97b1313dc582fc162125b4fe6d28522b621e",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2001Q4": {
+    "sha256": "3b8eb783772bca3ce5b27fbf304897fd8bbdd7ea82d1ffb8a7c2d10b249a0ca3",
+    "rows": 33518
+   },
+   "Batch1/FINWIRE2001Q4_audit.csv": {
+    "sha256": "85121bf8284c4b62fa2272b6fd8fb472e366ef2d71eadd58983da2dcb4e4da90",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2002Q1": {
+    "sha256": "9b246bff5a8914152de93bc8fa51e879d3083c98c7588708b893a9bed8f0ea1c",
+    "rows": 33754
+   },
+   "Batch1/FINWIRE2002Q1_audit.csv": {
+    "sha256": "e3a68b367a6a1b730dc971f730def813c749c9f90b84633c38e1bf73f4cedc82",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2002Q2": {
+    "sha256": "5a6e7ced657ff834bd2b11b993ea74a65db642bcb52708d61e166e026cb1a577",
+    "rows": 33990
+   },
+   "Batch1/FINWIRE2002Q2_audit.csv": {
+    "sha256": "1a292e24469bb13967a7bdf8e5c0d7a3bada14cc47c01a6b30e050398adbb1bf",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2002Q3": {
+    "sha256": "c3217bbc047ae329a46c4ef7828896d255cbe566c08d2ce08c06947eac002b2b",
+    "rows": 34226
+   },
+   "Batch1/FINWIRE2002Q3_audit.csv": {
+    "sha256": "5bd5b45d011e688a90daf1eab76916ccfd4444e0ddb8f3c5ffafa12bd7df8aa3",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2002Q4": {
+    "sha256": "709d1a4db3263d25cb902f28e42d5607239b7cbc2eb39dfdfca60994c58e8513",
+    "rows": 34462
+   },
+   "Batch1/FINWIRE2002Q4_audit.csv": {
+    "sha256": "378a8877f54bfb5b9f2e8c2d6106b3fccf735b68df70be94d7e46af00ff39800",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2003Q1": {
+    "sha256": "cad918fbfc954c2c7d9ab7353aaa6cbd4347b561f6f82ae997d8f413b9aaf5f3",
+    "rows": 34698
+   },
+   "Batch1/FINWIRE2003Q1_audit.csv": {
+    "sha256": "ebd89d35c8ba5e9458b25f566fbc17ecf257686665ff60094588323997a065c9",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2003Q2": {
+    "sha256": "d662bd8f04c0004fdf59bb1a4dd523f4ded297c5031d90f815110af2e56d9240",
+    "rows": 34934
+   },
+   "Batch1/FINWIRE2003Q2_audit.csv": {
+    "sha256": "273bcbafcaf2738a880b656564fb53d832347a438b6556e1de9a0b9985b17e62",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2003Q3": {
+    "sha256": "c7bd279384cd38c4103b2b1e0c3925d0c022e9d288364c962b0ce305ad563ba3",
+    "rows": 35170
+   },
+   "Batch1/FINWIRE2003Q3_audit.csv": {
+    "sha256": "813059b15b0810cc618e214a885176bcc21b293b07d3c0727e7b78f52695f6bc",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2003Q4": {
+    "sha256": "b375f2fd3a481be58ab0b14c320a6a8c69b62e6cc9d1ee1fd2252e0d8578de5b",
+    "rows": 35406
+   },
+   "Batch1/FINWIRE2003Q4_audit.csv": {
+    "sha256": "81399b445e50dfdd990bff953192515825e2b7d587d3c79bb5626bf0f96cee32",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2004Q1": {
+    "sha256": "78ddcf7a7b6768c262c3d0821b5b5cf0ec459cc5997b29a1c0e03e413f4d1984",
+    "rows": 35642
+   },
+   "Batch1/FINWIRE2004Q1_audit.csv": {
+    "sha256": "3233d444acf5df4f449fe7fe6e80483450c09bfe3689eaf24bd0e10ba1ed02d9",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2004Q2": {
+    "sha256": "0f909a4343df63f952b277cdfc54283ba6624f28acdd9d834bbf2fc26cc20108",
+    "rows": 35878
+   },
+   "Batch1/FINWIRE2004Q2_audit.csv": {
+    "sha256": "a32b1b14b70381b61aabb4f6aa560806ceaac4b7f286fdd1bf705a394359d8d0",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2004Q3": {
+    "sha256": "0a8a8fd995909bc2ff3c5dbc2af3ed0b8e5468455948a6b513427cd8d715372a",
+    "rows": 36114
+   },
+   "Batch1/FINWIRE2004Q3_audit.csv": {
+    "sha256": "69cc61a97a6c8098bb5474e2969523e13f84ee4ccfb5afe59f2dcd924f35408e",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2004Q4": {
+    "sha256": "6894026a6322d42e933fe0e78939009746d42a08a4952709e9dd26f7bf4b027f",
+    "rows": 36350
+   },
+   "Batch1/FINWIRE2004Q4_audit.csv": {
+    "sha256": "bea181d4f02bd250a936921bcab91c1ee55c256c2aa44b8cdfe68fd1985ff821",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2005Q1": {
+    "sha256": "bf4492956e1b009c0700e118d425376f389f9201ca28661050df96172d6a87ae",
+    "rows": 36586
+   },
+   "Batch1/FINWIRE2005Q1_audit.csv": {
+    "sha256": "e1533d0ff8cc74a462ea1dbaac9457f53d561dcc3ab1fb72409dad425e3d3a14",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2005Q2": {
+    "sha256": "864d9c62087dec99d7c154c06181da03adc0cd480654bb600b89516a96113d0a",
+    "rows": 36822
+   },
+   "Batch1/FINWIRE2005Q2_audit.csv": {
+    "sha256": "97a781cb8f156d6537014f6260ec7331c850d9bb0d837663eed1241987c12920",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2005Q3": {
+    "sha256": "3b6e96679038d095dadeb20e973becf6cb375c9d7155d4965a62759a9788cbb9",
+    "rows": 37058
+   },
+   "Batch1/FINWIRE2005Q3_audit.csv": {
+    "sha256": "d3d4d7742b2eb51c70129c2301e5a19704306112649251260708c0f0f832e13d",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2005Q4": {
+    "sha256": "2e60e9d87a90397ed4313c9e326717782c9c9ce83846365b2ea1f3ab2d807484",
+    "rows": 37294
+   },
+   "Batch1/FINWIRE2005Q4_audit.csv": {
+    "sha256": "334517b6772f17098e76fe0cc6fefbed57ae16ae516c33dd8988da3fea6de023",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2006Q1": {
+    "sha256": "38291862f8326f8c92907fe02eabd48b8c050ab88fb40b2fb600d309279e289e",
+    "rows": 37530
+   },
+   "Batch1/FINWIRE2006Q1_audit.csv": {
+    "sha256": "c8e30b37cf0ce90aa141e29d71f0e171d7bcf1351b810ed583cf054912187d4b",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2006Q2": {
+    "sha256": "9a6f7e7656905f9d76d53a75a9965e67519daba6a0ad75582d5e05f3cbe57435",
+    "rows": 37766
+   },
+   "Batch1/FINWIRE2006Q2_audit.csv": {
+    "sha256": "2f424b67e308528817f3715df42546a021a117928cc4d9f68b75edc92011e3ad",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2006Q3": {
+    "sha256": "0637a03f9e3f8ee05fbfd2bd9d40e413279e116b932fe3630bebae90fc5e91b5",
+    "rows": 38002
+   },
+   "Batch1/FINWIRE2006Q3_audit.csv": {
+    "sha256": "ab357e2efb5ed758a84713203298d4b6c9089e947e310bcc03ef4b85b9424b1e",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2006Q4": {
+    "sha256": "f34a8d0cdd70fdefce69b83d7dd108eedd8ffa5ad80aa464da5030abd250636f",
+    "rows": 38238
+   },
+   "Batch1/FINWIRE2006Q4_audit.csv": {
+    "sha256": "3e28ea2ea34661c732bbb460c0dbf09b6a19d2278c150580832bee09834a93a1",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2007Q1": {
+    "sha256": "153d2f44798f83ce511d2262632a980f565dba0a006305bd5886df5a5b2e82ff",
+    "rows": 38474
+   },
+   "Batch1/FINWIRE2007Q1_audit.csv": {
+    "sha256": "f918f4672f39dcb15f363a4a0bee991923e7813fc593109ebbb7ad8b1c0599eb",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2007Q2": {
+    "sha256": "8fcfe81375cfb2dc9dc1892362ab3fde420cddbd00ca81ade42d54be992e3a28",
+    "rows": 38710
+   },
+   "Batch1/FINWIRE2007Q2_audit.csv": {
+    "sha256": "9556ad2594f68021ad35d46a4db74ac5b45d6e6dd5bf8646fc8d83873b35d4b3",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2007Q3": {
+    "sha256": "9b29749834e24683b3e11f5953d060044d061a15b68ad68df6be7c47816b278f",
+    "rows": 38946
+   },
+   "Batch1/FINWIRE2007Q3_audit.csv": {
+    "sha256": "b20e530b561262ca0f4401512da1de89f8afe67dddcdeda32e0d8436a03eca3b",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2007Q4": {
+    "sha256": "ee14a92f385b6a0f590c8b692a630122a7604f83686ebdbcf6fba858a8c42606",
+    "rows": 39182
+   },
+   "Batch1/FINWIRE2007Q4_audit.csv": {
+    "sha256": "2deeb6951ed90d03530b61640a3aafe50766778092cf84f8b9badf88e738dfb7",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2008Q1": {
+    "sha256": "762e3e0a5f204292dfe9e95c35cea05cee40a38b770988939706d5ef3205ac15",
+    "rows": 39418
+   },
+   "Batch1/FINWIRE2008Q1_audit.csv": {
+    "sha256": "349f656b000f9a1998b551b250c2677b27db36c45abf65bfc0b55ac9919894f5",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2008Q2": {
+    "sha256": "b7b556d12b00c882d408ab1fb07f4dc7d1ed33ab7f74f748023432f49c807b8a",
+    "rows": 39654
+   },
+   "Batch1/FINWIRE2008Q2_audit.csv": {
+    "sha256": "a0245deb370f4f2babdcadb93f7615159bb48a0e2f82da461ef749fa0081c183",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2008Q3": {
+    "sha256": "f6509ef04701872f5c0df1c34aed6de25672f9dc5776d14513e9a57892a79f24",
+    "rows": 39890
+   },
+   "Batch1/FINWIRE2008Q3_audit.csv": {
+    "sha256": "f29167cd224df73b059f8ccb1abee86df9bbb036c12874c781eb562b2c6b737d",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2008Q4": {
+    "sha256": "b6fd655647a4d3bbd0ebe8971a34534766b46f810f52c51973dba035346d8a1d",
+    "rows": 40126
+   },
+   "Batch1/FINWIRE2008Q4_audit.csv": {
+    "sha256": "25dbfee4eaaf3c26e130743da4bd694ec2f7cf8a79f8e047e99a4629d356c09c",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2009Q1": {
+    "sha256": "48364996f6e514d7fcd85aae791ccfd30bd6ac8159903807689f4d8e1e8087f4",
+    "rows": 40362
+   },
+   "Batch1/FINWIRE2009Q1_audit.csv": {
+    "sha256": "fa1251008f6085ecc0866cd4242ce048bd7ab9ad1d5c59b8e5a463db9414a520",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2009Q2": {
+    "sha256": "327397bff1d5ea758a1997482be1dccb0f5b254e40efbc3de3481c3f1e145143",
+    "rows": 40598
+   },
+   "Batch1/FINWIRE2009Q2_audit.csv": {
+    "sha256": "b3c155868a8d85037dba8ce46dcb0d30a420f52d0cce3337ddd610455e4fd021",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2009Q3": {
+    "sha256": "f2f64aa15d8883fe9e4c373e87b92e0f7d9615ce8b17752af5855fb2c7c8c755",
+    "rows": 40834
+   },
+   "Batch1/FINWIRE2009Q3_audit.csv": {
+    "sha256": "8695472c34379aa5ab8872f18d666612cfba6dc16af7fb6b724b83ee53974c70",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2009Q4": {
+    "sha256": "4b3030f9a780e95b075fd72b071ffdda07ec936bcb8a028edf9e14717ed919bd",
+    "rows": 41070
+   },
+   "Batch1/FINWIRE2009Q4_audit.csv": {
+    "sha256": "8d71ceedd524878a687b83134d9deb77fb1b3642fbc49a3f8047aa50c3a3b143",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2010Q1": {
+    "sha256": "cf6fe9e4985cbbdd509e89da64f854779c7a6166fb92e37f8dfa23b30dbe3a2f",
+    "rows": 41306
+   },
+   "Batch1/FINWIRE2010Q1_audit.csv": {
+    "sha256": "968b8c6626d07e8eb5c384f1b6977600e924f837e6817b710d029d08d889f960",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2010Q2": {
+    "sha256": "af44d2151f13aa0f1d5a685ff097febc21024e3a32a85e4004a1facec2a33aa7",
+    "rows": 41542
+   },
+   "Batch1/FINWIRE2010Q2_audit.csv": {
+    "sha256": "3f3f1c2e5b5cba769c38328e2df15917d080dfa77dddb61f4ecca24965708a9a",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2010Q3": {
+    "sha256": "a7acbdb80eeed15356141e16b0cfd64beebb57d8d6580a64a0498ce7cc73f063",
+    "rows": 41778
+   },
+   "Batch1/FINWIRE2010Q3_audit.csv": {
+    "sha256": "9a6c5424384b008120473b3764fef7f6348480f67cf8e5881e9ab5b58d9d8c6a",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2010Q4": {
+    "sha256": "89d0ab31dedfa9c4a9cfd5443434bd5e587e5f827e19a41b27606269cfc5c7f5",
+    "rows": 42014
+   },
+   "Batch1/FINWIRE2010Q4_audit.csv": {
+    "sha256": "8fcc2c221734bf9576eba21b0d96aedc16be9f0192b075e33ba282af0c810d60",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2011Q1": {
+    "sha256": "b70ce1f46ea76639fc000de7315411740a884d456e777abb8d7231b09212ee7a",
+    "rows": 42250
+   },
+   "Batch1/FINWIRE2011Q1_audit.csv": {
+    "sha256": "0c5cbf5921a83db3af79a7f058115c20e20d68945640c89c881a85ca6208887d",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2011Q2": {
+    "sha256": "a09df6baaac605d1cb90f6ce221dd4b4dc0a93440c3e28d4ebcc69501ca2f11d",
+    "rows": 42486
+   },
+   "Batch1/FINWIRE2011Q2_audit.csv": {
+    "sha256": "0d36017546ed9046c456c56baadc15898d81eb46ffd90f8051d2d056f260c8e6",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2011Q3": {
+    "sha256": "7f8693d6a674a36e13573d1b666b18f9f9821b14417e994f93db45249c95e59c",
+    "rows": 42722
+   },
+   "Batch1/FINWIRE2011Q3_audit.csv": {
+    "sha256": "2dff3bcc2da925b0c64716e0ac350fb00df2dd371582fa9a9456c84df0611fa5",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2011Q4": {
+    "sha256": "a9ca6a036aa0c8ac03d718f3d22b392c945a47b10098bb1a3c9579180ce97afb",
+    "rows": 42958
+   },
+   "Batch1/FINWIRE2011Q4_audit.csv": {
+    "sha256": "2424953feed1e15b55c2e7eaa1819a72648a2478c2a28eeb5286ec6b105edfed",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2012Q1": {
+    "sha256": "0bf4a05d5dd4aa097bf4d1c3313e1f8b9c01578da486103003fc59bae4dbb2f1",
+    "rows": 43194
+   },
+   "Batch1/FINWIRE2012Q1_audit.csv": {
+    "sha256": "f7f0161a6af509a48ad664b403d856500b7af8342baf2578e657eb25dd2b046b",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2012Q2": {
+    "sha256": "8ce2b8b4de80f79c5ff95579612d81e0be8bdd4a94860ae98ab2554481b04ac3",
+    "rows": 43430
+   },
+   "Batch1/FINWIRE2012Q2_audit.csv": {
+    "sha256": "1ffa80d8275741a8564f5ffb3be92177b65bb9e60d7f04b4d7c735893e5b314b",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2012Q3": {
+    "sha256": "a132ad3e39d1c407f360526297fc310b5dd918df4761bd5156c110ca8925fe06",
+    "rows": 43666
+   },
+   "Batch1/FINWIRE2012Q3_audit.csv": {
+    "sha256": "feee75bb52d2dda4291e94eb216c0cb7608088a35acadae93cca82655c635e8c",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2012Q4": {
+    "sha256": "717d4377166e4ee1c55c749181dd31ec04e7cc761942c9e4c1802a2c92f0b734",
+    "rows": 43902
+   },
+   "Batch1/FINWIRE2012Q4_audit.csv": {
+    "sha256": "f57d0084232e1ed37f8049e88dcbfcd1e41d48ef5aa8c637fad354ee1767c96c",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2013Q1": {
+    "sha256": "6bb5533548995538c4dbd4fb229edb99b0c74ebae30f575ee49154cef7ff4455",
+    "rows": 44138
+   },
+   "Batch1/FINWIRE2013Q1_audit.csv": {
+    "sha256": "003a37415db0ddbd89ace339daf7d5878a1ef72019804f6c32bee046ef21aa6c",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2013Q2": {
+    "sha256": "26bbafdfc5c19e9a406f6802057d23e0f932337caffc7541e1cfa45f4480fd94",
+    "rows": 44374
+   },
+   "Batch1/FINWIRE2013Q2_audit.csv": {
+    "sha256": "d07d1b695035791e0b4e1e2dbb00de83f7d922555e2383e9507e63eda74168d9",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2013Q3": {
+    "sha256": "b2410910f9d45907a89ea43db412321c90cb2f22e8d34ffeb95a7a88f26236ac",
+    "rows": 44610
+   },
+   "Batch1/FINWIRE2013Q3_audit.csv": {
+    "sha256": "3e4e3c356127c0375497b30099e1929605b949e8633cd25fc2e06955be43c727",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2013Q4": {
+    "sha256": "1fc59c2d83e6506cb652be49003497fc9b2fa1e59555aaddb48d58ffa7ea375b",
+    "rows": 44846
+   },
+   "Batch1/FINWIRE2013Q4_audit.csv": {
+    "sha256": "8bd6b43bfeef482de2e1c39aacb01f77fcf84488c3f3d2e39d92f6644c59db01",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2014Q1": {
+    "sha256": "08251b42bb721ecb84e79feb4c4174bec33caff3a7cd9356add40085e316f56f",
+    "rows": 45082
+   },
+   "Batch1/FINWIRE2014Q1_audit.csv": {
+    "sha256": "67a1f6f9bc56b22401b6430a03ebf3fe81a9854590de5e80fafc82f78a4c7b60",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2014Q2": {
+    "sha256": "75e8d4ec18f2c835837b614dcbce0fe86b8d653f66a3cc871bf40f8f9911f36c",
+    "rows": 45318
+   },
+   "Batch1/FINWIRE2014Q2_audit.csv": {
+    "sha256": "6aa4ded26412b23930f99ede71da93dbeb9dd6fa7cc7af24cb092696be37ae94",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2014Q3": {
+    "sha256": "97fe1ea3dc23da200f8dbb8b20868c9b3238840f1a7e8c7f1c8ef1d8c02e96dc",
+    "rows": 45554
+   },
+   "Batch1/FINWIRE2014Q3_audit.csv": {
+    "sha256": "6d327883c4873111ed547224390d26fb82ca94e4cd4740baf787b8ccb2c1aabe",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2014Q4": {
+    "sha256": "326bc0680cc3e1e44677088fb610d1882dc81f71671afd0ca553066400bdfaa0",
+    "rows": 45790
+   },
+   "Batch1/FINWIRE2014Q4_audit.csv": {
+    "sha256": "2125c2aebc32be4d8427467f4cbb2638c5bfbd96537da64433aa047878eac342",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2015Q1": {
+    "sha256": "e81347fdcea63b55bd8a09e4f43876618c590536539d855b46892423fbb10076",
+    "rows": 46026
+   },
+   "Batch1/FINWIRE2015Q1_audit.csv": {
+    "sha256": "f784cf7629b7fb5402143d3c67ba123af8dd02c839fd2fd292a7eb46c677e8ec",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2015Q2": {
+    "sha256": "dadbd338b0f34fea08b4981739fa152fc2878f1260b3c99ecbdce5064db41728",
+    "rows": 46262
+   },
+   "Batch1/FINWIRE2015Q2_audit.csv": {
+    "sha256": "3a642cf2faa444d51104e5b4797643c01dbfb251fc5859eb4d79ca42992978ad",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2015Q3": {
+    "sha256": "fa3ac157c92f644eaa650c51ce81c0cf61e8aa3d0cee3b043d3c78596fd58e54",
+    "rows": 46498
+   },
+   "Batch1/FINWIRE2015Q3_audit.csv": {
+    "sha256": "096647e1ac01429a0a9bb9697ddd889342c9dff9a69eefa58ac7cb9d8d36d29d",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2015Q4": {
+    "sha256": "25bd075b544862f8ae06db4886a29f7773d5eb67298b0e3e97a07c3164e1ed47",
+    "rows": 46734
+   },
+   "Batch1/FINWIRE2015Q4_audit.csv": {
+    "sha256": "d5f74e1c756953b7104301dcaf236aba5e6687183ea6c00cb0819d9767e987f0",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2016Q1": {
+    "sha256": "23ff9427bf0d081376057e5702674870fa877cd045da68ce3b3e73c3eb447ffb",
+    "rows": 46970
+   },
+   "Batch1/FINWIRE2016Q1_audit.csv": {
+    "sha256": "c767996c8d94025c2f77f82e98b418b5c908e39ea892ad56bd531d9c18c101e5",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2016Q2": {
+    "sha256": "bc031f7f7b3c10da7e1d4a2245fa65ca567e8778d7ab2409b335140b9f199373",
+    "rows": 47206
+   },
+   "Batch1/FINWIRE2016Q2_audit.csv": {
+    "sha256": "176f19a7cb13b70c5d7e580cdb03bf918c0e29c6ee0b230b3b8f7e12151c8bf5",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2016Q3": {
+    "sha256": "67c4ca3add990828b39c96d368111f54d77569a6a7819477a574ca76c26f9740",
+    "rows": 47442
+   },
+   "Batch1/FINWIRE2016Q3_audit.csv": {
+    "sha256": "4a83955a298f4ff64fad76ba22dbfbb86f1968eefc0d508796abc353d6e2cdda",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2016Q4": {
+    "sha256": "eafca8b05a03eeea36728411b47737663860fba17d62fef063fdb473cde5a1f4",
+    "rows": 47678
+   },
+   "Batch1/FINWIRE2016Q4_audit.csv": {
+    "sha256": "a7a74c3fbf2ac16c046b4566eb0d9e2db95aff36471eb764cb30b52b44c9b5e8",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2017Q1": {
+    "sha256": "82ba8593e3b2e3ce44270775c71774a689d50968c19d0e8c7f77c4639703157d",
+    "rows": 47914
+   },
+   "Batch1/FINWIRE2017Q1_audit.csv": {
+    "sha256": "9ed1e597ba37aa10f1dfd760f13a021aee06e858c43ecf3a19bfed3b8518862b",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2017Q2": {
+    "sha256": "610a975b2a1bfcd46b5ec8d90ea02d9b51c442e42ff22c5d087df2495d1237b7",
+    "rows": 48150
+   },
+   "Batch1/FINWIRE2017Q2_audit.csv": {
+    "sha256": "4b0e8edda4b9bf69f2d960c73a51b0d3f164349a5583698b46bee8ce539e524f",
+    "rows": 7
+   },
+   "Batch1/FINWIRE2017Q3": {
+    "sha256": "57a398c88da9a7d342ebfec2c0d74302c09312d23e0c393a160154e3a00f3869",
+    "rows": 48386
+   },
+   "Batch1/FINWIRE2017Q3_audit.csv": {
+    "sha256": "a2fe9f89ffc5ec137bf53cdc198e669d42d77b94811d293e79bef21cbf46b6d0",
+    "rows": 7
+   },
+   "Batch1/HR.csv": {
+    "sha256": "c0b7c420fc0cd6b27235a3de6527e08932f680551b8784925b9223773da91ee5",
+    "rows": 500000
+   },
+   "Batch1/HR_audit.csv": {
+    "sha256": "455d66da248ad07a819a3372a2df9dc989bc7777c25df487318328553ae23416",
+    "rows": 2
+   },
+   "Batch1/HoldingHistory.txt": {
+    "sha256": "60d7fe73580f9604f01e2a2a55dcbebbcd277f58ce0ab05708fd04c59388585a",
+    "rows": 12047444
+   },
+   "Batch1/HoldingHistory_audit.csv": {
+    "sha256": "c4e465888010be2c2c07b94e58ea78847f8896c97ff082979d53f77eee57e044",
+    "rows": 2
+   },
+   "Batch1/Industry.txt": {
+    "sha256": "67934cb0fea1c6d5ce20990e400adc7f4b2bf03c6260b53ffa140530352280cc",
+    "rows": 102
+   },
+   "Batch1/Industry_audit.csv": {
+    "sha256": "ce6d0cc52e4e381201abb22cbc43a68408dd3f948f3546a174f158bc629548c8",
+    "rows": 1
+   },
+   "Batch1/Prospect.csv": {
+    "sha256": "b8b7c2961863f3243976005bebd3f5998fa241ee9950d6ccd9b115b1bffaf97e",
+    "rows": 499400
+   },
+   "Batch1/Prospect_audit.csv": {
+    "sha256": "9464c8edaa52037dfc9cdac28db07b65826919af0c45220d8b4a52dfba29b320",
+    "rows": 4
+   },
+   "Batch1/StatusType.txt": {
+    "sha256": "f4ca8eefa64abebcdb3cd47c226d04268a9dbad0f8faf6476cda1bea001481f6",
+    "rows": 6
+   },
+   "Batch1/StatusType_audit.csv": {
+    "sha256": "ce6d0cc52e4e381201abb22cbc43a68408dd3f948f3546a174f158bc629548c8",
+    "rows": 1
+   },
+   "Batch1/TaxRate.txt": {
+    "sha256": "8607cf2b53449a013d21888e694feb63e97e686ea73a701668262f309a3381f2",
+    "rows": 320
+   },
+   "Batch1/TaxRate_audit.csv": {
+    "sha256": "ce6d0cc52e4e381201abb22cbc43a68408dd3f948f3546a174f158bc629548c8",
+    "rows": 1
+   },
+   "Batch1/Time.txt": {
+    "sha256": "642a0b45bbc941d5cd57d8e76d4e576e2060434916cac3a9a7fee546d5032910",
+    "rows": 86400
+   },
+   "Batch1/Time_audit.csv": {
+    "sha256": "ce6d0cc52e4e381201abb22cbc43a68408dd3f948f3546a174f158bc629548c8",
+    "rows": 1
+   },
+   "Batch1/Trade.txt": {
+    "sha256": "d084b2ddc8beffbcbdc21d9b14e914d9ee5e313aecc60805e20f36697d8f5abc",
+    "rows": 13000932
+   },
+   "Batch1/TradeHistory.txt": {
+    "sha256": "bc86ddf3006596d085179ddf12fe015293506dc901f539c03fb75e0f9cdb94fd",
+    "rows": 32656438
+   },
+   "Batch1/TradeHistory_audit.csv": {
+    "sha256": "f7c0b39f28ff35f128214204792e1789acac7d4b380a449cec6a691a69a82b43",
+    "rows": 7
+   },
+   "Batch1/TradeType.txt": {
+    "sha256": "8cd4388b9be9bb1ccd30f96715f80143fc78794aac641f898aa6ec90c9f2dfe6",
+    "rows": 5
+   },
+   "Batch1/TradeType_audit.csv": {
+    "sha256": "ce6d0cc52e4e381201abb22cbc43a68408dd3f948f3546a174f158bc629548c8",
+    "rows": 1
+   },
+   "Batch1/Trade_audit.csv": {
+    "sha256": "1b8dae507013bf4bfd952ba5bcc19d9dca931bf83ed3cf06974fd27dd365d9d7",
+    "rows": 6
+   },
+   "Batch1/WatchHistory.txt": {
+    "sha256": "402a4541eb15ea6f2359a84b85a95f3046004881b6265aeb0e183e3bb0efd9c4",
+    "rows": 30000210
+   },
+   "Batch1/WatchHistory_audit.csv": {
+    "sha256": "a98a2f6d7677d258f9238fc7150643d5244f5f9fd8ae2cf34bc22fcbea07ff41",
+    "rows": 3
+   },
+   "Batch1_audit.csv": {
+    "sha256": "b7b1709b2cd86905a50ad3d5f0d40284e214c6f89758278f4bb97007281bf2d8",
+    "rows": 3
+   },
+   "Batch2/Account.txt": {
+    "sha256": "9531b759b0309a595ae31402a1a438924c642076a10bb12e21003e202381fe17",
+    "rows": 1000
+   },
+   "Batch2/Account_audit.csv": {
+    "sha256": "372ca150024e7d2ab45dd18459e489857bebde91c83cc2e656b1a37c26297ac6",
+    "rows": 5
+   },
+   "Batch2/BatchDate.txt": {
+    "sha256": "21c8243723d22f56ae6a15421a726f9f1a16dff1cc95b3daf317ed10f31654dd",
+    "rows": 1
+   },
+   "Batch2/CashTransaction.txt": {
+    "sha256": "53cad283977759f6b5368292345a3e1452cd7a1c2aa2ad46c7918e43cf1dfa71",
+    "rows": 6718
+   },
+   "Batch2/CashTransaction_audit.csv": {
+    "sha256": "b06d7bed7fb83b25e37d3ed2a8fd9cde550fa8716844fc5871fa9f6c4303bc0e",
+    "rows": 5
+   },
+   "Batch2/Customer.txt": {
+    "sha256": "17871d1011128de3dd279d5b0500b1d12a8668718fa56ecc8676ccde55f926fb",
+    "rows": 500
+   },
+   "Batch2/Customer_audit.csv": {
+    "sha256": "36d37ad4ebf7fb49856ecf576e93051f0c69bb4cb461e481f14db8aed4bd17f1",
+    "rows": 8
+   },
+   "Batch2/DailyMarket.txt": {
+    "sha256": "fd3d88b7b4eb24223756fd4d1cbad0f32c6d151a4b746b6c6d472cc888edd86c",
+    "rows": 76197
+   },
+   "Batch2/DailyMarket_audit.csv": {
+    "sha256": "2271480b2c18348472d16b2c232fbc3488e188700270a92ac35abb0bb5f5b9f2",
+    "rows": 2
+   },
+   "Batch2/HoldingHistory.txt": {
+    "sha256": "babe1e8223fcde997f9722b7a321b9156df00864f66c13cfda0ffc60c4afa1c4",
+    "rows": 6692
+   },
+   "Batch2/HoldingHistory_audit.csv": {
+    "sha256": "939ad2e9de95a71f96c24d563c75c0afb7b3b6b5d8e156be9c3dab0c5fd5eae6",
+    "rows": 2
+   },
+   "Batch2/Prospect.csv": {
+    "sha256": "12fca1f824750f326601e0a119ff72fc4a4d64b4f44894c7b29dff1008e32cf4",
+    "rows": 499400
+   },
+   "Batch2/Prospect_audit.csv": {
+    "sha256": "a7f949db3f492a85008aaafe4bcc15d179202c90cad52cda08f83ed8546de03a",
+    "rows": 4
+   },
+   "Batch2/Trade.txt": {
+    "sha256": "bee9c3cbe8bbc516b961c880ad3b42b7b44af47d357c281f67ffe718d15d5023",
+    "rows": 18109
+   },
+   "Batch2/Trade_audit.csv": {
+    "sha256": "76b5dca8f94458f8c28a783c084a48abc602ad7efea41e1c8dd7a8c253b8b92d",
+    "rows": 6
+   },
+   "Batch2/WatchHistory.txt": {
+    "sha256": "0839d6cf9d01f90fe26b3a13caad4e4761b0c8ffdc0a73da1d945c41c9e37643",
+    "rows": 68966
+   },
+   "Batch2/WatchHistory_audit.csv": {
+    "sha256": "0cd598cf2d04c998e9ee1212a51d61388fcac8c091bc2ca46f20a5a4f6c6ed47",
+    "rows": 3
+   },
+   "Batch2_audit.csv": {
+    "sha256": "35957923548276e10e4a61c60d4436871b433db7892e62e4e2a1b20f9aa6d05b",
+    "rows": 3
+   },
+   "Batch3/Account.txt": {
+    "sha256": "e5c41965b5eac6b04d05cb7a43d6974f35c5228a183c437e0eb755c32e32b180",
+    "rows": 1000
+   },
+   "Batch3/Account_audit.csv": {
+    "sha256": "48f487479c267a67595e548f905cd54405a4ece622e5cedd85d4e805771dd7c2",
+    "rows": 5
+   },
+   "Batch3/BatchDate.txt": {
+    "sha256": "63333824c079aabd546c05b7c16177ccf8194d859c721cf462e79ea28e2dc8de",
+    "rows": 1
+   },
+   "Batch3/CashTransaction.txt": {
+    "sha256": "fb9c3a997a37def30d524068a82b5017f9a6d3e8a2e970eb6976f7d252658c50",
+    "rows": 6740
+   },
+   "Batch3/CashTransaction_audit.csv": {
+    "sha256": "733d71ed8afcd44bd0d02aa8b18fee300d2f8555c2d9b1a4d357cede8333af97",
+    "rows": 5
+   },
+   "Batch3/Customer.txt": {
+    "sha256": "1307db7461e83db1e2bd93912e5ab27c1bbb26315b5bd0377c3383b34592172d",
+    "rows": 500
+   },
+   "Batch3/Customer_audit.csv": {
+    "sha256": "3b5043b87ef418abca99a08114db7a665eab29df38524873ad9941596e712feb",
+    "rows": 8
+   },
+   "Batch3/DailyMarket.txt": {
+    "sha256": "ab14569ab8cfefe8a2cf4001c0cdd17f4dc0cc7e54e8fd521ddd541882ef69ae",
+    "rows": 76197
+   },
+   "Batch3/DailyMarket_audit.csv": {
+    "sha256": "def45e336242b7a3576dddb512171de62d53a67090c37afd11d01f84a242a06c",
+    "rows": 2
+   },
+   "Batch3/HoldingHistory.txt": {
+    "sha256": "93eb48c2f7127038b4c680d35a8960d9211462d4b66b6ab98d5f17758fce7064",
+    "rows": 6685
+   },
+   "Batch3/HoldingHistory_audit.csv": {
+    "sha256": "acfb9f828f7095decc82d5baa85cfd30bf53036c2057246c4685d9473895ff1b",
+    "rows": 2
+   },
+   "Batch3/Prospect.csv": {
+    "sha256": "ae4529bb0bb56365a1392ba2c1ff916a3fd721a8eda01ac8c6c290a476377eee",
+    "rows": 499400
+   },
+   "Batch3/Prospect_audit.csv": {
+    "sha256": "e6699b123dd67259f3e39a5f8b18f4bc5ca5c17d10e2b681e0462a103b4aef6b",
+    "rows": 4
+   },
+   "Batch3/Trade.txt": {
+    "sha256": "47727fc1296aff2d1e2f816227bdf1f1da6f127782fc5e326a3ea28a2c426016",
+    "rows": 18020
+   },
+   "Batch3/Trade_audit.csv": {
+    "sha256": "5edd7d9cf5c42ae2f869c2b80f86dd3c33df4349d4017b24c828df1e426cf92c",
+    "rows": 6
+   },
+   "Batch3/WatchHistory.txt": {
+    "sha256": "8c9665c587ce8f5e7270c458333c60601984b62174cf89a875a875e6b616e1b8",
+    "rows": 68966
+   },
+   "Batch3/WatchHistory_audit.csv": {
+    "sha256": "d96155d89d8aac8455a3175247364371967ffe47363ba00f3c7983649b62ed75",
+    "rows": 3
+   },
+   "Batch3_audit.csv": {
+    "sha256": "1835f7b6fa7a55af6ab9fdffef89ce8fecf5ec22fcd3454cd186f1a8b0064914",
+    "rows": 3
+   },
+   "Generator_audit.csv": {
+    "sha256": "dbd3e9480a5fb50874fa39e8076a971afe5c5398d0e77e29b81604f8c7206349",
+    "rows": 91
+   },
+   "digen_report.txt": {
+    "sha256": "32735a5d5ffa809688e38dca0d5f32e919f2302a8c70294cdf31b5cc02e37230",
+    "rows": 11
+   }
   }
  }
 }
