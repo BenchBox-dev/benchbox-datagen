@@ -1,0 +1,125 @@
+name: Amplab wheel budgets
+
+# Dispatch-only: measures amplab from the hash-pinned PyPI wheel on a GitHub-hosted
+# x86_64 runner, the way a consumer installs it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      diagnostic_scale:
+        description: "Scale factor of the single diagnostic run per format"
+        type: string
+        required: false
+        default: "30"
+
+permissions:
+  contents: read
+
+env:
+  LIBRARY_VERSION: "0.2.0"
+  LIBRARY_TAG_COMMIT: 8fa55e50a9e4dd66def1114bbac01cec1c22ab4b
+  WHEEL_SHA256: ddd60649201418497270083781761ebec8835339f3367b9d27ce6bc9f6d6d955
+  HOST_CLASS: github-hosted ubuntu-latest x86_64
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  wheel:
+    name: Released wheel amplab budgets
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out the tagged library harness
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ env.LIBRARY_TAG_COMMIT }}
+          path: harness
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.11'
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - name: Install the hash-pinned released wheel
+        run: |
+          uv venv --python 3.11 "$RUNNER_TEMP/venv"
+          printf 'benchbox-datagen==%s --hash=sha256:%s\n' "$LIBRARY_VERSION" "$WHEEL_SHA256" > "$RUNNER_TEMP/wheel.txt"
+          uv pip install --no-config --python "$RUNNER_TEMP/venv/bin/python" \
+            --default-index https://pypi.org/simple --only-binary :all: --require-hashes -r "$RUNNER_TEMP/wheel.txt"
+      - name: Record the runner
+        run: |
+          mkdir -p out
+          {
+            echo "host_class: ${HOST_CLASS}"
+            echo "cpu: $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
+            echo "cpus: $(nproc)"
+            echo "memory_kib: $(sed -n 's/^MemTotal:[[:space:]]*//p' /proc/meminfo)"
+            echo "disk_free: $(df -h "$RUNNER_TEMP" | tail -1)"
+            echo "load_before: $(cat /proc/loadavg)"
+            "$RUNNER_TEMP/venv/bin/python" -c 'import sys, benchbox_datagen as d; print("python:", sys.version.split()[0]); print("library:", d.__version__, d.__file__)'
+          } | tee out/host.txt
+      - name: Measure SF 1 and SF 10
+        env:
+          PYTHONNOUSERSITE: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          mkdir -p "$RUNNER_TEMP/scratch"
+          rc=0
+          "$RUNNER_TEMP/venv/bin/python" harness/tools/bench_budgets.py --benchmark amplab \
+            --workdir "$RUNNER_TEMP/scratch" --scales 1 10 --formats tbl parquet --threads default --runs 3 \
+            > out/amplab.json 2> out/amplab.stderr || rc=$?
+          printf 'amplab\t%s\n' "$rc" | tee -a out/status.tsv
+          exit "$rc"
+      - name: Measure the diagnostic scale
+        if: always()
+        env:
+          PYTHONNOUSERSITE: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+          DIAGNOSTIC_SCALE: ${{ inputs.diagnostic_scale }}
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" - <<'EOF' | tee out/amplab-diagnostic.json
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, "harness/tools")
+          import bench_budgets
+          scale = float(os.environ["DIAGNOSTIC_SCALE"])
+          work = Path(os.environ["RUNNER_TEMP"]) / "scratch"
+          work.mkdir(exist_ok=True)
+          results = []
+          for fmt in ("tbl", "parquet"):
+              run = bench_budgets.measure("amplab", scale, fmt, "default", work)
+              results.append({"scale": scale, "format": fmt, "wall_s": round(run["wall_s"], 3), "peak_rss_mib": round(run["peak_rss_mib"], 1), "bytes": run["bytes"]})
+          print(json.dumps({"results": results}, indent=2))
+          EOF
+          echo "load_after: $(cat /proc/loadavg)" | tee -a out/host.txt
+      - name: Summarise
+        if: always()
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
+          print("| SF | Format | Runs wall s | Median wall s | Runs peak RSS MiB | Budget s / MiB | Met |")
+          print("|---|---|---|---|---|---|---|")
+          path = pathlib.Path("out/amplab.json")
+          if path.exists():
+              for r in json.loads(path.read_text())["results"]:
+                  wall = ", ".join(f"{v:g}" for v in r["runs_wall_s"])
+                  rss = ", ".join(f"{v:g}" for v in r["runs_peak_rss_mib"])
+                  print(f"| {r['scale']:g} | {r['format']} | {wall} | {r['median_wall_s']} | {rss} | {r['budget_wall_s']:g} / {r['budget_peak_rss_mib']:g} | {r['met']} |")
+          path = pathlib.Path("out/amplab-diagnostic.json")
+          if path.exists():
+              print()
+              print("| Diagnostic SF | Format | Wall s | Peak RSS MiB |")
+              print("|---|---|---|---|")
+              for r in json.loads(path.read_text())["results"]:
+                  print(f"| {r['scale']:g} | {r['format']} | {r['wall_s']} | {r['peak_rss_mib']} |")
+          EOF
+      - name: Upload raw results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: amplab-wheel-budgets-${{ github.run_id }}
+          path: out/
+          retention-days: 90
