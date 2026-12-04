@@ -77,8 +77,16 @@ jobs:
         env:
           OPTIONS: ${{ matrix.options }}
         run: uv run --no-project python tools/synthetic_acceptance.py tpch_skew library --scale 0.1 --workdir "$RUNNER_TEMP/library" --out "$RUNNER_TEMP/library.json" --options "$OPTIONS"
+      - name: Legacy generator, extended seeds for the query rule
+        env:
+          OPTIONS: ${{ matrix.options }}
+        run: uv run --no-project python tools/synthetic_acceptance.py tpch_skew legacy --scale 0.1 --queries-only --seeds $(seq 47 71) --workdir "$RUNNER_TEMP/legacy" --out "$RUNNER_TEMP/legacy-queries.json" --options "$OPTIONS"
+      - name: Library, extended seeds for the query rule
+        env:
+          OPTIONS: ${{ matrix.options }}
+        run: uv run --no-project python tools/synthetic_acceptance.py tpch_skew library --scale 0.1 --queries-only --seeds $(seq 47 71) --workdir "$RUNNER_TEMP/library" --out "$RUNNER_TEMP/library-queries.json" --options "$OPTIONS"
       - name: Compare
-        run: uv run --no-project python tools/synthetic_acceptance.py tpch_skew compare --legacy "$RUNNER_TEMP/legacy.json" --library "$RUNNER_TEMP/library.json" --out "$RUNNER_TEMP/summary.json"
+        run: uv run --no-project python tools/synthetic_acceptance.py tpch_skew compare --legacy "$RUNNER_TEMP/legacy.json" --library "$RUNNER_TEMP/library.json" --legacy-queries "$RUNNER_TEMP/legacy-queries.json" --library-queries "$RUNNER_TEMP/library-queries.json" --out "$RUNNER_TEMP/summary.json"
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
