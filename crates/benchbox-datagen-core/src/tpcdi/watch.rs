@@ -277,7 +277,7 @@ pub(super) fn write_watch_history(
             &dir,
             batch as usize,
             "WatchHistory.txt",
-            &chunks,
+            chunks,
         )?);
         let audit = format!(
             "{AUDIT_HEADER}\r\nFactWatches,{batch},,WH_ACTIVE,{},\r\nFactWatches,{batch},,WH_RECORDS,{},\r\n",
@@ -288,7 +288,7 @@ pub(super) fn write_watch_history(
             &dir,
             batch as usize,
             "WatchHistory_audit.csv",
-            &[audit.into_bytes()],
+            vec![audit.into_bytes()],
         )?);
     }
     Ok(())

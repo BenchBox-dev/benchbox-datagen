@@ -350,16 +350,32 @@ struct Choice {
     update: i32,
 }
 
+/// The few values a row keeps by generator id: scanning a short list beats hashing.
+struct ById<T>(Vec<(&'static str, T)>);
+
+impl<T> ById<T> {
+    fn get(&self, id: &str) -> Option<&T> {
+        self.0.iter().find(|(key, _)| *key == id).map(|(_, v)| v)
+    }
+
+    fn insert(&mut self, id: &'static str, value: T) {
+        match self.0.iter_mut().find(|(key, _)| *key == id) {
+            Some(slot) => slot.1 = value,
+            None => self.0.push((id, value)),
+        }
+    }
+}
+
 /// Per-row scratch: field values already generated and reference choices made.
 struct RowCtx {
     values: Vec<Option<Value>>,
-    choices: HashMap<&'static str, Choice>,
+    choices: ById<Choice>,
     /// Whether the row's `ProspectReferenceGenerator` matched a customer.
     matched: bool,
     /// The null decision of each `Null` generator that has an id, for `sameChoiceAs`.
-    null_choices: HashMap<&'static str, bool>,
+    null_choices: ById<bool>,
     /// The choice of each probability generator that has an id, for `sameChoiceAs`.
-    probability_choices: HashMap<&'static str, usize>,
+    probability_choices: ById<usize>,
     current_field: usize,
 }
 
@@ -367,10 +383,10 @@ impl RowCtx {
     fn new(fields: usize) -> Self {
         Self {
             values: vec![None; fields],
-            choices: HashMap::new(),
+            choices: ById(Vec::new()),
             matched: false,
-            null_choices: HashMap::new(),
-            probability_choices: HashMap::new(),
+            null_choices: ById(Vec::new()),
+            probability_choices: ById(Vec::new()),
             current_field: 0,
         }
     }
@@ -398,6 +414,10 @@ struct BuildCtx<'a> {
     rows: i64,
     table_seed: i64,
     field: usize,
+    /// The table being built.
+    own: usize,
+    /// Which tables other tables reference, filled in as the generators are built.
+    referenced: &'a RefCell<Vec<bool>>,
 }
 
 impl World {
@@ -453,6 +473,7 @@ impl World {
                     .map_err(|e| format!("DailyMarket: {e}"))?,
             );
         }
+        let referenced = RefCell::new(vec![false; defs.len()]);
         let mut tables = Vec::with_capacity(defs.len());
         for (index, def) in defs.iter().enumerate() {
             let table = table_seed(PROJECT_SEED, def.id);
@@ -467,6 +488,8 @@ impl World {
                     rows: sizes[index],
                     table_seed: table,
                     field: id,
+                    own: index,
+                    referenced: &referenced,
                 };
                 // The field's generator is child 0 of the field, so its initialisation-time
                 // stream is seeded one level down from the field's own.
@@ -480,6 +503,11 @@ impl World {
                 });
             }
             tables.push((def.name, sizes[index], fields));
+        }
+        for (ubb, is_target) in ubbs.iter_mut().zip(referenced.into_inner()) {
+            if let (Some(ubb), true) = (ubb, is_target) {
+                ubb.cache_walks();
+            }
         }
         let accounts = match (
             defs.iter().position(|d| d.name == "Customer"),
@@ -1890,6 +1918,9 @@ fn locate(cx: &BuildCtx<'_>, table: &str, field: &str) -> Result<(usize, usize),
         .iter()
         .position(|d| d.name == table)
         .ok_or_else(|| format!("referenced table {table} is not generated"))?;
+    if target != cx.own {
+        cx.referenced.borrow_mut()[target] = true;
+    }
     let field = cx.defs[target]
         .fields
         .iter()
@@ -1983,6 +2014,9 @@ fn build_reference(
             .position(|d| d.name == name)
             .ok_or_else(|| format!("referenced table {name} is not generated"))?,
     };
+    if target != table {
+        cx.referenced.borrow_mut()[target] = true;
+    }
     let field = cx.defs[target]
         .fields
         .iter()

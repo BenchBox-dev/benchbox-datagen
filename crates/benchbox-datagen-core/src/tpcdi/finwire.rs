@@ -11,7 +11,8 @@ use super::generate::{PreparedTable, Value, World};
 use super::rng::{PROJECT_SEED, PdgfDefaultRandom, table_seed};
 use super::update::{Action, Upd, UpdateBlackBox};
 use super::{
-    AUDIT_HEADER, Counters, Dir, LINE_END, TpcdiError, Workers, WrittenFile, run_chunks, schema_gen,
+    AUDIT_HEADER, Counters, Dir, LINE_END, ROWS_PER_CHUNK, TpcdiError, Workers, WrittenFile,
+    run_files, schema_gen,
 };
 
 /// The year of the first quarter's file name.
@@ -38,10 +39,11 @@ enum Source {
     Financial,
 }
 
-/// One row of a quarter's file: which table makes it and the state of the id it shows.
+/// One row of a quarter's file: which table makes it and which of that table's rows in the
+/// quarter it is (the state of the id it shows is worked out when the row is written).
 struct PlannedRow {
     source: Source,
-    upd: Upd,
+    index: i64,
 }
 
 /// The tables of the merge, with what `FinWireFinBlackBox` adds: a report has no update
@@ -158,17 +160,15 @@ impl<'w> Merge<'w> {
     }
 
     /// The rows of quarter `update` in file order.
-    fn plan(&self, update: i32) -> Result<Vec<PlannedRow>, String> {
+    fn plan(&self, update: i32) -> Vec<PlannedRow> {
         let total = merged_rows(self.company_ubb, self.security_ubb, update);
         let mut rows = Vec::with_capacity(total as usize);
         let companies = self.company_ubb.rows_in_update(update);
         if update == 0 {
-            for row in 0..companies {
-                rows.push(PlannedRow {
-                    source: Source::Company,
-                    upd: self.with_fields(self.companies, self.historical_row(row))?,
-                });
-            }
+            rows.extend((0..companies).map(|index| PlannedRow {
+                source: Source::Company,
+                index,
+            }));
         } else {
             let previous = update - 1;
             let securities = self.security_ubb.rows_in_update(previous);
@@ -198,24 +198,40 @@ impl<'w> Merge<'w> {
                 } else {
                     Source::Security
                 };
-                let upd = match source {
-                    Source::Financial => self.report(previous, row)?,
+                let index = match source {
+                    Source::Financial => row,
                     Source::Company => {
                         company += 1;
-                        self.row_of(self.companies, self.company_ubb, update, company - 1)?
+                        company - 1
                     }
                     Source::Security => {
                         security += 1;
-                        self.row_of(self.securities, self.security_ubb, previous, security - 1)?
+                        security - 1
                     }
                 };
-                rows.push(PlannedRow { source, upd });
+                rows.push(PlannedRow { source, index });
             }
         }
-        for row in &mut rows {
-            row.upd.rows_this_update = total;
-        }
-        Ok(rows)
+        rows
+    }
+
+    /// The state of the id a planned row of quarter `update` shows, in a file of `total` rows.
+    fn state(&self, update: i32, row: &PlannedRow, total: i64) -> Result<Upd, String> {
+        let mut upd = if update == 0 {
+            self.with_fields(self.companies, self.historical_row(row.index))?
+        } else {
+            match row.source {
+                Source::Financial => self.report(update - 1, row.index)?,
+                Source::Company => {
+                    self.row_of(self.companies, self.company_ubb, update, row.index)?
+                }
+                Source::Security => {
+                    self.row_of(self.securities, self.security_ubb, update - 1, row.index)?
+                }
+            }
+        };
+        upd.rows_this_update = total;
+        Ok(upd)
     }
 
     /// A row of an update 0: only new ids, and row and id are the same.
@@ -256,6 +272,10 @@ fn encode_fixed(values: &[Value], table: &PreparedTable, out: &mut Vec<u8>) {
     out.extend_from_slice(LINE_END);
 }
 
+/// Chunks per worker in a group of FINWIRE files generated together: enough tasks to keep
+/// every worker busy, few enough that the files do not wait long in memory for the others.
+const GROUP_CHUNKS_PER_WORKER: usize = 8;
+
 /// Writes every `FINWIRE<year>Q<n>` file of Batch 1 and its audit file.
 pub(super) fn write_finwire(
     world: &World,
@@ -265,15 +285,27 @@ pub(super) fn write_finwire(
 ) -> Result<(), TpcdiError> {
     let merge = Merge::new(world)?;
     let dir = batch_dir(1)?;
-    for update in 0..=merge.last_update() {
-        let plan = merge.plan(update)?;
-        let (chunks, counters) = run_chunks(plan.len(), workers, |range, bytes| {
+    let group_rows = workers.threads * GROUP_CHUNKS_PER_WORKER * ROWS_PER_CHUNK;
+    let rows_of = |update: i32| merged_rows(merge.company_ubb, merge.security_ubb, update) as usize;
+    let mut first = 0;
+    while first <= merge.last_update() {
+        let (mut end, mut rows) = (first + 1, rows_of(first));
+        while end <= merge.last_update() && rows < group_rows {
+            rows += rows_of(end);
+            end += 1;
+        }
+        let plans: Vec<Vec<PlannedRow>> = (first..end).map(|update| merge.plan(update)).collect();
+        let sizes: Vec<usize> = plans.iter().map(Vec::len).collect();
+        let files = run_files(&sizes, workers, |file, range, bytes| {
+            let (update, plan) = (first + file as i32, &plans[file]);
+            let total = plan.len() as i64;
             let mut values = Vec::new();
             let mut counters = Counters::default();
             for index in range {
                 let row = &plan[index];
                 let table = merge.table(row.source);
-                table.update_row(world, &row.upd, index as i64, &mut values)?;
+                let upd = merge.state(update, row, total)?;
+                table.update_row(world, &upd, index as i64, &mut values)?;
                 let record = match &values[1] {
                     Value::Text(kind) => kind.chars().next(),
                     _ => None,
@@ -289,30 +321,29 @@ pub(super) fn write_finwire(
             }
             Ok(counters)
         })?;
-        let name = format!(
-            "FINWIRE{}Q{}",
-            FIRST_YEAR + update as usize / 4,
-            update as usize % 4 + 1
-        );
-        written.push(super::write_file(&dir, 1, &name, &chunks)?);
-        let c = &counters.counts;
-        let mut audit = format!("{AUDIT_HEADER}\r\n");
-        for (set, attribute, value) in [
-            ("DimSecurity", "FW_SEC", c[1]),
-            ("DimSecurity", "FW_SEC_DUP", -1),
-            ("DimCompany", "FW_CMP", c[2]),
-            ("DimCompany", "FW_CMP_DUP", -1),
-            ("Financial", "FW_FIN", c[3]),
-            ("Financial", "FW_FIN_DUP", -1),
-        ] {
-            audit.push_str(&format!("{set},1,,{attribute},{value},\r\n"));
+        for (update, (chunks, counters)) in (first as usize..).zip(files) {
+            let name = format!("FINWIRE{}Q{}", FIRST_YEAR + update / 4, update % 4 + 1);
+            written.push(super::write_file(&dir, 1, &name, chunks)?);
+            let c = &counters.counts;
+            let mut audit = format!("{AUDIT_HEADER}\r\n");
+            for (set, attribute, value) in [
+                ("DimSecurity", "FW_SEC", c[1]),
+                ("DimSecurity", "FW_SEC_DUP", -1),
+                ("DimCompany", "FW_CMP", c[2]),
+                ("DimCompany", "FW_CMP_DUP", -1),
+                ("Financial", "FW_FIN", c[3]),
+                ("Financial", "FW_FIN_DUP", -1),
+            ] {
+                audit.push_str(&format!("{set},1,,{attribute},{value},\r\n"));
+            }
+            written.push(super::write_file(
+                &dir,
+                1,
+                &format!("{name}_audit.csv"),
+                vec![audit.into_bytes()],
+            )?);
         }
-        written.push(super::write_file(
-            &dir,
-            1,
-            &format!("{name}_audit.csv"),
-            &[audit.into_bytes()],
-        )?);
+        first = end;
     }
     Ok(())
 }
