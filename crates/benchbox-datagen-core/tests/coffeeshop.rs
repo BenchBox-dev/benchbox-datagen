@@ -57,37 +57,37 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.01",
         "dim_locations",
-        "ba4cf2fe27f566a69f79d45724d0b7fde463f75c1682cd0a34e4f64aa1449b72",
+        "345d746dd5ae2f5a960ad5e745dfb5bde91fb3f477bd4b3299ca6c15b10825b8",
     ),
     (
         "parquet",
         "0.01",
         "dim_products",
-        "c84f018b13816e39eb5a776e21666c715653ea358b803eec04c0f7f24c414641",
+        "d50dcbbb27fdd6b0927ecf7f9e23330088321faac5ceb21e988047af20ea625d",
     ),
     (
         "parquet",
         "0.01",
         "order_lines",
-        "25289b0bcdeed542c126bc5b25ad102942b8fced5b57621e1ef9a7c02a8e17c6",
+        "6e9518ab8bfdb26a4a73f752d06e658a36821a901fcb10d063b68046cd5b434a",
     ),
     (
         "parquet",
         "0.1",
         "dim_locations",
-        "ba4cf2fe27f566a69f79d45724d0b7fde463f75c1682cd0a34e4f64aa1449b72",
+        "345d746dd5ae2f5a960ad5e745dfb5bde91fb3f477bd4b3299ca6c15b10825b8",
     ),
     (
         "parquet",
         "0.1",
         "dim_products",
-        "c84f018b13816e39eb5a776e21666c715653ea358b803eec04c0f7f24c414641",
+        "d50dcbbb27fdd6b0927ecf7f9e23330088321faac5ceb21e988047af20ea625d",
     ),
     (
         "parquet",
         "0.1",
         "order_lines",
-        "18c7acab97914055408e2e10925b45285a74ab63f91b7642eeb3e662915da854",
+        "3df313f507cbc5f1b04e4d8e4637605990ac8cf05aed0df79a72c07cbbf775cd",
     ),
 ];
 
