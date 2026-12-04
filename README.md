@@ -14,7 +14,8 @@ The library is built in stages:
 1. TPC-H
 2. TPC-DS, including fractional scales and refresh sets
 3. SSB
-4. The BenchBox synthetic generators (`h2odb`, `tsbs_devops`, `clickbench`,
+4. TPC-DI source files
+5. The BenchBox synthetic generators (`h2odb`, `tsbs_devops`, `clickbench`,
    `tpch_skew`, `vector_search`, `coffeeshop`, `joinorder_synthetic`,
    `amplab`)
 
@@ -25,7 +26,8 @@ patch carried until upstream releases it is listed under
 [Carried upstream patches](#carried-upstream-patches).
 
 Today the library generates TPC-H (all eight tables, any scale factor), TPC-DS (the 24 benchmark tables at scale factors below 1 and at integer scale factors of 1 or more, in `CompatMode::C`, byte-identical to the bundled patched `dsdgen`), SSB (all five tables, any scale factor), `amplab` (all three tables, any scale factor), `clickbench` (the `hits` table, any scale factor), `coffeeshop` (all three tables, any scale factor), `h2odb` (the `trips` table, any scale factor), `joinorder_synthetic` (all 21 tables, any scale factor), `tpch_skew` (all eight tables, any scale factor), `tsbs_devops` (all five tables, any scale factor), and `vector_search` (both tables, any scale factor) as
-Arrow record batches or as files, and reports exact per-table row counts. Output
+Arrow record batches or as files, and reports exact per-table row counts. TPC-DI is generated as the
+file tree DIGen 1.1.0 writes, byte for byte (see [TPC-DI source files](#tpc-di-source-files)). Output
 carries BenchBox's Arrow types (`int64`, `decimal128(15, 2)`, `date32`, `utf8`,
 `NOT NULL` columns non-nullable). Delimited output is byte-identical to the
 bundled `dbgen` / `dsdgen -TERMINATE n` output (no trailing `|`), for every table
@@ -97,6 +99,10 @@ table (`format` is `"parquet"` or `"tbl"`; Parquet compression is `"none"`,
 `<table>.<format>.<part>` files (for example `lineitem.tbl.3`, the same shard naming BenchBox uses). `threads=None` uses every available CPU.
 `generate_table` takes the same `seed`. Seeded synthetic benchmarks (such as `ssb`, `clickbench`, and the other seeded generators) default to 42;
 passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
+
+`write_source_files("tpcdi", scale_factor, output_dir, threads=None)` writes the TPC-DI source files
+and `row_counts("tpcdi", scale_factor)` returns their line counts; see
+[TPC-DI source files](#tpc-di-source-files).
 
 ## Deterministic synthetic generators
 
@@ -715,6 +721,40 @@ output by SHA-256, and `tools/bench_budgets.py` measures the wall-time and
 peak-RSS budgets from the design ADR (`--driver` measures a compiled driver
 binary instead of the Python module).
 
+## TPC-DI source files
+
+`write_source_files("tpcdi", scale_factor, output_dir, threads=None)` writes the whole file tree
+that DIGen 1.1.0 (PDGF v2.5) writes for `-sf <scale_factor>`: `Batch1`, `Batch2` and `Batch3` with
+every table file and its `_audit.csv`, the 203 quarterly `FINWIRE` files, `Batch<n>_audit.csv`,
+`Generator_audit.csv` and `digen_report.txt` (476 files at every scale factor). Every file is
+byte-identical to DIGen's, except `digen_report.txt`, whose `Generator:` line names this library
+instead of PDGF and which has no `Java version` line; its time, command line and
+records-per-second lines differ as they do between any two DIGen runs. It returns one `FileStat`
+per file, with `table` the file name without its extension. `row_counts("tpcdi", scale_factor)`
+returns the line count of each file by relative path. Both generate the data (there is no cheaper
+way to count it); `row_counts` writes nothing.
+
+The scale factor is DIGen's `-sf`: a whole number of at least 3. Anything else raises
+`ValueError`. DIGen has no smaller scale. The output does not depend on `threads`; `None` uses every
+available CPU. Each file's rows are held in memory until the file is written, so peak memory
+grows with the scale factor (see below).
+
+TPC-DI is not a table benchmark: `table_names`, `generate_table`, `write_tables`, `table_scales`
+and `key_ranges` raise `ValueError` for `"tpcdi"`.
+
+DIGen reads 20 dictionary files (`tpc-di-schema.xml` references 20 of the 58 files in the
+distribution's `PDGF/dicts/`). All 20 are embedded in the library with `include_bytes!`; generation
+reads no dictionary or other input file and needs no Java.
+
+Observed against DIGen 1.1.0 output generated with 10 PDGF workers: all 476 files at scale
+factors 3, 5, 10 and 100 have the SHA-256 digests and row counts in
+`tests/data/tpcdi_digen_sha256.json` (`digen_report.txt` normalised as described in the note
+there). Scale factors 3, 5 and 10 are checked by `cargo test -p benchbox-datagen-core tpcdi`
+(5 and 10 with `--release -- --ignored sf5_sf10`); scale factor 100 by
+`cargo test -p benchbox-datagen-core --release tpcdi::tests::sf100 -- --ignored`, which writes the
+tree under `TMPDIR`. The tree takes about 270 MiB at scale factor 3, 960 MiB at 10 and 9.6 GiB
+at 100.
+
 ## TPC-H query generation
 
 `generate_query("tpch", ...)` is a Rust port of `qgen` covering queries 1–22 plus `15a`, `-d` default parameters, seed selection, and `:s` stream numbering. TPC-H templates and `dists.dss` stay in BenchBox and are passed at call time. `qgen -p` stream permutation is intentionally unsupported (BenchBox computes TPC-H stream order in Python) and raises `ValueError` when `permutation` is passed. Seed `0` on Q7 and Q12 raises `ValueError` instead of hanging.
@@ -832,11 +872,11 @@ this table; see [Licence](#licence) and BenchBox's `docs/tpc-licensing-analysis.
 | `tests/data/tpcds_rowcount_gate.json` | Row-count and active-location gate values observed from the patched `dsdgen`/`dsqgen` | Parity-gate scalar counts only; contains no TPC source or generated data text |
 | `tests/data/tpcds_refresh_sha256.json` | SHA-256 of the files written by the bundled `dsdgen -update` at scale factors 0.0001, 0.01 (sets 1 and 127), 1 (sets 1 to 7, plus `-rngseed 20260709`), 10 and 100 | Parity-gate digests only; contains no TPC source or generated data text |
 | `tests/data/tpch_refresh_sf0.01_sha256.json` | SHA-256 of the files written by the bundled `dbgen -U` | Parity-gate digests only; contains no TPC source or generated data text |
-| `tests/data/tpcdi_digen_sha256.json` | SHA-256 and row counts of the files written by DIGen 1.1.0 (10 PDGF workers) at scale factors 3, 5 and 10, with `digen_report.txt` normalised; includes the note on worker-count dependence | Parity-gate digests and counts only; contains no TPC or PDGF source or generated data text. Regenerated by the manual `tpcdi-oracle` workflow or `tools/oracle_tpcdi.sh` |
-| `crates/benchbox-datagen-core/src/tpcdi/rng.rs` | PDGF's counter-based `PdgfDefaultRandom`, its project/table/field/update/row seeding and `java.util.Random`, written from observed behaviour; tests use values read from DIGen 1.1.0's own classes | Original Rust; not exposed through the Python package |
-| `crates/benchbox-datagen-core/src/tpcdi/{java,permutation,dict,model,generate,update,report,mod}.rs` | PDGF's date formatting under the `us` locale, `BijectivePermutation`, dictionary reading, the update engine and generator evaluation, and the writers for every DIGen output file including the batch and generator audits and the report, written from observed behaviour; see `tpcdi/README.md` | Original Rust; not exposed through the Python package |
-| `crates/benchbox-datagen-core/src/tpcdi/{schema_gen,props_gen,dicts_gen}.rs` | Generated by `python tools/gen_tpcdi_schema.py <TPC-DI_Tools_v1.1.0.zip>` from DIGen's `tpc-di-schema.xml` (table and generator definitions, scale properties) and the dictionary list. Regenerating reproduces the committed files byte for byte; do not edit by hand | Table definitions DIGen's output depends on; the DIGen zip is the pinned input (SHA-256 checked) and is never committed |
-| `crates/benchbox-datagen-core/data/tpcdi/dicts/` | The dictionary files the generated tables use, copied unchanged from the DIGen zip's `PDGF/dicts/`; attribution in `data/tpcdi/README.md` | Embedded with `include_bytes!` so generation needs no Java (owner decision of 2026-12-02); attribution in `data/tpcdi/README.md` |
+| `tests/data/tpcdi_digen_sha256.json` | SHA-256 and row counts of the files written by DIGen 1.1.0 (10 PDGF workers) at scale factors 3, 5, 10 and 100, with `digen_report.txt` normalised; includes the note on worker-count dependence | Parity-gate digests and counts only; contains no TPC or PDGF source or generated data text. Regenerated by the manual `tpcdi-oracle` workflow or `tools/oracle_tpcdi.sh` |
+| `crates/benchbox-datagen-core/src/tpcdi/rng.rs` | PDGF's counter-based `PdgfDefaultRandom`, its project/table/field/update/row seeding and `java.util.Random`, written from observed behaviour; tests use values read from DIGen 1.1.0's own classes | Original Rust; reached through `write_source_files("tpcdi", ...)` and `row_counts("tpcdi", ...)` |
+| `crates/benchbox-datagen-core/src/tpcdi/{java,permutation,dict,model,generate,update,report,mod}.rs` | PDGF's date formatting under the `us` locale, `BijectivePermutation`, dictionary reading, the update engine and generator evaluation, and the writers for every DIGen output file including the batch and generator audits and the report, written from observed behaviour; see `tpcdi/README.md` | Original Rust; reached through `write_source_files("tpcdi", ...)` and `row_counts("tpcdi", ...)` |
+| `crates/benchbox-datagen-core/src/tpcdi/schema_gen.rs`, `crates/benchbox-datagen-core/src/tpcdi/props_gen.rs`, `crates/benchbox-datagen-core/src/tpcdi/dicts_gen.rs` | Generated by `python tools/gen_tpcdi_schema.py <TPC-DI_Tools_v1.1.0.zip>` from DIGen's `tpc-di-schema.xml` (table and generator definitions, scale properties) and the dictionary list. Regenerating reproduces the committed files byte for byte; do not edit by hand | Table definitions DIGen's output depends on; the DIGen zip is the pinned input (SHA-256 checked) and is never committed |
+| `crates/benchbox-datagen-core/data/tpcdi/dicts/` | The 20 dictionary files the generated tables use, copied unchanged from the DIGen zip's `PDGF/dicts/`; attribution in `data/tpcdi/README.md` | Embedded with `include_bytes!` so generation needs no Java and reads no file at run time; covered by the TPC legal notice in `THIRD_PARTY_LICENSES` (owner decision of 2026-12-02); attribution in `data/tpcdi/README.md` |
 
 ## Carried upstream patches
 
@@ -885,8 +925,8 @@ also publish to PyPI; configure the environment accordingly before tagging.
 
 MIT. See [LICENSE](LICENSE). The project's own code is MIT-licensed; the files derived from the
 TPC kits (`tpcds_update/*.rs`, including `crates/benchbox-datagen-core/src/tpcds_update/columns.rs`,
-`dsqgen/*.rs`, and `qgen.rs`, listed in the table under [TPC-DS refresh sets](#tpc-ds-refresh-sets))
-ship under the TPC legal notice in `THIRD_PARTY_LICENSES`.
+`dsqgen/*.rs`, `qgen.rs`, and the TPC-DI generated files and dictionaries, listed in the table under
+[TPC-DS refresh sets](#tpc-ds-refresh-sets)) ship under the TPC legal notice in `THIRD_PARTY_LICENSES`.
 
 This reflects a recorded project distribution decision, not a legal conclusion (see BenchBox's
 `docs/tpc-licensing-analysis.md` for the TPC EULA v2.2 analysis):

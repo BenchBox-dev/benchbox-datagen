@@ -1,5 +1,5 @@
-//! Deterministic benchmark data generators for BenchBox: TPC-H, TPC-DS, SSB and the
-//! synthetic benchmarks, with their query generators and refresh sets.
+//! Deterministic benchmark data generators for BenchBox: TPC-H, TPC-DS, TPC-DI, SSB and the
+//! synthetic benchmarks, with their query generators, refresh sets and TPC-DI source files.
 
 mod dsqgen;
 mod generate;
@@ -16,6 +16,7 @@ mod tpch;
 
 use std::fmt;
 use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::AtomicBool;
 use std::thread;
@@ -37,19 +38,35 @@ pub use qgen::{GeneratedQuery, QgenError, QueryRequest, generate_query};
 pub use synthetic::SyntheticId;
 pub use tpcds::ActiveLocations;
 
+/// The smallest scale factor DIGen, and so TPC-DI generation, accepts.
+pub const TPCDI_MIN_SCALE_FACTOR: u32 = tpcdi::MIN_SCALE_FACTOR;
+
+/// The name of the TPC-DI benchmark, which is generated as DIGen's source files.
+pub const TPCDI: &str = "tpcdi";
+
+pub fn is_source_files_benchmark(name: &str) -> bool {
+    name.eq_ignore_ascii_case(TPCDI)
+}
+
 pub type BatchReader = Box<dyn RecordBatchReader + Send>;
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 #[non_exhaustive]
 pub enum Error {
-    #[error("unknown benchmark {0:?}; supported: {supported}", supported = Benchmark::all().map(|b| b.name()).collect::<Vec<_>>().join(", "))]
+    #[error("unknown benchmark {0:?}; supported: {supported}; source files only: {TPCDI}", supported = Benchmark::all().map(|b| b.name()).collect::<Vec<_>>().join(", "))]
     UnknownBenchmark(String),
+    #[error("{0} is generated as source files, not tables; use write_source_files and row_counts")]
+    SourceFilesOnly(&'static str),
     #[error("unknown {benchmark} table {table:?}; tables: {tables}", tables = benchmark.tables().join(", "))]
     UnknownTable { benchmark: Benchmark, table: String },
     #[error("scale factor must be a positive finite number, got {0}")]
     InvalidScaleFactor(f64),
     #[error("tpcds scale factors of 1 or more must be whole numbers, got {0}")]
     NonIntegerScaleFactor(f64),
+    #[error(
+        "tpcdi scale factors must be whole numbers of at least {TPCDI_MIN_SCALE_FACTOR}, got {0}"
+    )]
+    InvalidTpcdiScaleFactor(f64),
     #[error(
         "tpch partsupp and lineitem link each part to four suppliers, which needs at least four suppliers (10000 x scale factor); scale factor {scale_factor} gives {suppliers}"
     )]
@@ -147,6 +164,9 @@ impl FromStr for Benchmark {
     type Err = Error;
 
     fn from_str(name: &str) -> Result<Self, Error> {
+        if is_source_files_benchmark(name) {
+            return Err(Error::SourceFilesOnly(TPCDI));
+        }
         Benchmark::all()
             .find(|benchmark| benchmark.name().eq_ignore_ascii_case(name))
             .ok_or_else(|| Error::UnknownBenchmark(name.to_owned()))
@@ -185,6 +205,90 @@ pub fn row_counts_cancellable(
         .or_else(|| thread::available_parallelism().ok())
         .map_or(1, NonZeroUsize::get);
     generate::row_counts(benchmark, scale_factor, workers, cancel)
+}
+
+/// A TPC-DI source file the generator wrote or would write.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceFile {
+    /// Path relative to the output directory, for example `Batch1/Trade.txt`.
+    pub path: PathBuf,
+    /// Newline-terminated lines; a last line without a line end counts as one.
+    pub rows: u64,
+    pub bytes: u64,
+}
+
+impl From<tpcdi::WrittenFile> for SourceFile {
+    fn from(file: tpcdi::WrittenFile) -> Self {
+        Self {
+            path: file.path.into(),
+            rows: file.rows,
+            bytes: file.bytes,
+        }
+    }
+}
+
+fn tpcdi_scale(scale_factor: f64) -> Result<u32, Error> {
+    if !scale_factor.is_finite() || scale_factor <= 0.0 {
+        return Err(Error::InvalidScaleFactor(scale_factor));
+    }
+    if scale_factor.fract() != 0.0
+        || scale_factor < f64::from(TPCDI_MIN_SCALE_FACTOR)
+        || scale_factor > f64::from(u32::MAX)
+    {
+        return Err(Error::InvalidTpcdiScaleFactor(scale_factor));
+    }
+    Ok(scale_factor as u32)
+}
+
+fn tpcdi_error(error: tpcdi::TpcdiError) -> Error {
+    match error {
+        tpcdi::TpcdiError::Cancelled => Error::Cancelled,
+        tpcdi::TpcdiError::Io(error) => Error::Write(error.to_string()),
+        other => Error::Encode(other.to_string()),
+    }
+}
+
+fn tpcdi_workers(threads: Option<NonZeroUsize>, cancel: &AtomicBool) -> tpcdi::Workers<'_> {
+    tpcdi::Workers {
+        threads: threads
+            .or_else(|| thread::available_parallelism().ok())
+            .map_or(1, NonZeroUsize::get),
+        cancel,
+    }
+}
+
+/// Writes the complete TPC-DI source tree under `output_dir`, byte-identical to the DIGen 1.1.0
+/// files at the same scale factor (`Batch1`, `Batch2` and `Batch3` with their audit files, the
+/// batch and generator audits and `digen_report.txt`). The scale factor is DIGen's `-sf`: a whole
+/// number of at least [`TPCDI_MIN_SCALE_FACTOR`]. The output does not depend on `threads`.
+pub fn write_tpcdi_source_files(
+    scale_factor: f64,
+    output_dir: &Path,
+    threads: Option<NonZeroUsize>,
+    cancel: &AtomicBool,
+) -> Result<Vec<SourceFile>, Error> {
+    let scale = tpcdi_scale(scale_factor)?;
+    tpcdi::write_tpcdi(output_dir, scale, tpcdi_workers(threads, cancel))
+        .map(|files| files.into_iter().map(SourceFile::from).collect())
+        .map_err(tpcdi_error)
+}
+
+/// The line counts of the files [`write_tpcdi_source_files`] writes, keyed by relative path,
+/// without writing them.
+pub fn tpcdi_row_counts(
+    scale_factor: f64,
+    threads: Option<NonZeroUsize>,
+    cancel: &AtomicBool,
+) -> Result<Vec<(String, u64)>, Error> {
+    let scale = tpcdi_scale(scale_factor)?;
+    tpcdi::count_tpcdi(scale, tpcdi_workers(threads, cancel))
+        .map(|files| {
+            files
+                .into_iter()
+                .map(|file| (file.path, file.rows))
+                .collect()
+        })
+        .map_err(tpcdi_error)
 }
 
 pub fn write_refresh_sets(

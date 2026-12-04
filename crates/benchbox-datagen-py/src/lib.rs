@@ -8,10 +8,11 @@ use std::thread;
 use std::time::Duration;
 
 use benchbox_datagen_core::{
-    Benchmark, DsqgenQueryRequest, Error, FileStats, OutputRequest, QueryRequest, StreamsRequest,
-    TableRequest, TemplateSource, active_locations, generate_query as core_generate_query,
-    generate_streams, generate_tpcds_query, key_ranges, record_batches, row_counts_cancellable,
-    table_scales, write_benchmark_cancellable, write_refresh_sets,
+    Benchmark, DsqgenQueryRequest, Error, FileStats, OutputRequest, QueryRequest, SourceFile,
+    StreamsRequest, TableRequest, TemplateSource, active_locations,
+    generate_query as core_generate_query, generate_streams, generate_tpcds_query,
+    is_source_files_benchmark, key_ranges, record_batches, row_counts_cancellable, table_scales,
+    tpcdi_row_counts, write_benchmark_cancellable, write_refresh_sets, write_tpcdi_source_files,
 };
 use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -195,12 +196,26 @@ fn row_counts_py<'py>(
     scale_factor: f64,
     threads: Option<usize>,
 ) -> PyResult<Bound<'py, PyDict>> {
-    let benchmark = benchmark.parse::<Benchmark>().map_err(value_error)?;
+    let source_files = is_source_files_benchmark(benchmark);
+    let benchmark = if source_files {
+        None
+    } else {
+        Some(benchmark.parse::<Benchmark>().map_err(value_error)?)
+    };
     let threads = non_zero_threads(threads)?;
     let cancel = Arc::new(AtomicBool::new(false));
     let worker = {
         let cancel = Arc::clone(&cancel);
-        thread::spawn(move || row_counts_cancellable(benchmark, scale_factor, threads, &cancel))
+        thread::spawn(move || match benchmark {
+            Some(benchmark) => row_counts_cancellable(benchmark, scale_factor, threads, &cancel)
+                .map(|counts| {
+                    counts
+                        .into_iter()
+                        .map(|(table, rows)| (table.to_owned(), rows))
+                        .collect::<Vec<_>>()
+                }),
+            None => tpcdi_row_counts(scale_factor, threads, &cancel),
+        })
     };
     while !worker.is_finished() {
         py.detach(|| thread::sleep(SIGNAL_POLL));
@@ -222,6 +237,63 @@ fn row_counts_py<'py>(
         result.set_item(table, rows)?;
     }
     Ok(result)
+}
+
+#[pyfunction]
+#[pyo3(signature = (benchmark, scale_factor, output_dir, threads = None))]
+fn write_source_files(
+    py: Python<'_>,
+    benchmark: &str,
+    scale_factor: f64,
+    output_dir: PathBuf,
+    threads: Option<usize>,
+) -> PyResult<Vec<FileStat>> {
+    if !is_source_files_benchmark(benchmark) {
+        return Err(PyValueError::new_err(format!(
+            "{benchmark} has no source files; supported: {}; use write_tables for tables",
+            benchbox_datagen_core::TPCDI
+        )));
+    }
+    let threads = non_zero_threads(threads)?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker = {
+        let cancel = Arc::clone(&cancel);
+        let output_dir = output_dir.clone();
+        thread::spawn(move || write_tpcdi_source_files(scale_factor, &output_dir, threads, &cancel))
+    };
+    while !worker.is_finished() {
+        py.detach(|| thread::sleep(SIGNAL_POLL));
+        if let Err(signal) = py.check_signals() {
+            cancel.store(true, Ordering::Relaxed);
+            let _ = py.detach(|| worker.join());
+            return Err(signal);
+        }
+    }
+    let files = worker
+        .join()
+        .map_err(|_| PyRuntimeError::new_err("the source file writer thread panicked"))?
+        .map_err(|error| match error {
+            Error::Write(message) => PyOSError::new_err(message),
+            Error::Encode(message) => PyRuntimeError::new_err(message),
+            Error::Cancelled => PyRuntimeError::new_err(error.to_string()),
+            other => value_error(other),
+        })?;
+    Ok(files
+        .into_iter()
+        .map(|file| source_file_stat(&output_dir, file))
+        .collect())
+}
+
+fn source_file_stat(output_dir: &std::path::Path, file: SourceFile) -> FileStat {
+    FileStat {
+        table: file
+            .path
+            .file_stem()
+            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned()),
+        path: output_dir.join(&file.path).to_string_lossy().into_owned(),
+        rows: file.rows,
+        bytes: file.bytes,
+    }
 }
 
 #[pyfunction]
@@ -475,6 +547,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(active_locations_py, module)?)?;
     module.add_function(wrap_pyfunction!(table_scales_py, module)?)?;
     module.add_function(wrap_pyfunction!(write_refresh, module)?)?;
+    module.add_function(wrap_pyfunction!(write_source_files, module)?)?;
     module.add_function(wrap_pyfunction!(generate_query, module)?)?;
     module.add_function(wrap_pyfunction!(generate_tpcds_streams, module)?)?;
     Ok(())

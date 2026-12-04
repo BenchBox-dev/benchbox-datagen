@@ -4,13 +4,13 @@
 //! map each day to the securities update that covers it. `DailyMarket` has a row for every
 //! security that exists on a day and stays through the next quarter's deletions.
 
-use std::path::PathBuf;
-
 use super::generate::World;
 use super::java::{MILLIS_PER_DAY, add_months};
 use super::model::Props;
 use super::update::{Action, Upd, UpdateBlackBox};
-use super::{AUDIT_HEADER, Counters, TpcdiError, WrittenFile, encode, run_chunks, write_file};
+use super::{
+    AUDIT_HEADER, Counters, Dir, TpcdiError, Workers, WrittenFile, encode, run_chunks, write_file,
+};
 
 /// For each day `0..=last_day` after `first_day`, the update of `FINWIRE-sec` that covers it
 /// (`calcFinwireSecFinUpdateIDForDMUpdateID`, which `Trade-FinWireSecMapping` shares).
@@ -59,8 +59,8 @@ pub(super) fn daily_market_rows(
 pub(super) fn write_daily_market(
     world: &World,
     props: &Props,
-    batch_dir: &dyn Fn(usize) -> Result<PathBuf, TpcdiError>,
-    threads: usize,
+    batch_dir: &dyn Fn(usize) -> Result<Dir, TpcdiError>,
+    workers: Workers<'_>,
     written: &mut Vec<WrittenFile>,
 ) -> Result<(), TpcdiError> {
     let table = world
@@ -80,7 +80,7 @@ pub(super) fn write_daily_market(
             .iter()
             .flat_map(|&u| (0..ubb.rows_in_update(u)).map(move |row| (u, row)))
             .collect();
-        let (chunks, _) = run_chunks(rows.len(), threads, |range, bytes| {
+        let (chunks, _) = run_chunks(rows.len(), workers, |range, bytes| {
             let mut values = Vec::with_capacity(fields);
             for &(update, row) in &rows[range] {
                 let upd = Upd {

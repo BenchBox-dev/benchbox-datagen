@@ -430,7 +430,7 @@ definition and wrapper produce. The 476 files per scale factor are compared with
   two invalid ratios as `0.0000`. Only nine change with the scale factor (`SF`, the five
   `CM*` sizes, `FWCMPsPerQuarter`, `FWSECsPerQuarter`, `TSTradesPerDay`). The audit
   computes some of these itself, and the formulas are not the tables': it counts one day more
-  of trade history (`TSUpdateCount` 1828, the tables use 1827), 202 quarters (the tables use
+  of trade history (`TSUpdateCount` 1828, the tables use 1827; `TSTradesPerDay` divides by 1827 like the tables), 202 quarters (the tables use
   203), and starts the trade history 2012-07-06 (the tables use 2012-07-07). The audit's own
   formulas are kept, so each line is exactly what DIGen prints.
 * **Record totals** in the report are the sum over every table that has an audit file of the

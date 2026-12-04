@@ -13,6 +13,7 @@ from benchbox_datagen._native import (
     table_names,
     table_scales,
     write_refresh,
+    write_source_files,
     write_tables,
 )
 
@@ -29,5 +30,6 @@ __all__ = [
     "table_names",
     "table_scales",
     "write_refresh",
+    "write_source_files",
     "write_tables",
 ]

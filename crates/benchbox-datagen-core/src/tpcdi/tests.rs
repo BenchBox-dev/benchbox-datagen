@@ -2,13 +2,24 @@
 //! `tests/data/tpcdi_digen_sha256.json`.
 
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::thread;
 
 use sha2::{Digest, Sha256};
 
-use super::{WrittenFile, write_tpcdi};
+use super::{Workers, WrittenFile, count_tpcdi, write_tpcdi};
+
+static NOT_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+fn workers(threads: usize) -> Workers<'static> {
+    Workers {
+        threads,
+        cancel: &NOT_CANCELLED,
+    }
+}
 
 const GOLDENS: &str = include_str!("../../../../tests/data/tpcdi_digen_sha256.json");
 
@@ -120,7 +131,7 @@ fn golden(scale: u32) -> BTreeMap<String, (String, u64)> {
 
 fn generate(scale: u32, threads: usize) -> (tempfile::TempDir, Vec<WrittenFile>) {
     let dir = tempfile::tempdir().unwrap();
-    let written = write_tpcdi(dir.path(), scale, threads).unwrap();
+    let written = write_tpcdi(dir.path(), scale, workers(threads)).unwrap();
     (dir, written)
 }
 
@@ -160,11 +171,23 @@ fn normalise_report(raw: &str) -> String {
 }
 
 fn digest(dir: &Path, rel: &str) -> String {
-    let mut bytes = fs::read(dir.join(rel)).unwrap();
+    let mut hasher = Sha256::new();
     if rel == REPORT {
-        bytes = normalise_report(std::str::from_utf8(&bytes).unwrap()).into_bytes();
+        let text = fs::read_to_string(dir.join(rel)).unwrap();
+        hasher.update(normalise_report(&text).as_bytes());
+    } else {
+        let mut file = File::open(dir.join(rel)).unwrap();
+        let mut buffer = vec![0; 1 << 20];
+        loop {
+            let read = file.read(&mut buffer).unwrap();
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
+        }
     }
-    Sha256::digest(&bytes)
+    hasher
+        .finalize()
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
@@ -208,6 +231,7 @@ fn sf3_output_does_not_depend_on_the_thread_count() {
 
 /// Run on the maintainer host with
 /// `cargo test -p benchbox-datagen-core --release tpcdi::tests::sf5_sf10 -- --ignored`.
+/// `TMPDIR` names where the generated trees go.
 #[test]
 #[ignore = "larger scale factors; run on the maintainer host"]
 fn sf5_sf10_match_digen() {
@@ -217,10 +241,48 @@ fn sf5_sf10_match_digen() {
     assert_matches_goldens(10, 1);
 }
 
+/// `cargo test -p benchbox-datagen-core --release tpcdi::tests::sf100 -- --ignored`; the tree
+/// is tens of gigabytes under `TMPDIR`.
+#[test]
+#[ignore = "scale factor 100 writes tens of gigabytes; run on the maintainer host"]
+fn sf100_matches_digen() {
+    let threads = thread::available_parallelism().map_or(1, usize::from);
+    assert_matches_goldens(100, threads);
+}
+
 #[test]
 fn scale_factors_below_three_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(write_tpcdi(dir.path(), 2, 1).is_err());
+    assert!(write_tpcdi(dir.path(), 2, workers(1)).is_err());
+    assert!(count_tpcdi(2, workers(1)).is_err());
+}
+
+#[test]
+fn counting_reports_what_writing_writes_without_creating_files() {
+    let (_dir, written) = generate(3, 2);
+    let counted = count_tpcdi(3, workers(2)).unwrap();
+    let key = |files: &[WrittenFile]| {
+        files
+            .iter()
+            .filter(|file| file.path != REPORT)
+            .map(|file| (file.path.clone(), file.rows, file.bytes))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(key(&counted), key(&written));
+}
+
+#[test]
+fn generation_stops_when_cancelled() {
+    let cancel = AtomicBool::new(true);
+    let dir = tempfile::tempdir().unwrap();
+    let workers = Workers {
+        threads: 2,
+        cancel: &cancel,
+    };
+    assert!(matches!(
+        write_tpcdi(dir.path(), 3, workers),
+        Err(super::TpcdiError::Cancelled)
+    ));
 }
 
 #[test]

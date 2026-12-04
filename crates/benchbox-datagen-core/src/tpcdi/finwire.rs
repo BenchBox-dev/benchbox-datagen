@@ -7,12 +7,12 @@
 //! every company that existed after update `u - 1`: all the reports first, then the
 //! companies and securities interleaved at random (`MergeUpdateBlackBox`).
 
-use std::path::PathBuf;
-
 use super::generate::{PreparedTable, Value, World};
 use super::rng::{PROJECT_SEED, PdgfDefaultRandom, table_seed};
 use super::update::{Action, Upd, UpdateBlackBox};
-use super::{AUDIT_HEADER, Counters, LINE_END, TpcdiError, WrittenFile, run_chunks, schema_gen};
+use super::{
+    AUDIT_HEADER, Counters, Dir, LINE_END, TpcdiError, Workers, WrittenFile, run_chunks, schema_gen,
+};
 
 /// The year of the first quarter's file name.
 const FIRST_YEAR: usize = 1967;
@@ -259,15 +259,15 @@ fn encode_fixed(values: &[Value], table: &PreparedTable, out: &mut Vec<u8>) {
 /// Writes every `FINWIRE<year>Q<n>` file of Batch 1 and its audit file.
 pub(super) fn write_finwire(
     world: &World,
-    batch_dir: &dyn Fn(usize) -> Result<PathBuf, TpcdiError>,
-    threads: usize,
+    batch_dir: &dyn Fn(usize) -> Result<Dir, TpcdiError>,
+    workers: Workers<'_>,
     written: &mut Vec<WrittenFile>,
 ) -> Result<(), TpcdiError> {
     let merge = Merge::new(world)?;
     let dir = batch_dir(1)?;
     for update in 0..=merge.last_update() {
         let plan = merge.plan(update)?;
-        let (chunks, counters) = run_chunks(plan.len(), threads, |range, bytes| {
+        let (chunks, counters) = run_chunks(plan.len(), workers, |range, bytes| {
             let mut values = Vec::new();
             let mut counters = Counters::default();
             for index in range {

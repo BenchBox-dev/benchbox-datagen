@@ -82,6 +82,25 @@ TPC_DERIVED = [
     ),
 ]
 
+TPC_DI_DERIVED = [
+    (
+        "crates/benchbox-datagen-core/src/tpcdi/schema_gen.rs",
+        "generated from tpc-di-schema.xml of the TPC-DI tools distribution (TPC-DI_Tools_v1.1.0.zip): table and generator definitions",
+    ),
+    (
+        "crates/benchbox-datagen-core/src/tpcdi/props_gen.rs",
+        "generated from tpc-di-schema.xml of the TPC-DI tools distribution: scale properties",
+    ),
+    (
+        "crates/benchbox-datagen-core/src/tpcdi/dicts_gen.rs",
+        "generated from tpc-di-schema.xml of the TPC-DI tools distribution: the list of embedded dictionaries",
+    ),
+    (
+        "crates/benchbox-datagen-core/data/tpcdi/dicts/",
+        "the 20 dictionary files tpc-di-schema.xml references, copied unchanged from PDGF/dicts of the TPC-DI tools distribution and embedded in the library; the tpc-e/ files come from the TPC-E data, Family-Names.dict and Given-Names.dict ship with PDGF (Copyright (c) bankmark UG (haftungsbeschraenkt)), see crates/benchbox-datagen-core/data/tpcdi/README.md",
+    ),
+]
+
 
 def tpc_derived_notice() -> str:
     source = ROOT / "crates" / "benchbox-datagen-core" / "src"
@@ -95,18 +114,19 @@ def tpc_derived_notice() -> str:
     if unlisted:
         raise SystemExit(f"TPC-derived files missing from TPC_DERIVED in tools/third_party_licenses.py: {unlisted}")
     readme = (ROOT / "README.md").read_text()
-    for path, _ in TPC_DERIVED:
-        if not (ROOT / path).is_file():
-            raise SystemExit(f"TPC_DERIVED lists a missing file: {path}")
+    for path, _ in TPC_DERIVED + TPC_DI_DERIVED:
+        if not (ROOT / path).exists():
+            raise SystemExit(f"the TPC-derived lists name a missing path: {path}")
         if f"`{path}`" not in readme:
-            raise SystemExit(f"README.md does not list the TPC-derived file {path}")
-    entries = "\n".join(f"- {path}: {what}" for path, what in TPC_DERIVED)
+            raise SystemExit(f"README.md does not list the TPC-derived path {path}")
+    entries = "\n".join(f"- {path}: {what}" for path, what in TPC_DERIVED + TPC_DI_DERIVED)
     return (
         "================================================================================\n"
-        "TPC-DERIVED FILES in benchbox-datagen (TPC-DS 4.0.0 and TPC-H kits)\n\n"
+        "TPC-DERIVED FILES in benchbox-datagen (TPC-DS 4.0.0, TPC-H and TPC-DI kits)\n\n"
         "The following files are derived from the TPC-DS 4.0.0 kit (dsdgen, dsqgen, their\n"
-        "distribution files and column list) and the TPC-H kit (qgen), Works covered by the\n"
-        "TPC legal notice above. The notice applies to them:\n\n"
+        "distribution files and column list), the TPC-H kit (qgen) and the TPC-DI tools\n"
+        "distribution (DIGen), Works covered by the TPC legal notice above. The notice\n"
+        "applies to them:\n\n"
         f"{entries}\n"
     )
 
