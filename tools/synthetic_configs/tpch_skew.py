@@ -19,14 +19,29 @@ def expected_rows(scale_factor: float) -> dict[str, int]:
     }
 
 
-def legacy_generate(scale_factor: float, seed: int, out: Path) -> None:
+def legacy_config(options: dict | None, seed: int):
+    from benchbox.core.tpch_skew.skew_config import SkewConfiguration, SkewPreset, get_preset_config
+
+    options = dict(options or {"preset": "moderate"})
+    preset = options.pop("preset", None)
+    config = get_preset_config(SkewPreset(preset), seed=seed) if preset else SkewConfiguration(seed=seed)
+    for name, value in options.items():
+        for target in (config, config.attribute_skew, config.join_skew, config.temporal_skew):
+            if hasattr(target, name):
+                setattr(target, name, value)
+                break
+        else:
+            raise ValueError(f"unknown tpch_skew option {name!r}")
+    return config
+
+
+def legacy_generate(scale_factor: float, seed: int, out: Path, options: dict | None = None) -> None:
     from benchbox.core.tpch_skew.generator import TPCHSkewDataGenerator
-    from benchbox.core.tpch_skew.skew_config import SkewPreset, get_preset_config
 
     generator = TPCHSkewDataGenerator(
         scale_factor=scale_factor,
         output_dir=out,
-        skew_config=get_preset_config(SkewPreset.MODERATE, seed=seed),
+        skew_config=legacy_config(options, seed),
         quiet=True,
         force_regenerate=True,
     )
@@ -74,6 +89,7 @@ CONFIG = SyntheticConfig(
     queries=queries,
     scale_queries=queries,
     legacy_generate=legacy_generate,
+    legacy_generate_options=legacy_generate,
     benchbox_schema=benchbox_schema,
     budget_class="tpch",
 )

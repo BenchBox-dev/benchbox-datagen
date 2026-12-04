@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 use std::f64::consts::FRAC_1_SQRT_2;
 use std::fmt::Write;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use arrow::array::{ArrayRef, Float64Array, Int64Array, StringBuilder, TimestampMicrosecondArray};
 use arrow::datatypes::SchemaRef;
 use arrow::record_batch::RecordBatch;
 
 use super::delimited::TextFormat;
-use super::rng::Stream;
+use super::rng::{Draw, Stream};
 use super::{BLOCK_ROWS, Generator, Table, block_len};
 use crate::generate::KeyRange;
 use crate::schema::{self, Column, Fixed, Int, Text, Timestamp};
@@ -24,6 +24,7 @@ const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
 const START_MICROS: i64 = 1_704_067_200_000_000;
 const GC_PERIOD: u64 = 360;
 const GIB: i64 = 1 << 30;
+const CHECKPOINT_STEPS: u64 = BLOCK_ROWS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TsbsDevopsOptions {
@@ -325,11 +326,13 @@ impl Generator for TsbsDevops {
                 rows,
                 shape,
                 series: Stream::new(BENCHMARK, "disk", "series", seed),
+                checkpoints: Checkpoints::default(),
             }),
             "net" => Arc::new(Net {
                 rows,
                 shape,
                 series: Stream::new(BENCHMARK, "net", "series", seed),
+                checkpoints: Checkpoints::default(),
             }),
             other => unreachable!("table {other:?} was validated by the caller"),
         }
@@ -560,10 +563,104 @@ impl Table for Mem {
 }
 
 #[derive(Debug)]
+struct Checkpoints<S> {
+    series: Mutex<HashMap<u64, Arc<OnceLock<Vec<S>>>>>,
+}
+
+impl<S> Default for Checkpoints<S> {
+    fn default() -> Self {
+        Self {
+            series: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+impl<S: Clone> Checkpoints<S> {
+    fn resume(
+        &self,
+        series: u64,
+        low: u64,
+        timestamps: u64,
+        fresh: impl Fn() -> S,
+        advance: impl Fn(&mut S),
+    ) -> (S, u64) {
+        let block = low / CHECKPOINT_STEPS;
+        if block == 0 {
+            return (fresh(), 0);
+        }
+        let slot = Arc::clone(
+            self.series
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .entry(series)
+                .or_default(),
+        );
+        let points = slot.get_or_init(|| {
+            let mut state = fresh();
+            let mut points = Vec::with_capacity(((timestamps - 1) / CHECKPOINT_STEPS) as usize);
+            for _ in 1..=(timestamps - 1) / CHECKPOINT_STEPS {
+                for _ in 0..CHECKPOINT_STEPS {
+                    advance(&mut state);
+                }
+                points.push(state.clone());
+            }
+            points
+        });
+        (points[block as usize - 1].clone(), block * CHECKPOINT_STEPS)
+    }
+}
+
+#[derive(Debug, Clone)]
+struct DiskState {
+    draw: Draw,
+    reads_total: i64,
+    writes_total: i64,
+    read_time_total: i64,
+    write_time_total: i64,
+}
+
+struct DiskStep {
+    reads: i64,
+    writes: i64,
+    in_progress: i64,
+}
+
+impl DiskState {
+    fn new(draw: Draw) -> Self {
+        Self {
+            draw,
+            reads_total: 0,
+            writes_total: 0,
+            read_time_total: 0,
+            write_time_total: 0,
+        }
+    }
+
+    fn step(&mut self) -> DiskStep {
+        let draw = &mut self.draw;
+        let multiplier = if draw.unit_f64() < 0.05 { 10 } else { 1 };
+        let reads = draw.range(10, 99) * multiplier;
+        let writes = draw.range(5, 49) * multiplier;
+        let read_time = (reads as f64 * (0.5 + draw.unit_f64() * 2.0)) as i64;
+        let write_time = (writes as f64 * (1.0 + draw.unit_f64() * 5.0)) as i64;
+        self.reads_total += reads;
+        self.writes_total += writes;
+        self.read_time_total += read_time;
+        self.write_time_total += write_time;
+        DiskStep {
+            reads,
+            writes,
+            in_progress: draw.range(0, 4),
+        }
+    }
+}
+
+#[derive(Debug)]
 struct Disk {
     rows: u64,
     shape: Shape,
     series: Stream,
+    checkpoints: Checkpoints<DiskState>,
 }
 
 impl Table for Disk {
@@ -585,36 +682,37 @@ impl Table for Disk {
         for (series, low, high) in self.shape.series_spans(index * BLOCK_ROWS, rows) {
             hostname(series / 2, &mut scratch);
             let device = DEVICES[series as usize % 2];
-            let mut draw = self.series.block(series);
-            let (mut reads_total, mut writes_total) = (0_i64, 0_i64);
-            let (mut read_time_total, mut write_time_total) = (0_i64, 0_i64);
-            for step in 0..high {
-                let multiplier = if draw.unit_f64() < 0.05 { 10 } else { 1 };
-                let reads = draw.range(10, 99) * multiplier;
-                let writes = draw.range(5, 49) * multiplier;
-                let read_time = (reads as f64 * (0.5 + draw.unit_f64() * 2.0)) as i64;
-                let write_time = (writes as f64 * (1.0 + draw.unit_f64() * 5.0)) as i64;
-                reads_total += reads;
-                writes_total += writes;
-                read_time_total += read_time;
-                write_time_total += write_time;
-                let in_progress = draw.range(0, 4);
+            let (mut state, first) = self.checkpoints.resume(
+                series,
+                low,
+                self.shape.timestamps,
+                || DiskState::new(self.series.block(series)),
+                |state| {
+                    state.step();
+                },
+            );
+            for step in first..high {
+                let DiskStep {
+                    reads,
+                    writes,
+                    in_progress,
+                } = state.step();
                 if step < low {
                     continue;
                 }
-                let io_time = read_time_total + write_time_total;
+                let io_time = state.read_time_total + state.write_time_total;
                 stamps.push(self.shape.timestamp(step));
                 names.append_value(&scratch);
                 devices.append_value(device);
                 let values = [
-                    reads_total,
+                    state.reads_total,
                     (reads as f64 * 0.1) as i64,
-                    reads_total * 8,
-                    read_time_total,
-                    writes_total,
+                    state.reads_total * 8,
+                    state.read_time_total,
+                    state.writes_total,
                     (writes as f64 * 0.1) as i64,
-                    writes_total * 8,
-                    write_time_total,
+                    state.writes_total * 8,
+                    state.write_time_total,
                     in_progress,
                     io_time,
                     (io_time as f64 * 1.1) as i64,
@@ -630,11 +728,58 @@ impl Table for Disk {
     }
 }
 
+#[derive(Debug, Clone)]
+struct NetState {
+    draw: Draw,
+    multiplier: f64,
+    recv_total: i64,
+    sent_total: i64,
+    packets_recv_total: i64,
+    packets_sent_total: i64,
+}
+
+struct NetStep {
+    err_in: i64,
+    err_out: i64,
+    drop_in: i64,
+    drop_out: i64,
+}
+
+impl NetState {
+    fn new(draw: Draw, multiplier: f64) -> Self {
+        Self {
+            draw,
+            multiplier,
+            recv_total: 0,
+            sent_total: 0,
+            packets_recv_total: 0,
+            packets_sent_total: 0,
+        }
+    }
+
+    fn step(&mut self) -> NetStep {
+        let draw = &mut self.draw;
+        let recv = (draw.range(1_000, 99_999) as f64 * self.multiplier) as i64;
+        let sent = (draw.range(500, 49_999) as f64 * self.multiplier) as i64;
+        self.recv_total += recv;
+        self.sent_total += sent;
+        self.packets_recv_total += recv / 1_500;
+        self.packets_sent_total += sent / 1_500;
+        NetStep {
+            err_in: i64::from(draw.unit_f64() < 0.001),
+            err_out: i64::from(draw.unit_f64() < 0.001),
+            drop_in: i64::from(draw.unit_f64() < 0.002),
+            drop_out: i64::from(draw.unit_f64() < 0.002),
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Net {
     rows: u64,
     shape: Shape,
     series: Stream,
+    checkpoints: Checkpoints<NetState>,
 }
 
 impl Table for Net {
@@ -657,20 +802,22 @@ impl Table for Net {
             hostname(series / 2, &mut scratch);
             let interface = INTERFACES[series as usize % 2];
             let multiplier = if interface == "lo" { 0.1 } else { 1.0 };
-            let mut draw = self.series.block(series);
-            let (mut recv_total, mut sent_total) = (0_i64, 0_i64);
-            let (mut packets_recv_total, mut packets_sent_total) = (0_i64, 0_i64);
-            for step in 0..high {
-                let recv = (draw.range(1_000, 99_999) as f64 * multiplier) as i64;
-                let sent = (draw.range(500, 49_999) as f64 * multiplier) as i64;
-                recv_total += recv;
-                sent_total += sent;
-                packets_recv_total += recv / 1_500;
-                packets_sent_total += sent / 1_500;
-                let err_in = i64::from(draw.unit_f64() < 0.001);
-                let err_out = i64::from(draw.unit_f64() < 0.001);
-                let drop_in = i64::from(draw.unit_f64() < 0.002);
-                let drop_out = i64::from(draw.unit_f64() < 0.002);
+            let (mut state, first) = self.checkpoints.resume(
+                series,
+                low,
+                self.shape.timestamps,
+                || NetState::new(self.series.block(series), multiplier),
+                |state| {
+                    state.step();
+                },
+            );
+            for step in first..high {
+                let NetStep {
+                    err_in,
+                    err_out,
+                    drop_in,
+                    drop_out,
+                } = state.step();
                 if step < low {
                     continue;
                 }
@@ -678,10 +825,10 @@ impl Table for Net {
                 names.append_value(&scratch);
                 interfaces.append_value(interface);
                 let values = [
-                    recv_total,
-                    sent_total,
-                    packets_recv_total,
-                    packets_sent_total,
+                    state.recv_total,
+                    state.sent_total,
+                    state.packets_recv_total,
+                    state.packets_sent_total,
                     err_in,
                     err_out,
                     drop_in,
@@ -737,6 +884,59 @@ mod tests {
         );
         assert_eq!(counts(2.5)[0], 250);
         assert_eq!(counts(10.0)[3], 34_560_000);
+    }
+
+    fn long_options() -> GeneratorOptions {
+        GeneratorOptions::TsbsDevops(TsbsDevopsOptions {
+            num_hosts: Some(1),
+            duration_days: 3,
+            interval_seconds: 1,
+        })
+    }
+
+    #[test]
+    fn blocks_far_into_a_long_series_equal_the_sequential_blocks_and_a_full_replay() {
+        let timestamps = 3 * SECONDS_PER_DAY;
+        assert!(timestamps > 3 * BLOCK_ROWS);
+        let generator = TsbsDevops;
+        let options = long_options();
+        for table in ["disk", "net"] {
+            let sequence = generator.open(table, 1.0, 42, &options);
+            let blocks = sequence.rows().div_ceil(BLOCK_ROWS);
+            assert!(blocks > 6);
+            let sequential: Vec<_> = (0..blocks).map(|index| sequence.block(index)).collect();
+            for index in [blocks - 1, 3, 5, 2] {
+                let alone = generator.open(table, 1.0, 42, &options).block(index);
+                assert_eq!(alone, sequential[index as usize], "{table} block {index}");
+            }
+            let series = Stream::new(BENCHMARK, table, "series", 42);
+            for index in [2_u64, 5, blocks - 1] {
+                let row = index * BLOCK_ROWS;
+                let (host_series, step) = (row / timestamps, row % timestamps);
+                let counter = column(
+                    &sequential[index as usize],
+                    match table {
+                        "disk" => "reads_completed",
+                        _ => "bytes_recv",
+                    },
+                )[0];
+                let expected = if table == "disk" {
+                    let mut state = DiskState::new(series.block(host_series));
+                    for _ in 0..=step {
+                        state.step();
+                    }
+                    state.reads_total
+                } else {
+                    let multiplier = if host_series % 2 == 1 { 0.1 } else { 1.0 };
+                    let mut state = NetState::new(series.block(host_series), multiplier);
+                    for _ in 0..=step {
+                        state.step();
+                    }
+                    state.recv_total
+                };
+                assert_eq!(counter, expected, "{table} block {index}");
+            }
+        }
     }
 
     #[test]

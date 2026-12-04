@@ -175,11 +175,16 @@ def legacy_sources(directory: Path) -> dict[str, str]:
     return sources
 
 
-def run_legacy(scale_factor: float, seed: int, workdir: Path, queries_only: bool = False) -> dict:
+def run_legacy(scale_factor: float, seed: int, workdir: Path, queries_only: bool = False, options: dict | None = None) -> dict:
     out = Path(tempfile.mkdtemp(prefix=f"legacy-{seed}-", dir=workdir))
     try:
         started = time.monotonic()
-        CONFIG.legacy_generate(scale_factor, seed, out)
+        if options is None:
+            CONFIG.legacy_generate(scale_factor, seed, out)
+        elif CONFIG.legacy_generate_options is None:
+            raise SystemExit(f"{CONFIG.name} takes no options")
+        else:
+            CONFIG.legacy_generate_options(scale_factor, seed, out, options)
         seconds = time.monotonic() - started
         if queries_only:
             return {"seed": seed, "generate_seconds": seconds, "query_rows": query_row_counts(legacy_sources(out), scale_factor)}
@@ -214,21 +219,32 @@ def cmd_legacy(args: argparse.Namespace) -> None:
     for seed in args.seeds:
         if seed in done:
             continue
-        runs.append(run_legacy(args.scale, seed, workdir, args.queries_only))
+        runs.append(run_legacy(args.scale, seed, workdir, args.queries_only, parse_options(args.options)))
         partial.write_text(json.dumps({"scale": args.scale, "runs": runs}))
     Path(args.out).write_text(json.dumps({"scale": args.scale, "runs": runs}))
     partial.unlink()
     print(f"legacy sf={args.scale} seeds={args.seeds} -> {args.out}")
 
 
-def library_write(scale_factor: float, seed: int, directory: Path) -> None:
+def parse_options(text: str | None) -> dict | None:
+    if text is None:
+        return None
+    options = json.loads(text)
+    if not isinstance(options, dict):
+        raise SystemExit("--options must be a JSON object")
+    return options
+
+
+def library_write(scale_factor: float, seed: int, directory: Path, options: dict | None = None) -> None:
     writer = os.environ.get("SYNTHETIC_ACCEPT_WRITER")
     if writer:
+        if options is not None:
+            raise SystemExit("SYNTHETIC_ACCEPT_WRITER cannot take options")
         subprocess.run([writer, str(scale_factor), str(seed), "parquet", str(directory)], check=True, capture_output=True)
         return
     import benchbox_datagen
 
-    benchbox_datagen.write_tables(CONFIG.name, scale_factor, directory, format="parquet", seed=seed)
+    benchbox_datagen.write_tables(CONFIG.name, scale_factor, directory, format="parquet", seed=seed, options=options)
 
 
 def cmd_library(args: argparse.Namespace) -> None:
@@ -238,7 +254,7 @@ def cmd_library(args: argparse.Namespace) -> None:
     for seed in args.seeds:
         out = Path(tempfile.mkdtemp(prefix=f"library-{seed}-", dir=workdir))
         try:
-            library_write(args.scale, seed, out)
+            library_write(args.scale, seed, out, parse_options(args.options))
             if args.queries_only:
                 runs.append({"seed": seed, "query_rows": query_row_counts(parquet_sources(out), args.scale)})
                 continue
@@ -754,6 +770,7 @@ def main() -> None:
         command.add_argument("--workdir", required=True)
         command.add_argument("--out", required=True)
         command.add_argument("--queries-only", action="store_true")
+        command.add_argument("--options", help="JSON object of generator options, as the library takes them")
         command.set_defaults(handler=handler)
     command = sub.add_parser("compare")
     command.add_argument("--legacy", required=True)

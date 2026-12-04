@@ -58,6 +58,7 @@ impl Stream {
     }
 }
 
+#[derive(Debug, Clone)]
 pub(crate) struct Draw(ChaCha8Rng);
 
 impl Draw {

@@ -27,6 +27,7 @@ class SyntheticConfig:
     queries: Path | Callable[[], dict[str, str]]
     legacy_generate: Callable[[float, int, Path], None]
     benchbox_schema: Callable[[], dict]
+    legacy_generate_options: Callable[[float, int, Path, dict], None] | None = None
     budgets: dict[tuple[float, str], tuple[float, int]] = field(default_factory=dict)
     scale_queries: Callable[[float], dict[str, str]] | None = None
     exclusions: dict[Column, str] = field(default_factory=dict)

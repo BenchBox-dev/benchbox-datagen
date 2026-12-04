@@ -419,7 +419,10 @@ constant space using rejection sampling and pure-Rust `libm` functions.
 
 `tools/synthetic_acceptance.py tpch_skew ...` (config in
 `tools/synthetic_configs/tpch_skew.py`) compares against the legacy generator run with
-`SkewPreset.MODERATE` and seeds 42-46. The 22 TPC-H queries use BenchBox's default
+`SkewPreset.MODERATE` and seeds 42-46, or with the options given by `--options` (a JSON object of
+the same options the library takes). The `acceptance` workflow runs the comparison at scale
+factor 0.1 for every preset and for four custom option sets (normal, exponential and uniform
+distributions, and one with the `enable_*` switches gating). The 22 TPC-H queries use BenchBox's default
 `qgen` texts at the actual scale factor. The legacy generator's TPC-H base data is `tpch`, so base columns
 need no exclusion. The tests in `crates/benchbox-datagen-core/tests/tpch_skew.rs` freeze
 the golden hashes.

@@ -1,0 +1,87 @@
+name: acceptance
+
+# Compares tpch_skew against the legacy TPCHSkewDataGenerator for every preset and four custom
+# option sets (normal, exponential, uniform, and one with the enable_* switches gating), at
+# scale factor 0.1 on legacy seeds 42-46, using tools/synthetic_acceptance.py.
+
+on:
+  pull_request:
+    paths:
+      - tools/synthetic_acceptance.py
+      - tools/synthetic_configs/**
+      - crates/benchbox-datagen-core/src/synthetic/tpch_skew.rs
+      - crates/benchbox-datagen-core/src/synthetic/rng.rs
+      - .github/workflows/acceptance.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BENCHBOX_REF: 2b12790f2c0411c6bab8a099ff6eedcd6cb05ab7
+
+jobs:
+  tpch-skew:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: none
+            options: '{"preset":"none"}'
+          - name: light
+            options: '{"preset":"light"}'
+          - name: moderate
+            options: '{"preset":"moderate"}'
+          - name: heavy
+            options: '{"preset":"heavy"}'
+          - name: extreme
+            options: '{"preset":"extreme"}'
+          - name: realistic
+            options: '{"preset":"realistic"}'
+          - name: custom-normal
+            options: '{"distribution_type":"normal","skew_factor":0.7,"customer_nation_skew":0.8,"customer_segment_skew":0.6,"supplier_nation_skew":0.7,"part_brand_skew":0.6,"part_type_skew":0.5,"part_container_skew":0.5,"order_priority_skew":0.7,"shipmode_skew":0.6,"returnflag_skew":0.5,"customer_order_skew":0.7,"part_popularity_skew":0.8,"supplier_volume_skew":0.6,"enable_temporal_skew":true,"order_date_skew":0.6,"ship_date_seasonality":0.5}'
+          - name: custom-exponential
+            options: '{"distribution_type":"exponential","skew_factor":0.7,"customer_nation_skew":0.8,"customer_segment_skew":0.6,"supplier_nation_skew":0.7,"part_brand_skew":0.6,"part_type_skew":0.5,"part_container_skew":0.5,"order_priority_skew":0.7,"shipmode_skew":0.6,"returnflag_skew":0.5,"customer_order_skew":0.7,"part_popularity_skew":0.8,"supplier_volume_skew":0.6,"enable_temporal_skew":true,"order_date_skew":0.6,"ship_date_seasonality":0.5}'
+          - name: custom-uniform
+            options: '{"distribution_type":"uniform","skew_factor":0.7,"customer_nation_skew":0.8,"customer_segment_skew":0.6,"supplier_nation_skew":0.7,"part_brand_skew":0.6,"part_type_skew":0.5,"part_container_skew":0.5,"order_priority_skew":0.7,"shipmode_skew":0.6,"returnflag_skew":0.5,"customer_order_skew":0.7,"part_popularity_skew":0.8,"supplier_volume_skew":0.6,"enable_temporal_skew":true,"order_date_skew":0.6,"ship_date_seasonality":0.5}'
+          - name: custom-gated
+            options: '{"distribution_type":"exponential","skew_factor":0.7,"customer_nation_skew":0.8,"customer_segment_skew":0.6,"supplier_nation_skew":0.7,"part_brand_skew":0.6,"part_type_skew":0.5,"part_container_skew":0.5,"order_priority_skew":0.7,"shipmode_skew":0.6,"returnflag_skew":0.5,"customer_order_skew":0.7,"part_popularity_skew":0.8,"supplier_volume_skew":0.6,"enable_temporal_skew":true,"order_date_skew":0.6,"ship_date_seasonality":0.5,"enable_attribute_skew":false,"enable_join_skew":true}'
+    name: tpch_skew ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: BenchBox-dev/benchbox
+          ref: ${{ env.BENCHBOX_REF }}
+          path: benchbox-checkout
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: uv venv --python 3.11
+      - run: uv pip install "maturin>=1.16,<2" pyarrow duckdb ./benchbox-checkout
+      - run: uv run --no-project maturin develop --release --locked
+      - name: Legacy generator
+        env:
+          OPTIONS: ${{ matrix.options }}
+        run: uv run --no-project python tools/synthetic_acceptance.py tpch_skew legacy --scale 0.1 --workdir "$RUNNER_TEMP/legacy" --out "$RUNNER_TEMP/legacy.json" --options "$OPTIONS"
+      - name: Library
+        env:
+          OPTIONS: ${{ matrix.options }}
+        run: uv run --no-project python tools/synthetic_acceptance.py tpch_skew library --scale 0.1 --workdir "$RUNNER_TEMP/library" --out "$RUNNER_TEMP/library.json" --options "$OPTIONS"
+      - name: Compare
+        run: uv run --no-project python tools/synthetic_acceptance.py tpch_skew compare --legacy "$RUNNER_TEMP/legacy.json" --library "$RUNNER_TEMP/library.json" --out "$RUNNER_TEMP/summary.json"
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: tpch-skew-${{ matrix.name }}
+          path: ${{ runner.temp }}/summary.json
+          if-no-files-found: ignore
