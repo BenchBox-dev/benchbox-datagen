@@ -602,7 +602,7 @@ pub(super) fn write_trade_source(
     };
     let (history, daily) = (ubb.rows_in_update(0), ubb.rows_in_update(1));
     let total = history + daily * i64::from(ubb.last_update_id());
-    let (outputs, counts) =
+    let (mut outputs, counts) =
         run_chunks_n::<Counts, _>(total as usize, workers, SLOTS, |range, outs| {
             let mut sink = Sink {
                 outs,
@@ -649,13 +649,13 @@ pub(super) fn write_trade_source(
                 &dir,
                 number,
                 &format!("{name}.txt"),
-                &outputs[slot],
+                std::mem::take(&mut outputs[slot]),
             )?);
             written.push(write_file(
                 &dir,
                 number,
                 &format!("{name}_audit.csv"),
-                &[audit(name, number, batch, &counts).into_bytes()],
+                vec![audit(name, number, batch, &counts).into_bytes()],
             )?);
         }
         if batch == 0 {
@@ -663,13 +663,13 @@ pub(super) fn write_trade_source(
                 &dir,
                 1,
                 "TradeHistory.txt",
-                &outputs[HISTORY_SLOT],
+                std::mem::take(&mut outputs[HISTORY_SLOT]),
             )?);
             written.push(write_file(
                 &dir,
                 1,
                 "TradeHistory_audit.csv",
-                &[audit("TradeHistory", 1, 0, &counts).into_bytes()],
+                vec![audit("TradeHistory", 1, 0, &counts).into_bytes()],
             )?);
         }
     }

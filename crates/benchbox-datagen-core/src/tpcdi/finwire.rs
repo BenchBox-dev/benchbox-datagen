@@ -11,7 +11,7 @@ use super::generate::{PreparedTable, Value, World};
 use super::rng::{PROJECT_SEED, PdgfDefaultRandom, table_seed};
 use super::update::{Action, Upd, UpdateBlackBox};
 use super::{
-    AUDIT_HEADER, Counters, Dir, LINE_END, TpcdiError, Workers, WrittenFile, run_chunks, schema_gen,
+    AUDIT_HEADER, Counters, Dir, LINE_END, TpcdiError, Workers, WrittenFile, run_files, schema_gen,
 };
 
 /// The year of the first quarter's file name.
@@ -38,10 +38,11 @@ enum Source {
     Financial,
 }
 
-/// One row of a quarter's file: which table makes it and the state of the id it shows.
+/// One row of a quarter's file: which table makes it and which of that table's rows in the
+/// quarter it is (the state of the id it shows is worked out when the row is written).
 struct PlannedRow {
     source: Source,
-    upd: Upd,
+    index: i64,
 }
 
 /// The tables of the merge, with what `FinWireFinBlackBox` adds: a report has no update
@@ -158,17 +159,15 @@ impl<'w> Merge<'w> {
     }
 
     /// The rows of quarter `update` in file order.
-    fn plan(&self, update: i32) -> Result<Vec<PlannedRow>, String> {
+    fn plan(&self, update: i32) -> Vec<PlannedRow> {
         let total = merged_rows(self.company_ubb, self.security_ubb, update);
         let mut rows = Vec::with_capacity(total as usize);
         let companies = self.company_ubb.rows_in_update(update);
         if update == 0 {
-            for row in 0..companies {
-                rows.push(PlannedRow {
-                    source: Source::Company,
-                    upd: self.with_fields(self.companies, self.historical_row(row))?,
-                });
-            }
+            rows.extend((0..companies).map(|index| PlannedRow {
+                source: Source::Company,
+                index,
+            }));
         } else {
             let previous = update - 1;
             let securities = self.security_ubb.rows_in_update(previous);
@@ -198,24 +197,40 @@ impl<'w> Merge<'w> {
                 } else {
                     Source::Security
                 };
-                let upd = match source {
-                    Source::Financial => self.report(previous, row)?,
+                let index = match source {
+                    Source::Financial => row,
                     Source::Company => {
                         company += 1;
-                        self.row_of(self.companies, self.company_ubb, update, company - 1)?
+                        company - 1
                     }
                     Source::Security => {
                         security += 1;
-                        self.row_of(self.securities, self.security_ubb, previous, security - 1)?
+                        security - 1
                     }
                 };
-                rows.push(PlannedRow { source, upd });
+                rows.push(PlannedRow { source, index });
             }
         }
-        for row in &mut rows {
-            row.upd.rows_this_update = total;
-        }
-        Ok(rows)
+        rows
+    }
+
+    /// The state of the id a planned row of quarter `update` shows, in a file of `total` rows.
+    fn state(&self, update: i32, row: &PlannedRow, total: i64) -> Result<Upd, String> {
+        let mut upd = if update == 0 {
+            self.with_fields(self.companies, self.historical_row(row.index))?
+        } else {
+            match row.source {
+                Source::Financial => self.report(update - 1, row.index)?,
+                Source::Company => {
+                    self.row_of(self.companies, self.company_ubb, update, row.index)?
+                }
+                Source::Security => {
+                    self.row_of(self.securities, self.security_ubb, update - 1, row.index)?
+                }
+            }
+        };
+        upd.rows_this_update = total;
+        Ok(upd)
     }
 
     /// A row of an update 0: only new ids, and row and id are the same.
@@ -265,36 +280,38 @@ pub(super) fn write_finwire(
 ) -> Result<(), TpcdiError> {
     let merge = Merge::new(world)?;
     let dir = batch_dir(1)?;
-    for update in 0..=merge.last_update() {
-        let plan = merge.plan(update)?;
-        let (chunks, counters) = run_chunks(plan.len(), workers, |range, bytes| {
-            let mut values = Vec::new();
-            let mut counters = Counters::default();
-            for index in range {
-                let row = &plan[index];
-                let table = merge.table(row.source);
-                table.update_row(world, &row.upd, index as i64, &mut values)?;
-                let record = match &values[1] {
-                    Value::Text(kind) => kind.chars().next(),
-                    _ => None,
-                };
-                let slot = match record {
-                    Some('S') => 1,
-                    Some('C') => 2,
-                    Some('F') => 3,
-                    _ => 0,
-                };
-                counters.counts[slot] += 1;
-                encode_fixed(&values, table, bytes);
-            }
-            Ok(counters)
-        })?;
-        let name = format!(
-            "FINWIRE{}Q{}",
-            FIRST_YEAR + update as usize / 4,
-            update as usize % 4 + 1
-        );
-        written.push(super::write_file(&dir, 1, &name, &chunks)?);
+    let plans: Vec<Vec<PlannedRow>> = (0..=merge.last_update())
+        .map(|update| merge.plan(update))
+        .collect();
+    let sizes: Vec<usize> = plans.iter().map(Vec::len).collect();
+    let files = run_files(&sizes, workers, |file, range, bytes| {
+        let (update, plan) = (file as i32, &plans[file]);
+        let total = plan.len() as i64;
+        let mut values = Vec::new();
+        let mut counters = Counters::default();
+        for index in range {
+            let row = &plan[index];
+            let table = merge.table(row.source);
+            let upd = merge.state(update, row, total)?;
+            table.update_row(world, &upd, index as i64, &mut values)?;
+            let record = match &values[1] {
+                Value::Text(kind) => kind.chars().next(),
+                _ => None,
+            };
+            let slot = match record {
+                Some('S') => 1,
+                Some('C') => 2,
+                Some('F') => 3,
+                _ => 0,
+            };
+            counters.counts[slot] += 1;
+            encode_fixed(&values, table, bytes);
+        }
+        Ok(counters)
+    })?;
+    for (update, (chunks, counters)) in files.into_iter().enumerate() {
+        let name = format!("FINWIRE{}Q{}", FIRST_YEAR + update / 4, update % 4 + 1);
+        written.push(super::write_file(&dir, 1, &name, chunks)?);
         let c = &counters.counts;
         let mut audit = format!("{AUDIT_HEADER}\r\n");
         for (set, attribute, value) in [
@@ -311,7 +328,7 @@ pub(super) fn write_finwire(
             &dir,
             1,
             &format!("{name}_audit.csv"),
-            &[audit.into_bytes()],
+            vec![audit.into_bytes()],
         )?);
     }
     Ok(())

@@ -26,10 +26,11 @@ mod update;
 mod watch;
 
 use std::fs::{self, File};
-use std::io::{self, BufWriter, Write};
+use std::io::{self, Write};
 use std::ops::AddAssign;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
 
 use generate::{Value, World};
@@ -77,8 +78,19 @@ pub(crate) struct Workers<'a> {
     pub(crate) cancel: &'a AtomicBool,
 }
 
-/// Where a directory of the tree is written; `None` generates and counts without writing.
-struct Dir(Option<PathBuf>);
+/// Where a directory of the tree is written; no path generates and counts without writing.
+/// Files go to the writer thread when there is one, so that generation does not wait for the
+/// disk, and are written in place otherwise.
+struct Dir {
+    path: Option<PathBuf>,
+    writer: Option<SyncSender<FileJob>>,
+}
+
+/// A file for the writer thread: where it goes and its chunks in order.
+type FileJob = (PathBuf, Vec<Vec<u8>>);
+
+/// Finished files the writer thread may be behind by before generation waits for it.
+const QUEUED_FILES: usize = 8;
 
 /// One file written for a table.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -234,21 +246,72 @@ fn generate_tree(
 }
 
 /// The table files and their audits, and the number of `CustomerMgmt` actions (the records its
-/// audit counts).
+/// audit counts). The files are written by a thread of their own while the next ones are
+/// generated.
 fn write_tables(
     out_dir: Option<&Path>,
     props: &Props,
     workers: Workers<'_>,
 ) -> Result<(Vec<WrittenFile>, u64), TpcdiError> {
+    if out_dir.is_none() {
+        return generate_tables(None, props, workers, None);
+    }
+    thread::scope(|scope| {
+        let (sender, jobs) = mpsc::sync_channel(QUEUED_FILES);
+        let writer = scope.spawn(move || drain_files(&jobs));
+        let generated = generate_tables(out_dir, props, workers, Some(sender));
+        let written = writer
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("the file writer panicked")));
+        let tables = generated?;
+        written?;
+        Ok(tables)
+    })
+}
+
+/// Writes the files it is sent; after a failure it still takes the rest, so that generation
+/// never blocks on a writer that stopped, and reports the first error.
+fn drain_files(jobs: &Receiver<FileJob>) -> io::Result<()> {
+    let mut failure = None;
+    for (path, chunks) in jobs {
+        if failure.is_none()
+            && let Err(error) = write_chunks(&path, &chunks)
+        {
+            failure = Some(error);
+        }
+    }
+    failure.map_or(Ok(()), Err)
+}
+
+fn write_chunks(path: &Path, chunks: &[Vec<u8>]) -> io::Result<()> {
+    let mut file = File::create(path)?;
+    for chunk in chunks {
+        file.write_all(chunk)?;
+    }
+    Ok(())
+}
+
+fn generate_tables(
+    out_dir: Option<&Path>,
+    props: &Props,
+    workers: Workers<'_>,
+    writer: Option<SyncSender<FileJob>>,
+) -> Result<(Vec<WrittenFile>, u64), TpcdiError> {
     let world = World::new(&definitions(), props)?;
     let mut written = Vec::new();
     let batch_dir = |batch: usize| -> Result<Dir, TpcdiError> {
         let Some(root) = out_dir else {
-            return Ok(Dir(None));
+            return Ok(Dir {
+                path: None,
+                writer: None,
+            });
         };
         let dir = root.join(format!("Batch{batch}"));
         fs::create_dir_all(&dir)?;
-        Ok(Dir(Some(dir)))
+        Ok(Dir {
+            path: Some(dir),
+            writer: writer.clone(),
+        })
     };
     for output in batch1_outputs() {
         let table = world
@@ -275,7 +338,7 @@ fn write_tables(
             &dir,
             1,
             &format!("{name}{}", output.extension),
-            &chunks,
+            chunks,
         )?);
         let mut audit = format!("{AUDIT_HEADER}\r\n");
         if name == "HR" {
@@ -288,7 +351,7 @@ fn write_tables(
             &dir,
             1,
             &format!("{name}_audit.csv"),
-            &[audit.into_bytes()],
+            vec![audit.into_bytes()],
         )?);
     }
     write_batch_dates(&world, &batch_dir, &mut written)?;
@@ -343,7 +406,7 @@ fn write_batch_dates(
             &batch_dir(batch)?,
             batch,
             "BatchDate.txt",
-            &[bytes],
+            vec![bytes],
         )?);
     }
     Ok(())
@@ -382,7 +445,7 @@ fn write_prospect(
         })?;
         let batch = update as usize + 1;
         let dir = batch_dir(batch)?;
-        written.push(write_file(&dir, batch, "Prospect.csv", &chunks)?);
+        written.push(write_file(&dir, batch, "Prospect.csv", chunks)?);
         let records = ids.len();
         let mut audit = format!("{AUDIT_HEADER}\r\n");
         for (attribute, value) in [
@@ -396,7 +459,7 @@ fn write_prospect(
             &dir,
             batch,
             "Prospect_audit.csv",
-            &[audit.into_bytes()],
+            vec![audit.into_bytes()],
         )?);
     }
     Ok(())
@@ -431,7 +494,7 @@ fn write_customer_mgmt(
     chunks.insert(0, custmgmt::XML_HEADER.as_bytes().to_vec());
     chunks.push(custmgmt::XML_FOOTER.as_bytes().to_vec());
     let dir = batch_dir(1)?;
-    written.push(write_file(&dir, 1, "CustomerMgmt.xml", &chunks)?);
+    written.push(write_file(&dir, 1, "CustomerMgmt.xml", chunks)?);
     let c = &counters.counts;
     let mut audit = format!("{AUDIT_HEADER}\r\n");
     for (set, attribute, value) in [
@@ -453,7 +516,7 @@ fn write_customer_mgmt(
         &dir,
         1,
         "CustomerMgmt_audit.csv",
-        &[audit.into_bytes()],
+        vec![audit.into_bytes()],
     )?);
     Ok(c[0] as u64)
 }
@@ -555,7 +618,7 @@ fn write_customer_account(
             })?;
             let batch = (update + 1 - historical_updates) as usize;
             let dir = batch_dir(batch)?;
-            written.push(write_file(&dir, batch, &format!("{name}.txt"), &chunks)?);
+            written.push(write_file(&dir, batch, &format!("{name}.txt"), chunks)?);
             let c = &counters.counts;
             let lines: Vec<(&str, &str, i64)> = if name == "Customer" {
                 vec![
@@ -583,7 +646,7 @@ fn write_customer_account(
                 &dir,
                 batch,
                 &format!("{name}_audit.csv"),
-                &[audit.into_bytes()],
+                vec![audit.into_bytes()],
             )?);
         }
     }
@@ -657,26 +720,87 @@ where
     C: Default + AddAssign + Send,
     F: Fn(std::ops::Range<usize>, &mut [Vec<u8>]) -> Result<C, String> + Sync,
 {
-    type Chunk<C> = (usize, Vec<Vec<u8>>, C);
-    let chunk_count = count.div_ceil(ROWS_PER_CHUNK);
+    let chunks = run_tasks(count.div_ceil(ROWS_PER_CHUNK), workers, |index| {
+        let first = index * ROWS_PER_CHUNK;
+        let mut bytes = vec![Vec::new(); outputs];
+        let counters = work(first..(first + ROWS_PER_CHUNK).min(count), &mut bytes)?;
+        Ok((bytes, counters))
+    })?;
+    let mut total = C::default();
+    let mut files: OutputChunks = vec![Vec::with_capacity(chunks.len()); outputs];
+    for (bytes, counters) in chunks {
+        total += counters;
+        for (file, chunk) in files.iter_mut().zip(bytes) {
+            file.push(chunk);
+        }
+    }
+    Ok((files, total))
+}
+
+/// The chunks and summed counters of one file.
+type FileChunks = (Vec<Vec<u8>>, Counters);
+
+/// [`run_chunks`] for several files at once, so that files too small to fill every worker
+/// still keep them busy: `sizes` is the number of items of each file and `work` appends the
+/// encoded rows of one file's item range to the buffer.
+fn run_files<F>(
+    sizes: &[usize],
+    workers: Workers<'_>,
+    work: F,
+) -> Result<Vec<FileChunks>, TpcdiError>
+where
+    F: Fn(usize, std::ops::Range<usize>, &mut Vec<u8>) -> Result<Counters, String> + Sync,
+{
+    let tasks: Vec<(usize, usize)> = sizes
+        .iter()
+        .enumerate()
+        .flat_map(|(file, &count)| {
+            (0..count.div_ceil(ROWS_PER_CHUNK)).map(move |chunk| (file, chunk))
+        })
+        .collect();
+    let chunks = run_tasks(tasks.len(), workers, |task| {
+        let (file, chunk) = tasks[task];
+        let first = chunk * ROWS_PER_CHUNK;
+        let mut bytes = Vec::new();
+        let counters = work(
+            file,
+            first..(first + ROWS_PER_CHUNK).min(sizes[file]),
+            &mut bytes,
+        )?;
+        Ok((bytes, counters))
+    })?;
+    let mut files: Vec<FileChunks> = sizes
+        .iter()
+        .map(|_| (Vec::new(), Counters::default()))
+        .collect();
+    for (&(file, _), (bytes, counters)) in tasks.iter().zip(chunks) {
+        files[file].0.push(bytes);
+        files[file].1 += counters;
+    }
+    Ok(files)
+}
+
+/// Runs `count` tasks across the workers, handing them out in order; the results come back in
+/// task order.
+fn run_tasks<T, F>(count: usize, workers: Workers<'_>, task: F) -> Result<Vec<T>, TpcdiError>
+where
+    T: Send,
+    F: Fn(usize) -> Result<T, String> + Sync,
+{
     let next = AtomicUsize::new(0);
     let cancel = workers.cancel;
-    let threads = workers.threads.clamp(1, chunk_count.max(1));
-    let results: Vec<Result<Vec<Chunk<C>>, String>> = thread::scope(|scope| {
+    let threads = workers.threads.clamp(1, count.max(1));
+    let results: Vec<Result<Vec<(usize, T)>, String>> = thread::scope(|scope| {
         let handles: Vec<_> = (0..threads)
             .map(|_| {
                 scope.spawn(|| {
                     let mut done = Vec::new();
                     loop {
                         let index = next.fetch_add(1, Ordering::Relaxed);
-                        if index >= chunk_count || cancel.load(Ordering::Relaxed) {
+                        if index >= count || cancel.load(Ordering::Relaxed) {
                             return Ok(done);
                         }
-                        let first = index * ROWS_PER_CHUNK;
-                        let mut bytes = vec![Vec::new(); outputs];
-                        let counters =
-                            work(first..(first + ROWS_PER_CHUNK).min(count), &mut bytes)?;
-                        done.push((index, bytes, counters));
+                        done.push((index, task(index)?));
                     }
                 })
             })
@@ -692,27 +816,19 @@ where
     if cancel.load(Ordering::Relaxed) {
         return Err(TpcdiError::Cancelled);
     }
-    let mut all = Vec::with_capacity(chunk_count);
+    let mut all = Vec::with_capacity(count);
     for result in results {
         all.extend(result?);
     }
-    all.sort_unstable_by_key(|(index, ..)| *index);
-    let mut total = C::default();
-    let mut files: Vec<Vec<Vec<u8>>> = vec![Vec::with_capacity(all.len()); outputs];
-    for (_, bytes, counters) in all {
-        total += counters;
-        for (file, chunk) in files.iter_mut().zip(bytes) {
-            file.push(chunk);
-        }
-    }
-    Ok((files, total))
+    all.sort_unstable_by_key(|(index, _)| *index);
+    Ok(all.into_iter().map(|(_, result)| result).collect())
 }
 
 fn write_file(
     dir: &Dir,
     batch: usize,
     name: &str,
-    chunks: &[Vec<u8>],
+    chunks: Vec<Vec<u8>>,
 ) -> Result<WrittenFile, TpcdiError> {
     write_at(dir, name, format!("Batch{batch}/{name}"), chunks)
 }
@@ -723,28 +839,22 @@ fn write_root_file(
     name: &str,
     bytes: Vec<u8>,
 ) -> Result<WrittenFile, TpcdiError> {
-    write_at(
-        &Dir(out_dir.map(Path::to_path_buf)),
-        name,
-        name.to_owned(),
-        &[bytes],
-    )
+    let dir = Dir {
+        path: out_dir.map(Path::to_path_buf),
+        writer: None,
+    };
+    write_at(&dir, name, name.to_owned(), vec![bytes])
 }
 
 fn write_at(
     dir: &Dir,
     name: &str,
     path: String,
-    chunks: &[Vec<u8>],
+    chunks: Vec<Vec<u8>>,
 ) -> Result<WrittenFile, TpcdiError> {
-    let mut writer: Box<dyn Write> = match &dir.0 {
-        Some(dir) => Box::new(BufWriter::new(File::create(dir.join(name))?)),
-        None => Box::new(io::sink()),
-    };
     let (mut rows, mut bytes) = (0u64, 0u64);
     let mut last = b'\n';
-    for chunk in chunks {
-        writer.write_all(chunk)?;
+    for chunk in &chunks {
         rows += chunk.iter().filter(|&&b| b == b'\n').count() as u64;
         bytes += chunk.len() as u64;
         if let Some(&b) = chunk.last() {
@@ -753,7 +863,15 @@ fn write_at(
     }
     // A last line without a line end still counts as a row (the XML files end that way).
     rows += u64::from(last != b'\n');
-    writer.flush()?;
+    if let Some(root) = &dir.path {
+        let target = root.join(name);
+        match &dir.writer {
+            Some(writer) => writer
+                .send((target, chunks))
+                .map_err(|_| io::Error::other("the file writer stopped"))?,
+            None => write_chunks(&target, &chunks)?,
+        }
+    }
     Ok(WrittenFile { path, rows, bytes })
 }
 

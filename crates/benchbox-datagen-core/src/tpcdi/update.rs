@@ -7,6 +7,8 @@
 //! permutations (one per update, see [`GrowingOffsetPermutation`]). Everything is a pure
 //! function of the table seed, so any row's history can be recomputed on its own.
 
+use std::sync::OnceLock;
+
 use super::permutation::Permutation;
 use super::rng::{PdgfDefaultRandom, field_seed, hash, row_seed, update_seed};
 
@@ -97,6 +99,51 @@ pub(super) struct Inverse {
     pub(super) offset_array: i32,
 }
 
+/// What [`GrowingOffsetPermutation::walk`] saw of one id from the generation it was created
+/// in: the generation that deleted it (the walk stops there) and the ones that changed it.
+#[derive(Debug)]
+pub(super) struct Walk {
+    start: usize,
+    deleted: Option<usize>,
+    changed: Vec<usize>,
+}
+
+impl Walk {
+    /// The result of `getInversePermutationOffsets` for `generation`, which must not be
+    /// beyond the generation the walk went through.
+    fn at(&self, generation: i32) -> Inverse {
+        let limit = (generation.max(0) as usize).max(self.start);
+        if let Some(deleted) = self.deleted
+            && deleted <= limit
+        {
+            return Inverse {
+                generation: deleted as i32,
+                offset_array: 0,
+            };
+        }
+        match self.changed.partition_point(|&g| g <= limit) {
+            0 => Inverse {
+                generation: self.start as i32,
+                offset_array: -1,
+            },
+            n => Inverse {
+                generation: self.changed[n - 1] as i32,
+                offset_array: 1,
+            },
+        }
+    }
+}
+
+/// The history of one id, walked back from the generation `through` at most once: every
+/// `getLastAction` of the walks back through its updates is answered from that one pass.
+struct History<'a> {
+    black_box: &'a UpdateBlackBox,
+    id: i64,
+    through: i32,
+    new_in: Option<i32>,
+    walk: Option<Walk>,
+}
+
 impl GrowingOffsetPermutation {
     pub(super) fn new(
         totals: Vec<i64>,
@@ -154,42 +201,38 @@ impl GrowingOffsetPermutation {
         self.perm_max[generation as usize]
     }
 
+    /// The generation `x` is created in: the number of leading generations whose highest id
+    /// is at most `x` (totals never decrease).
     fn start_generation(&self, x: i64) -> usize {
-        let mut g_ = self.totals.len() - 1;
-        while g_ > 0 && x < self.totals[g_ - 1] {
-            g_ -= 1;
-        }
-        g_
+        self.totals[..self.totals.len() - 1].partition_point(|&total| total <= x)
     }
 
-    /// `getInversePermutationOffsets` with one extra offset list (the changed ids).
-    pub(super) fn inverse_with_offsets(&self, x: i64, generation: i32, changed: &[i64]) -> Inverse {
-        let mut g_ = self.start_generation(x);
+    /// `getInversePermutationOffsets` with one extra offset list (the changed ids), walked
+    /// once through `generation` so that [`Walk::at`] answers for every earlier generation.
+    pub(super) fn walk(&self, x: i64, generation: i32, changed: &[i64]) -> Walk {
+        let start = self.start_generation(x);
+        let mut g_ = start;
         let mut result = x - self.offset_sums[g_];
-        let mut last_offset_id = -1;
-        let mut last_generation = g_;
+        let mut walk = Walk {
+            start,
+            deleted: None,
+            changed: Vec::new(),
+        };
         loop {
             let delete_offset = self.offsets[g_];
             result = self.perms[g_].inverse(result);
             if result < delete_offset {
-                return Inverse {
-                    generation: g_ as i32,
-                    offset_array: 0,
-                };
+                walk.deleted = Some(g_);
+                return walk;
             }
             if result - delete_offset < changed[g_] {
-                last_offset_id = 1;
-                last_generation = g_;
+                walk.changed.push(g_);
             }
             if g_ as i32 >= generation {
-                break;
+                return walk;
             }
             result -= delete_offset;
             g_ += 1;
-        }
-        Inverse {
-            generation: last_generation as i32,
-            offset_array: last_offset_id,
         }
     }
 
@@ -233,6 +276,9 @@ pub(super) struct UpdateBlackBox {
     /// Tables with their own black box (`DailyMarketBlackBox`) say how many rows each update
     /// has; the row counts and the running totals the generators read come from here.
     custom_rows: Option<CustomRows>,
+    /// For tables other tables look rows up in: the walk of every id, made when first asked
+    /// for, so that the many lookups of one id share it (see [`Self::cache_walks`]).
+    walks: Option<Box<[OnceLock<Walk>]>>,
 }
 
 /// Per update, the rows of an all-new table and the rows through that update.
@@ -319,6 +365,7 @@ impl UpdateBlackBox {
             all_new: deleted == 0 && changed == 0,
             update_lines,
             custom_rows: None,
+            walks: None,
         })
     }
 
@@ -338,6 +385,31 @@ impl UpdateBlackBox {
         }
         self.custom_rows = Some(CustomRows { rows, through });
         Ok(self)
+    }
+
+    /// The most steps (ids times generations) of walks a table keeps; larger tables would
+    /// cost more to walk in full than their lookups save.
+    const WALK_CACHE_STEPS: i64 = 1 << 28;
+
+    /// Keeps the walk of each id once it is made, for a table whose rows are looked up by
+    /// many referencing rows (as the securities are by every daily market row). A lookup then
+    /// finds an id's history in one search instead of one permutation step per update.
+    pub(super) fn cache_walks(&mut self) {
+        let ids = self.perm.totals.last().copied().unwrap_or(0);
+        if !self.all_new
+            && ids.saturating_mul(i64::from(self.last_update_id) + 1) <= Self::WALK_CACHE_STEPS
+        {
+            self.walks = Some((0..ids).map(|_| OnceLock::new()).collect());
+        }
+    }
+
+    /// The cached walk of `id` through the last update, if the table keeps them.
+    fn cached_walk(&self, id: i64) -> Option<&Walk> {
+        let slot = self.walks.as_ref()?.get(usize::try_from(id).ok()?)?;
+        Some(slot.get_or_init(|| {
+            self.perm
+                .walk(id, self.last_update_id, &self.changed_offsets)
+        }))
     }
 
     pub(super) fn last_update_id(&self) -> i32 {
@@ -523,30 +595,19 @@ impl UpdateBlackBox {
 
     /// `getLastAction(id, update)`.
     pub(super) fn last_action(&self, id: i64, update: i32) -> Result<LastAction, String> {
-        let new_in = self.new_in_update(id)?;
-        if self.all_new || update == new_in {
-            return Ok(LastAction {
-                action: Action::New,
-                update_id: new_in,
-            });
+        self.history(id, update - 1).last_action(update)
+    }
+
+    /// The history of `id` for queries of [`History::last_action`] whose updates are at most
+    /// `through + 1`.
+    fn history(&self, id: i64, through: i32) -> History<'_> {
+        History {
+            black_box: self,
+            id,
+            through,
+            new_in: None,
+            walk: None,
         }
-        let found = self
-            .perm
-            .inverse_with_offsets(id, update - 1, &self.changed_offsets);
-        Ok(match found.offset_array {
-            -1 => LastAction {
-                action: Action::New,
-                update_id: found.generation,
-            },
-            0 => LastAction {
-                action: Action::Delete,
-                update_id: found.generation + 1,
-            },
-            _ => LastAction {
-                action: Action::Change,
-                update_id: found.generation + 1,
-            },
-        })
     }
 
     /// `getUpdate(id, update)`: the state of `id` as of `update`.
@@ -590,6 +651,7 @@ impl UpdateBlackBox {
         update: i32,
         field: usize,
     ) -> Result<i32, String> {
+        let mut history = self.history(id, update - 2);
         let (mut action, mut update) = (action, update);
         loop {
             if update == 0 {
@@ -598,7 +660,7 @@ impl UpdateBlackBox {
             match action {
                 Action::New => return Ok(update),
                 Action::Delete => {
-                    let at = self.last_action(id, update - 1)?;
+                    let at = history.last_action(update - 1)?;
                     (action, update) = (at.action, at.update_id);
                 }
                 Action::Change => {
@@ -612,7 +674,7 @@ impl UpdateBlackBox {
                     if self.field_changed(id, update, field) {
                         return Ok(update);
                     }
-                    let at = self.last_action(id, update - 1)?;
+                    let at = history.last_action(update - 1)?;
                     (action, update) = (at.action, at.update_id);
                 }
             }
@@ -624,9 +686,10 @@ impl UpdateBlackBox {
     pub(super) fn field_update_ids(&self, upd: &Upd) -> Result<Vec<i32>, String> {
         let fields = self.field_update_pcts.len();
         let mut result = vec![0; fields];
+        let mut history = self.history(upd.id, upd.update_id - 2);
         let (mut action, mut update) = (upd.action, upd.update_id);
         if action == Action::Delete {
-            let at = self.last_action(upd.id, update - 1)?;
+            let at = history.last_action(update - 1)?;
             (action, update) = (at.action, at.update_id);
         }
         if action == Action::New {
@@ -653,7 +716,7 @@ impl UpdateBlackBox {
             }
         }
         while remaining > 0 {
-            let at = self.last_action(upd.id, update - 1)?;
+            let at = history.last_action(update - 1)?;
             update = at.update_id;
             match at.action {
                 Action::New => {
@@ -677,6 +740,45 @@ impl UpdateBlackBox {
             }
         }
         Ok(result)
+    }
+}
+
+impl History<'_> {
+    /// `getLastAction(id, update)` for an update at most `through + 1`.
+    fn last_action(&mut self, update: i32) -> Result<LastAction, String> {
+        let black_box = self.black_box;
+        let new_in = match self.new_in {
+            Some(new_in) => new_in,
+            None => *self.new_in.insert(black_box.new_in_update(self.id)?),
+        };
+        if black_box.all_new || update == new_in {
+            return Ok(LastAction {
+                action: Action::New,
+                update_id: new_in,
+            });
+        }
+        let (id, through) = (self.id, self.through);
+        let walk = match black_box.cached_walk(id) {
+            Some(walk) => walk,
+            None => self.walk.get_or_insert_with(|| {
+                black_box.perm.walk(id, through, &black_box.changed_offsets)
+            }),
+        };
+        let found = walk.at(update - 1);
+        Ok(match found.offset_array {
+            -1 => LastAction {
+                action: Action::New,
+                update_id: found.generation,
+            },
+            0 => LastAction {
+                action: Action::Delete,
+                update_id: found.generation + 1,
+            },
+            _ => LastAction {
+                action: Action::Change,
+                update_id: found.generation + 1,
+            },
+        })
     }
 }
 
@@ -766,6 +868,80 @@ mod tests {
                     "id {id} field {f}"
                 );
             }
+        }
+    }
+
+    /// `getLastAction` as the walk was first written: from the generation `id` is created
+    /// in, one inverse permutation per generation, up to the update asked about.
+    fn walked_last_action(b: &UpdateBlackBox, id: i64, update: i32) -> LastAction {
+        let new_in = b.new_in_update(id).unwrap();
+        if b.all_new || update == new_in {
+            return LastAction {
+                action: Action::New,
+                update_id: new_in,
+            };
+        }
+        let perm = &b.perm;
+        let mut g = perm.totals.len() - 1;
+        while g > 0 && id < perm.totals[g - 1] {
+            g -= 1;
+        }
+        let mut result = id - perm.offset_sums[g];
+        let (mut changed, mut last_generation) = (false, g);
+        loop {
+            result = perm.perms[g].inverse(result);
+            if result < perm.offsets[g] {
+                return LastAction {
+                    action: Action::Delete,
+                    update_id: g as i32 + 1,
+                };
+            }
+            if result - perm.offsets[g] < b.changed_offsets[g] {
+                (changed, last_generation) = (true, g);
+            }
+            if g as i32 >= update - 1 {
+                break;
+            }
+            result -= perm.offsets[g];
+            g += 1;
+        }
+        if changed {
+            LastAction {
+                action: Action::Change,
+                update_id: last_generation as i32 + 1,
+            }
+        } else {
+            LastAction {
+                action: Action::New,
+                update_id: last_generation as i32,
+            }
+        }
+    }
+
+    #[test]
+    fn last_action_agrees_with_the_walk_up_to_each_update_with_and_without_cached_walks() {
+        for mut b in [bb(100, 10, 3), table(200, 20, 12, (30.0, 40.0, 30.0))] {
+            let last = b.last_update_id();
+            let mut seen = [0; 3];
+            for cached in [false, true] {
+                if cached {
+                    b.cache_walks();
+                    assert!(b.walks.is_some());
+                }
+                for id in 0..=b.max_id(last) {
+                    for update in b.new_in_update(id).unwrap()..=last {
+                        let at = b.last_action(id, update).unwrap();
+                        assert_eq!(
+                            at,
+                            walked_last_action(&b, id, update),
+                            "id {id} update {update} cached {cached}"
+                        );
+                        seen[at.action as usize] += 1;
+                    }
+                }
+            }
+            // The tables exercise every action, so the comparison is not vacuous.
+            assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
         }
     }
 

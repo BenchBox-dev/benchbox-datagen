@@ -98,12 +98,7 @@ pub(super) fn write_daily_market(
             Ok(Counters::default())
         })?;
         let dir = batch_dir(batch as usize)?;
-        written.push(write_file(
-            &dir,
-            batch as usize,
-            "DailyMarket.txt",
-            &chunks,
-        )?);
+        written.push(write_file(&dir, batch as usize, "DailyMarket.txt", chunks)?);
         let audit = format!(
             "{AUDIT_HEADER}\r\nFactMarketHistory,{batch},,DM_RECORDS,{},\r\n",
             rows.len()
@@ -112,7 +107,7 @@ pub(super) fn write_daily_market(
             &dir,
             batch as usize,
             "DailyMarket_audit.csv",
-            &[audit.into_bytes()],
+            vec![audit.into_bytes()],
         )?);
     }
     Ok(())
