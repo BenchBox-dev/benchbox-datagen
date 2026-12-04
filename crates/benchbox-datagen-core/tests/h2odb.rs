@@ -297,6 +297,7 @@ fn seeds_select_the_stream_and_default_to_42() {
 
 #[test]
 fn golden_hashes_are_frozen() {
+    let mut mismatches: Vec<String> = Vec::new();
     for (format, scale, name) in [
         (Format::Tbl, 0.01, "tbl"),
         (Format::Tbl, 0.1, "tbl"),
@@ -308,11 +309,17 @@ fn golden_hashes_are_frozen() {
         for (_, hash) in actual {
             let expected = GOLDENS
                 .iter()
-                .find(|(f, s, _)| *f == name && *s == scale.to_string())
-                .unwrap_or_else(|| panic!("missing golden {name} {scale}: {hash}"));
-            assert_eq!(expected.2, hash, "{name} sf={scale}");
+                .find(|(f, s, _)| *f == name && *s == scale.to_string());
+            if expected.map(|e| e.2) != Some(hash.as_str()) {
+                mismatches.push(format!("    (\"{name}\", \"{scale}\", \"{hash}\"),"));
+            }
         }
     }
+    assert!(
+        mismatches.is_empty(),
+        "golden mismatches, replace or add these rows:\n{}",
+        mismatches.join("\n")
+    );
 }
 
 #[test]

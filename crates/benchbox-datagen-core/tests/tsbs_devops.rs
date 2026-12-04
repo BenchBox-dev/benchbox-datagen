@@ -429,6 +429,7 @@ fn delimited_text_matches_the_legacy_csv_layout() {
 
 #[test]
 fn golden_hashes_are_frozen() {
+    let mut mismatches: Vec<String> = Vec::new();
     for (format, scale, name) in [
         (Format::Tbl, 0.01, "tbl"),
         (Format::Tbl, 0.2, "tbl"),
@@ -441,11 +442,19 @@ fn golden_hashes_are_frozen() {
             let table = file.split('.').next().unwrap();
             let expected = GOLDENS
                 .iter()
-                .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table)
-                .unwrap_or_else(|| panic!("missing golden {name} {scale} {table}: {hash}"));
-            assert_eq!(expected.3, hash, "{name} sf={scale} {table}");
+                .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table);
+            if expected.map(|e| e.3) != Some(hash.as_str()) {
+                mismatches.push(format!(
+                    "    (\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"),"
+                ));
+            }
         }
     }
+    assert!(
+        mismatches.is_empty(),
+        "golden mismatches, replace or add these rows:\n{}",
+        mismatches.join("\n")
+    );
 }
 
 fn part_table(
