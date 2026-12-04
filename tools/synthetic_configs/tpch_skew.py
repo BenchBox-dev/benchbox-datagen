@@ -48,6 +48,39 @@ def legacy_generate(scale_factor: float, seed: int, out: Path, options: dict | N
     generator.generate()
 
 
+WORD_LISTS = {
+    "segments": ("customer", "c_mktsegment"),
+    "brands": ("part", "p_brand"),
+    "types": ("part", "p_type"),
+    "containers": ("part", "p_container"),
+    "priorities": ("orders", "o_orderpriority"),
+    "shipmodes": ("lineitem", "l_shipmode"),
+    "flags": ("lineitem", "l_returnflag"),
+}
+
+
+def word_domains() -> dict[tuple[str, str], list[str]]:
+    import ast
+    import importlib
+    import inspect
+
+    source = inspect.getsource(importlib.import_module("benchbox.core.tpch_skew.generator"))
+    domains = {}
+    for node in ast.walk(ast.parse(source)):
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id in WORD_LISTS
+        ):
+            expression = ast.Expression(node.value)
+            ast.fix_missing_locations(expression)
+            domains[WORD_LISTS[node.targets[0].id]] = list(eval(compile(expression, "<legacy>", "eval"), {"__builtins__": {}, "range": range}))
+    if set(domains) != set(WORD_LISTS.values()):
+        raise RuntimeError(f"legacy generator source no longer defines the word lists: {sorted(domains)}")
+    return domains
+
+
 def queries(scale_factor: float = 1.0) -> dict[str, str]:
     from benchbox.core.tpch_skew.benchmark import TPCHSkewBenchmark
 
@@ -90,7 +123,7 @@ CONFIG = SyntheticConfig(
     scale_queries=queries,
     legacy_generate=legacy_generate,
     legacy_generate_options=legacy_generate,
-    value_set_union=True,
+    word_domains=word_domains,
     benchbox_schema=benchbox_schema,
     budget_class="tpch",
 )

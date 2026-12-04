@@ -141,6 +141,10 @@ def _batch_stats(con: duckdb.DuckDBPyConnection, source: str, table: str, schema
         }
         if entry["text"] and distinct <= 64:
             entry["values"] = [r[0] for r in con.execute(f"SELECT DISTINCT {name} FROM {source} ORDER BY 1").fetchall()]
+            entry["value_counts"] = {
+                str(r[0]): r[1]
+                for r in con.execute(f"SELECT {name}, count(*) FROM {source} WHERE {name} IS NOT NULL GROUP BY 1 ORDER BY 1").fetchall()
+            }
         measure = column_measure(table, name)
         if entry["text"] or distinct <= CDF_MAX_DISTINCT:
             running, cdf = 0, []
@@ -432,14 +436,9 @@ def compare_stats(legacy: dict, library_run: dict, rejudge: Rejudge | None = Non
                         "verdict": verdict,
                     }
                 )
-            if "values" in entry:
+            if "values" in entry and (table, name) not in CONFIG.word_columns():
                 reason = excluded_metrics.get((table, name, "value_set"))
-                if CONFIG.value_set_union and rejudge is not None:
-                    same = value_union(rejudge.values(rejudge.legacy_runs, "legacy"), table, name) == value_union(
-                        rejudge.values(rejudge.library_runs, "library"), table, name
-                    )
-                else:
-                    same = all(e.get("values") == entry["values"] for e in legacy_entries)
+                same = all(e.get("values") == entry["values"] for e in legacy_entries)
                 findings.append(
                     {
                         "table": table,
@@ -453,8 +452,127 @@ def compare_stats(legacy: dict, library_run: dict, rejudge: Rejudge | None = Non
     return findings
 
 
-def value_union(runs: list[dict], table: str, column: str) -> list:
-    return sorted({value for run in runs for value in run["tables"][table]["columns"][column].get("values", [])})
+WORD_ALPHA = 0.01
+WORD_MIN_EXPECTED = 5
+
+
+def chi2_sf(statistic: float, df: int) -> float:
+    if statistic <= 0:
+        return 1.0
+    a, x = df / 2.0, statistic / 2.0
+    log_prefix = a * math.log(x) - x - math.lgamma(a)
+    if x < a + 1:
+        term = total = 1.0 / a
+        n = a
+        for _ in range(10_000):
+            n += 1
+            term *= x / n
+            total += term
+            if abs(term) < abs(total) * 1e-16:
+                break
+        return max(0.0, 1.0 - total * math.exp(log_prefix))
+    tiny = 1e-300
+    b = x + 1.0 - a
+    c = 1.0 / tiny
+    d = 1.0 / b
+    h = d
+    for i in range(1, 10_000):
+        an = -i * (i - a)
+        b += 2.0
+        d = an * d + b
+        d = tiny if abs(d) < tiny else d
+        c = b + an / c
+        c = tiny if abs(c) < tiny else c
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 1e-16:
+            break
+    return min(1.0, math.exp(log_prefix) * h)
+
+
+def pooled_counts(runs: list[dict], table: str, column: str) -> dict[str, int]:
+    pooled: dict[str, int] = {}
+    for run in runs:
+        for value, count in run["tables"][table]["columns"][column].get("value_counts", {}).items():
+            pooled[value] = pooled.get(value, 0) + count
+    return pooled
+
+
+def homogeneity(a: dict[str, int], b: dict[str, int]) -> dict:
+    total_a, total_b = sum(a.values()), sum(b.values())
+    cells, other = [], [0, 0, 0.0, 0.0]
+    for value in sorted(set(a) | set(b)):
+        observed_a, observed_b = a.get(value, 0), b.get(value, 0)
+        share = (observed_a + observed_b) / (total_a + total_b)
+        expected_a, expected_b = share * total_a, share * total_b
+        if min(expected_a, expected_b) < WORD_MIN_EXPECTED:
+            other = [other[0] + observed_a, other[1] + observed_b, other[2] + expected_a, other[3] + expected_b]
+        else:
+            cells.append((value, observed_a, observed_b, expected_a, expected_b))
+    if other[2] > 0 or other[3] > 0:
+        cells.append(("<other>", *other))
+    contributions = {
+        value: (oa - ea) ** 2 / ea + (ob - eb) ** 2 / eb
+        for value, oa, ob, ea, eb in cells
+        if ea > 0 and eb > 0
+    }
+    statistic = sum(contributions.values())
+    df = len(contributions) - 1
+    p_value = chi2_sf(statistic, df) if df >= 1 else 1.0
+    divergent = sorted(contributions, key=contributions.get, reverse=True)[:3]
+    return {
+        "chi2": statistic,
+        "df": df,
+        "p": p_value,
+        "most_divergent": {
+            value: {"a": next(c[1] for c in cells if c[0] == value), "b": next(c[2] for c in cells if c[0] == value)}
+            for value in divergent
+        },
+    }
+
+
+def word_column_tests(runs_a: list[dict], runs_b: list[dict]) -> list[dict]:
+    domains = CONFIG.word_columns()
+    findings = []
+    for (table, column), domain in domains.items():
+        a, b = pooled_counts(runs_a, table, column), pooled_counts(runs_b, table, column)
+        if not a and not b:
+            continue
+        if not a or not b:
+            findings.append(
+                {
+                    "table": table,
+                    "column": column,
+                    "outside_domain": {"a": [], "b": []},
+                    "chi2": math.inf,
+                    "df": 0,
+                    "p": 0.0,
+                    "most_divergent": {"missing counts on side": "a" if not a else "b"},
+                }
+            )
+            continue
+        allowed = set(domain)
+        if not set(a) <= allowed:
+            allowed = set(domain) | set(a)
+        findings.append(
+            {
+                "table": table,
+                "column": column,
+                "outside_domain": {"a": sorted(set(a) - set(domain)), "b": sorted(set(b) - allowed)},
+                **homogeneity(a, b),
+            }
+        )
+    order = sorted(range(len(findings)), key=lambda i: findings[i]["p"])
+    rejecting = True
+    for rank, index in enumerate(order):
+        threshold = WORD_ALPHA / (len(findings) - rank)
+        rejecting = rejecting and findings[index]["p"] <= threshold
+        findings[index]["holm_threshold"] = threshold
+        findings[index]["frequency_fail"] = rejecting
+    for finding in findings:
+        finding["verdict"] = "FAIL" if finding["outside_domain"]["b"] or finding["frequency_fail"] else "ok"
+    return findings
 
 
 def cmd_selfcheck(args: argparse.Namespace) -> None:
@@ -463,9 +581,8 @@ def cmd_selfcheck(args: argparse.Namespace) -> None:
     missing = [seed for seed in EXTENDED_SEEDS if seed not in by_seed]
     if missing:
         raise SystemExit(f"legacy: no statistics for extended seeds {missing}")
-    first, second = [by_seed[seed] for seed in EXTENDED_SEEDS[:15]], [by_seed[seed] for seed in EXTENDED_SEEDS[15:]]
     reference = by_seed[EXTENDED_SEEDS[0]]
-    old_rule, union_rule = {}, {}
+    old_rule = {}
     for table in tables():
         for column, entry in reference["tables"][table]["columns"].items():
             if "values" not in entry:
@@ -477,15 +594,25 @@ def cmd_selfcheck(args: argparse.Namespace) -> None:
             ]
             if differing:
                 old_rule[f"{table}.{column}"] = differing
-            if value_union(first, table, column) != value_union(second, table, column):
-                union_rule[f"{table}.{column}"] = {
-                    "only_42_56": sorted(set(value_union(first, table, column)) - set(value_union(second, table, column))),
-                    "only_57_71": sorted(set(value_union(second, table, column)) - set(value_union(first, table, column))),
-                }
-    Path(args.out).write_text(json.dumps({"old_rule_seed_42_vs_others": old_rule, "union_rule_42_56_vs_57_71": union_rule}, indent=1))
+    findings = word_column_tests([by_seed[seed] for seed in EXTENDED_SEEDS[:15]], [by_seed[seed] for seed in EXTENDED_SEEDS[15:]])
+    Path(args.out).write_text(json.dumps({"old_rule_seed_42_vs_others": old_rule, "word_tests_42_56_vs_57_71": findings}, indent=1))
     print(f"old value_set rule, legacy seed 42 against legacy seeds 43-71, columns that fail: {json.dumps(old_rule)}")
-    print(f"union value_set rule, legacy 42-56 against legacy 57-71, columns that fail: {json.dumps(union_rule)}")
-    sys.exit(1 if union_rule else 0)
+    for finding in findings:
+        print(f"selfcheck {finding['table']}.{finding['column']} chi2={finding['chi2']:.2f} df={finding['df']} p={finding['p']:.4g} verdict={finding['verdict']}")
+    sys.exit(1 if any(f["verdict"] == "FAIL" for f in findings) else 0)
+
+
+def cmd_power(args: argparse.Namespace) -> None:
+    def runs(base: str, extended: str) -> list[dict]:
+        merged = json.loads(Path(base).read_text())["runs"] + json.loads(Path(extended).read_text())["runs"]
+        by_seed = {run["seed"]: run for run in merged}
+        return [by_seed[seed] for seed in EXTENDED_SEEDS]
+
+    findings = word_column_tests(runs(args.legacy, args.legacy_extended), runs(args.library, args.library_extended))
+    table, column = args.column.split(".")
+    target = next(f for f in findings if (f["table"], f["column"]) == (table, column))
+    print(f"power {args.column} chi2={target['chi2']:.2f} df={target['df']} p={target['p']:.4g} verdict={target['verdict']} divergent={json.dumps(target['most_divergent'])}")
+    sys.exit(0 if target["verdict"] == "FAIL" else 1)
 
 
 def fisher_upper_tail(empty_a: int, runs_a: int, empty_b: int, runs_b: int) -> float:
@@ -553,6 +680,12 @@ def cmd_compare(args: argparse.Namespace) -> None:
         for finding in findings:
             counts[finding["verdict"]] = counts.get(finding["verdict"], 0) + 1
         summary["seeds"][seed] = {"counts": counts, "details": [f for f in findings if f["verdict"] != "ok"]}
+    word_runs = (
+        (rejudge.values(rejudge.legacy_runs, "legacy"), rejudge.values(rejudge.library_runs, "library"))
+        if rejudge
+        else (legacy["runs"], library["runs"])
+    )
+    summary["word_columns"] = word_column_tests(*word_runs) if CONFIG.word_columns() else []
     summary["queries"] = query_rule(legacy, library, optional(args.legacy_queries), optional(args.library_queries))
     for run in legacy["runs"]:
         summary.setdefault("legacy_rows", {}).update({t: run["tables"][t]["rows"] for t in tables()})
@@ -569,7 +702,16 @@ def cmd_compare(args: argparse.Namespace) -> None:
                 print(f"  FAIL {json.dumps(detail, default=str)}")
     bad_queries = [q for q, v in summary["queries"].items() if not v["ok"]]
     print(f"sf={legacy['scale']} queries violating the empty-result rule: {bad_queries}")
-    failed = bad_queries or any(d["counts"]["FAIL"] for d in summary["seeds"].values())
+    for finding in summary["word_columns"]:
+        print(
+            f"word {finding['table']}.{finding['column']} chi2={finding['chi2']:.2f} df={finding['df']} p={finding['p']:.4g} "
+            f"verdict={finding['verdict']} outside_domain={finding['outside_domain']} divergent={json.dumps(finding['most_divergent'])}"
+        )
+    failed = (
+        bad_queries
+        or any(d["counts"]["FAIL"] for d in summary["seeds"].values())
+        or any(f["verdict"] == "FAIL" for f in summary["word_columns"])
+    )
     sys.exit(1 if failed else 0)
 
 
@@ -824,6 +966,13 @@ def main() -> None:
     command.add_argument("--library-extended")
     command.add_argument("--out", required=True)
     command.set_defaults(handler=cmd_compare)
+    command = sub.add_parser("power")
+    command.add_argument("--legacy", required=True)
+    command.add_argument("--legacy-extended", required=True)
+    command.add_argument("--library", required=True)
+    command.add_argument("--library-extended", required=True)
+    command.add_argument("--column", required=True)
+    command.set_defaults(handler=cmd_power)
     command = sub.add_parser("selfcheck")
     command.add_argument("--legacy", required=True)
     command.add_argument("--legacy-extended", required=True)

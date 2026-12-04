@@ -91,7 +91,17 @@ jobs:
       - name: Legacy against itself
         run: uv run --no-project python tools/synthetic_acceptance.py tpch_skew selfcheck --legacy "$RUNNER_TEMP/legacy.json" --legacy-extended "$RUNNER_TEMP/legacy-extended.json" --out "$RUNNER_TEMP/selfcheck.json"
       - name: Compare
+        if: ${{ !cancelled() }}
         run: uv run --no-project python tools/synthetic_acceptance.py tpch_skew compare --legacy "$RUNNER_TEMP/legacy.json" --library "$RUNNER_TEMP/library.json" --legacy-extended "$RUNNER_TEMP/legacy-extended.json" --library-extended "$RUNNER_TEMP/library-extended.json" --legacy-queries "$RUNNER_TEMP/legacy-extended.json" --library-queries "$RUNNER_TEMP/library-extended.json" --out "$RUNNER_TEMP/summary.json"
+      - name: Power check, exponential rate 3.2 changed to 2.4 on customer_segment_skew
+        if: ${{ !cancelled() && matrix.name == 'custom-exponential' }}
+        env:
+          OPTIONS: ${{ matrix.options }}
+        run: |
+          perturbed="$(python3 -c 'import json,os; o=json.loads(os.environ["OPTIONS"]); assert o["customer_segment_skew"] == 0.6; o["customer_segment_skew"] = 0.4222; print(json.dumps(o))')"
+          uv run --no-project python tools/synthetic_acceptance.py tpch_skew library --scale 0.1 --workdir "$RUNNER_TEMP/library" --out "$RUNNER_TEMP/library-perturbed.json" --options "$perturbed"
+          uv run --no-project python tools/synthetic_acceptance.py tpch_skew library --scale 0.1 --seeds $(seq 47 71) --workdir "$RUNNER_TEMP/library" --out "$RUNNER_TEMP/library-perturbed-extended.json" --options "$perturbed"
+          uv run --no-project python tools/synthetic_acceptance.py tpch_skew power --legacy "$RUNNER_TEMP/legacy.json" --legacy-extended "$RUNNER_TEMP/legacy-extended.json" --library "$RUNNER_TEMP/library-perturbed.json" --library-extended "$RUNNER_TEMP/library-perturbed-extended.json" --column customer.c_mktsegment
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:

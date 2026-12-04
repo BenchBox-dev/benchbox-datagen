@@ -37,7 +37,7 @@ class SyntheticConfig:
     shared_domains: dict[str, SharedDomain] = field(default_factory=dict)
     row_digests: dict[str, str] = field(default_factory=dict)
     expected_query_rows: Callable[[float], dict[str, object]] | None = None
-    value_set_union: bool = False
+    word_domains: Callable[[], dict[Column, list[str]]] | None = None
     legacy_suffix: str = "tbl"
     legacy_delimiter: str = "|"
     legacy_header: bool = False
@@ -63,6 +63,9 @@ class SyntheticConfig:
             raise ValueError(f"{self.name}: budget_class must be one of {BUDGET_CLASSES}")
         if not self.legacy_suffix.strip():
             raise ValueError(f"{self.name}: legacy_suffix must name the legacy file extension")
+
+    def word_columns(self) -> dict[Column, list[str]]:
+        return self.word_domains() if self.word_domains else {}
 
     @property
     def schema_file(self) -> Path:
