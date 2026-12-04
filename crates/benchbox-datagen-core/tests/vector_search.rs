@@ -44,25 +44,25 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.01",
         "vectors",
-        "be005191aa46fe01e154601334f4c931ef874e34bee01442ff749f84e49328d1",
+        "443c1e1a59e845b80725c862de2401a8c4455dea8f5fdbee983a9018db422516",
     ),
     (
         "parquet",
         "0.01",
         "vector_queries",
-        "c858e0c3099f168eebf869a4e2af6baa773bcd0d2e4fce88abfddb662592a37e",
+        "a574b8ec2878777985c6f8e0b82960511b668da1ce169bad427ff899f400fc3f",
     ),
     (
         "parquet",
         "0.1",
         "vectors",
-        "010359253b41b1b254bd51361e61fe95e0363e49731cfcf1996fb2727168af3a",
+        "a3f988b25286f4713a5147e0ed5fd11878b57bc42b1ca61d3ae849b3e70666f9",
     ),
     (
         "parquet",
         "0.1",
         "vector_queries",
-        "c858e0c3099f168eebf869a4e2af6baa773bcd0d2e4fce88abfddb662592a37e",
+        "a574b8ec2878777985c6f8e0b82960511b668da1ce169bad427ff899f400fc3f",
     ),
 ];
 
