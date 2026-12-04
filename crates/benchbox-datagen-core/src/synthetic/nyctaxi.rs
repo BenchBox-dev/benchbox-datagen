@@ -10,6 +10,7 @@ use super::calendar::days_from_civil;
 use super::delimited::TextFormat;
 use super::rng::{Draw, Stream, Weighted};
 use super::{BLOCK_ROWS, Generator, Table, block_len};
+use crate::GeneratorOptions;
 use crate::generate::{KeyRange, key};
 use crate::schema::{self, Column, Fixed, Int, Text, Timestamp};
 
@@ -236,15 +237,21 @@ impl Generator for Nyctaxi {
         ]
     }
 
-    fn schema(&self, table: &str) -> Option<SchemaRef> {
+    fn schema(&self, table: &str, _options: &GeneratorOptions) -> Option<SchemaRef> {
         SCHEMAS.get(table).cloned()
     }
 
-    fn row_count(&self, table: &str, scale_factor: f64) -> u64 {
+    fn row_count(&self, table: &str, scale_factor: f64, _options: &GeneratorOptions) -> u64 {
         row_count(table, scale_factor)
     }
 
-    fn open(&self, table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table> {
+    fn open(
+        &self,
+        table: &str,
+        scale_factor: f64,
+        seed: u64,
+        _options: &GeneratorOptions,
+    ) -> Arc<dyn Table> {
         let rows = row_count(table, scale_factor);
         let fields = Stream::new(BENCHMARK, table, "fields", seed);
         match table {
@@ -269,7 +276,7 @@ impl Generator for Nyctaxi {
         }
     }
 
-    fn key_ranges(&self, scale_factor: f64) -> Vec<KeyRange> {
+    fn key_ranges(&self, scale_factor: f64, _options: &GeneratorOptions) -> Vec<KeyRange> {
         let mut ranges = vec![key("taxi_zones", "location_id", 1, ZONES.len() as i64)];
         for table in ["trips", "green_trips", "hvfhv_trips", "fhv_trips"] {
             ranges.push(key(

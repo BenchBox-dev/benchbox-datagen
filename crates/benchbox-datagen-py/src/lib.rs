@@ -8,15 +8,16 @@ use std::thread;
 use std::time::Duration;
 
 use benchbox_datagen_core::{
-    Benchmark, DsqgenQueryRequest, Error, FileStats, OutputRequest, QueryRequest, SourceFile,
-    StreamsRequest, TableRequest, TemplateSource, active_locations,
+    Benchmark, DsqgenQueryRequest, Error, FileStats, GeneratorOptions, OutputRequest, QueryRequest,
+    SkewDistribution, SkewPreset, SourceFile, StreamsRequest, TableRequest, TemplateSource,
+    TpchSkewOptions, TsbsDevopsOptions, VectorSearchOptions, active_locations,
     generate_query as core_generate_query, generate_streams, generate_tpcds_query,
     is_source_files_benchmark, key_ranges, record_batches, row_counts_cancellable, table_scales,
     tpcdi_row_counts, write_benchmark_cancellable, write_refresh_sets, write_tpcdi_source_files,
 };
 use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyBool, PyDict};
 use pyo3_arrow::PyRecordBatchReader;
 
 const SIGNAL_POLL: Duration = Duration::from_millis(20);
@@ -36,6 +37,154 @@ fn seed_value(seed: Option<&Bound<'_, PyAny>>) -> PyResult<Option<u64>> {
         })
     })
     .transpose()
+}
+
+fn invalid_option(benchmark: Benchmark, option: &str, message: impl Into<String>) -> PyErr {
+    value_error(Error::InvalidOption {
+        benchmark: benchmark.name(),
+        option: option.to_owned(),
+        message: message.into(),
+    })
+}
+
+fn option_float(benchmark: Benchmark, name: &str, value: &Bound<'_, PyAny>) -> PyResult<f64> {
+    if value.is_instance_of::<PyBool>() {
+        return Err(invalid_option(
+            benchmark,
+            name,
+            "must be a number, got a bool",
+        ));
+    }
+    value
+        .extract::<f64>()
+        .map_err(|_| invalid_option(benchmark, name, "must be a number"))
+}
+
+fn option_flag(benchmark: Benchmark, name: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
+    value
+        .extract::<bool>()
+        .map_err(|_| invalid_option(benchmark, name, "must be a bool"))
+}
+
+fn option_count(benchmark: Benchmark, name: &str, value: &Bound<'_, PyAny>) -> PyResult<u64> {
+    if value.is_instance_of::<PyBool>() {
+        return Err(invalid_option(
+            benchmark,
+            name,
+            "must be an integer, got a bool",
+        ));
+    }
+    value
+        .extract::<u64>()
+        .map_err(|_| invalid_option(benchmark, name, "must be a non-negative integer"))
+}
+
+fn option_text(benchmark: Benchmark, name: &str, value: &Bound<'_, PyAny>) -> PyResult<String> {
+    value
+        .extract::<String>()
+        .map_err(|_| invalid_option(benchmark, name, "must be a string"))
+}
+
+fn tpch_skew_options(
+    benchmark: Benchmark,
+    items: &[(String, Bound<'_, PyAny>)],
+) -> PyResult<TpchSkewOptions> {
+    let mut options = TpchSkewOptions::custom();
+    if let Some((_, value)) = items.iter().find(|(name, _)| name == "preset") {
+        let name = option_text(benchmark, "preset", value)?;
+        let preset = SkewPreset::from_name(&name).ok_or_else(|| {
+            invalid_option(
+                benchmark,
+                "preset",
+                format!(
+                    "unknown preset {name:?}; supported: none, light, moderate, heavy, extreme, realistic"
+                ),
+            )
+        })?;
+        options = TpchSkewOptions::preset(preset);
+    }
+    for (name, value) in items {
+        if name == "preset" {
+            continue;
+        }
+        if name == "distribution_type" {
+            let text = option_text(benchmark, name, value)?;
+            options.distribution = SkewDistribution::from_name(&text).ok_or_else(|| {
+                invalid_option(
+                    benchmark,
+                    name,
+                    format!(
+                        "unknown distribution {text:?}; supported: zipfian, normal, exponential, uniform"
+                    ),
+                )
+            })?;
+        } else if let Some(field) = options.float_option_mut(name) {
+            *field = option_float(benchmark, name, value)?;
+        } else if let Some(field) = options.flag_option_mut(name) {
+            *field = option_flag(benchmark, name, value)?;
+        } else {
+            return Err(invalid_option(benchmark, name, "unknown option"));
+        }
+    }
+    Ok(options)
+}
+
+fn generator_options(
+    benchmark: Benchmark,
+    options: Option<&Bound<'_, PyDict>>,
+) -> PyResult<GeneratorOptions> {
+    let Some(options) = options else {
+        return Ok(GeneratorOptions::Default);
+    };
+    let mut items = Vec::with_capacity(options.len());
+    for (key, value) in options.iter() {
+        let name = key
+            .extract::<String>()
+            .map_err(|_| PyValueError::new_err("option names must be strings"))?;
+        items.push((name, value));
+    }
+    if items.is_empty() {
+        return Ok(GeneratorOptions::Default);
+    }
+    match benchmark.name() {
+        "tpch_skew" => tpch_skew_options(benchmark, &items).map(GeneratorOptions::TpchSkew),
+        "vector_search" => {
+            let mut parsed = VectorSearchOptions::default();
+            for (name, value) in &items {
+                match name.as_str() {
+                    "dimensions" => {
+                        parsed.dimensions = option_count(benchmark, name, value)?
+                            .try_into()
+                            .map_err(|_| invalid_option(benchmark, name, "is too large"))?;
+                    }
+                    _ => return Err(invalid_option(benchmark, name, "unknown option")),
+                }
+            }
+            Ok(GeneratorOptions::VectorSearch(parsed))
+        }
+        "tsbs_devops" => {
+            let mut parsed = TsbsDevopsOptions::default();
+            for (name, value) in &items {
+                let field = match name.as_str() {
+                    "num_hosts" | "duration_days" | "interval_seconds" => {
+                        option_count(benchmark, name, value)?
+                    }
+                    _ => return Err(invalid_option(benchmark, name, "unknown option")),
+                };
+                match name.as_str() {
+                    "num_hosts" => parsed.num_hosts = Some(field),
+                    "duration_days" => parsed.duration_days = field,
+                    _ => parsed.interval_seconds = field,
+                }
+            }
+            Ok(GeneratorOptions::TsbsDevops(parsed))
+        }
+        _ => Err(invalid_option(
+            benchmark,
+            &items[0].0,
+            "this benchmark takes no options",
+        )),
+    }
 }
 
 #[pyclass(frozen, module = "benchbox_datagen._native")]
@@ -58,7 +207,8 @@ impl TableStream {
 }
 
 #[pyfunction]
-#[pyo3(signature = (benchmark, table, scale_factor, part = 1, parts = 1, seed = None))]
+#[pyo3(signature = (benchmark, table, scale_factor, part = 1, parts = 1, seed = None, options = None))]
+#[allow(clippy::too_many_arguments)]
 fn generate_table(
     py: Python<'_>,
     benchmark: &str,
@@ -67,15 +217,18 @@ fn generate_table(
     part: i32,
     parts: i32,
     seed: Option<&Bound<'_, PyAny>>,
+    options: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<TableStream> {
     let seed = seed_value(seed)?;
+    let benchmark = benchmark.parse::<Benchmark>().map_err(value_error)?;
     let request = TableRequest {
-        benchmark: benchmark.parse().map_err(value_error)?,
+        benchmark,
         table: table.to_owned(),
         scale_factor,
         part,
         parts,
         seed,
+        options: generator_options(benchmark, options)?,
     };
     let reader = PyRecordBatchReader::new(record_batches(&request).map_err(value_error)?);
     Ok(TableStream {
@@ -122,7 +275,7 @@ impl From<FileStats> for FileStat {
 }
 
 #[pyfunction]
-#[pyo3(signature = (benchmark, scale_factor, output_dir, format = "parquet", compression = None, threads = None, parts = 1, seed = None))]
+#[pyo3(signature = (benchmark, scale_factor, output_dir, format = "parquet", compression = None, threads = None, parts = 1, seed = None, options = None))]
 #[allow(clippy::too_many_arguments)]
 fn write_tables(
     py: Python<'_>,
@@ -134,11 +287,13 @@ fn write_tables(
     threads: Option<usize>,
     parts: i32,
     seed: Option<&Bound<'_, PyAny>>,
+    options: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<Vec<FileStat>> {
     let seed = seed_value(seed)?;
     let threads = non_zero_threads(threads)?;
+    let benchmark = benchmark.parse::<Benchmark>().map_err(value_error)?;
     let request = OutputRequest {
-        benchmark: benchmark.parse().map_err(value_error)?,
+        benchmark,
         scale_factor,
         format: format.parse().map_err(value_error)?,
         compression: compression
@@ -152,6 +307,7 @@ fn write_tables(
         threads,
         parts,
         seed,
+        options: generator_options(benchmark, options)?,
         output_dir,
     };
     let cancel = Arc::new(AtomicBool::new(false));
@@ -189,12 +345,13 @@ fn non_zero_threads(threads: Option<usize>) -> PyResult<Option<NonZeroUsize>> {
 }
 
 #[pyfunction(name = "row_counts")]
-#[pyo3(signature = (benchmark, scale_factor, threads = None))]
+#[pyo3(signature = (benchmark, scale_factor, threads = None, options = None))]
 fn row_counts_py<'py>(
     py: Python<'py>,
     benchmark: &str,
     scale_factor: f64,
     threads: Option<usize>,
+    options: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let source_files = is_source_files_benchmark(benchmark);
     let benchmark = if source_files {
@@ -203,17 +360,25 @@ fn row_counts_py<'py>(
         Some(benchmark.parse::<Benchmark>().map_err(value_error)?)
     };
     let threads = non_zero_threads(threads)?;
+    let options = match benchmark {
+        Some(benchmark) => generator_options(benchmark, options)?,
+        None if options.is_none_or(|options| options.is_empty()) => GeneratorOptions::Default,
+        None => return Err(PyValueError::new_err("tpcdi takes no options")),
+    };
     let cancel = Arc::new(AtomicBool::new(false));
     let worker = {
         let cancel = Arc::clone(&cancel);
         thread::spawn(move || match benchmark {
-            Some(benchmark) => row_counts_cancellable(benchmark, scale_factor, threads, &cancel)
-                .map(|counts| {
-                    counts
-                        .into_iter()
-                        .map(|(table, rows)| (table.to_owned(), rows))
-                        .collect::<Vec<_>>()
-                }),
+            Some(benchmark) => {
+                row_counts_cancellable(benchmark, scale_factor, &options, threads, &cancel).map(
+                    |counts| {
+                        counts
+                            .into_iter()
+                            .map(|(table, rows)| (table.to_owned(), rows))
+                            .collect::<Vec<_>>()
+                    },
+                )
+            }
             None => tpcdi_row_counts(scale_factor, threads, &cancel),
         })
     };
@@ -341,14 +506,17 @@ fn write_refresh(
 }
 
 #[pyfunction(name = "table_scales")]
+#[pyo3(signature = (benchmark, scale_factor, options = None))]
 fn table_scales_py<'py>(
     py: Python<'py>,
     benchmark: &str,
     scale_factor: f64,
+    options: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let benchmark = benchmark.parse::<Benchmark>().map_err(value_error)?;
+    let options = generator_options(benchmark, options)?;
     let scales = py
-        .detach(|| table_scales(benchmark, scale_factor))
+        .detach(|| table_scales(benchmark, scale_factor, &options))
         .map_err(value_error)?;
     let result = PyDict::new(py);
     for scale in scales {
@@ -378,14 +546,17 @@ fn active_locations_py<'py>(
 }
 
 #[pyfunction(name = "key_ranges")]
+#[pyo3(signature = (benchmark, scale_factor, options = None))]
 fn key_ranges_py<'py>(
     py: Python<'py>,
     benchmark: &str,
     scale_factor: f64,
+    options: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let benchmark = benchmark.parse::<Benchmark>().map_err(value_error)?;
+    let options = generator_options(benchmark, options)?;
     let ranges = py
-        .detach(|| key_ranges(benchmark, scale_factor))
+        .detach(|| key_ranges(benchmark, scale_factor, &options))
         .map_err(value_error)?;
     let result = PyDict::new(py);
     for range in ranges {

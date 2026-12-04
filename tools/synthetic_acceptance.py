@@ -141,6 +141,10 @@ def _batch_stats(con: duckdb.DuckDBPyConnection, source: str, table: str, schema
         }
         if entry["text"] and distinct <= 64:
             entry["values"] = [r[0] for r in con.execute(f"SELECT DISTINCT {name} FROM {source} ORDER BY 1").fetchall()]
+            entry["value_counts"] = {
+                str(r[0]): r[1]
+                for r in con.execute(f"SELECT {name}, count(*) FROM {source} WHERE {name} IS NOT NULL GROUP BY 1 ORDER BY 1").fetchall()
+            }
         measure = column_measure(table, name)
         if entry["text"] or distinct <= CDF_MAX_DISTINCT:
             running, cdf = 0, []
@@ -175,11 +179,16 @@ def legacy_sources(directory: Path) -> dict[str, str]:
     return sources
 
 
-def run_legacy(scale_factor: float, seed: int, workdir: Path, queries_only: bool = False) -> dict:
+def run_legacy(scale_factor: float, seed: int, workdir: Path, queries_only: bool = False, options: dict | None = None) -> dict:
     out = Path(tempfile.mkdtemp(prefix=f"legacy-{seed}-", dir=workdir))
     try:
         started = time.monotonic()
-        CONFIG.legacy_generate(scale_factor, seed, out)
+        if options is None:
+            CONFIG.legacy_generate(scale_factor, seed, out)
+        elif CONFIG.legacy_generate_options is None:
+            raise SystemExit(f"{CONFIG.name} takes no options")
+        else:
+            CONFIG.legacy_generate_options(scale_factor, seed, out, options)
         seconds = time.monotonic() - started
         if queries_only:
             return {"seed": seed, "generate_seconds": seconds, "query_rows": query_row_counts(legacy_sources(out), scale_factor)}
@@ -214,21 +223,32 @@ def cmd_legacy(args: argparse.Namespace) -> None:
     for seed in args.seeds:
         if seed in done:
             continue
-        runs.append(run_legacy(args.scale, seed, workdir, args.queries_only))
+        runs.append(run_legacy(args.scale, seed, workdir, args.queries_only, parse_options(args.options)))
         partial.write_text(json.dumps({"scale": args.scale, "runs": runs}))
     Path(args.out).write_text(json.dumps({"scale": args.scale, "runs": runs}))
     partial.unlink()
     print(f"legacy sf={args.scale} seeds={args.seeds} -> {args.out}")
 
 
-def library_write(scale_factor: float, seed: int, directory: Path) -> None:
+def parse_options(text: str | None) -> dict | None:
+    if text is None:
+        return None
+    options = json.loads(text)
+    if not isinstance(options, dict):
+        raise SystemExit("--options must be a JSON object")
+    return options
+
+
+def library_write(scale_factor: float, seed: int, directory: Path, options: dict | None = None) -> None:
     writer = os.environ.get("SYNTHETIC_ACCEPT_WRITER")
     if writer:
+        if options is not None:
+            raise SystemExit("SYNTHETIC_ACCEPT_WRITER cannot take options")
         subprocess.run([writer, str(scale_factor), str(seed), "parquet", str(directory)], check=True, capture_output=True)
         return
     import benchbox_datagen
 
-    benchbox_datagen.write_tables(CONFIG.name, scale_factor, directory, format="parquet", seed=seed)
+    benchbox_datagen.write_tables(CONFIG.name, scale_factor, directory, format="parquet", seed=seed, options=options)
 
 
 def cmd_library(args: argparse.Namespace) -> None:
@@ -238,7 +258,7 @@ def cmd_library(args: argparse.Namespace) -> None:
     for seed in args.seeds:
         out = Path(tempfile.mkdtemp(prefix=f"library-{seed}-", dir=workdir))
         try:
-            library_write(args.scale, seed, out)
+            library_write(args.scale, seed, out, parse_options(args.options))
             if args.queries_only:
                 runs.append({"seed": seed, "query_rows": query_row_counts(parquet_sources(out), args.scale)})
                 continue
@@ -416,7 +436,7 @@ def compare_stats(legacy: dict, library_run: dict, rejudge: Rejudge | None = Non
                         "verdict": verdict,
                     }
                 )
-            if "values" in entry:
+            if "values" in entry and (table, name) not in CONFIG.word_columns():
                 reason = excluded_metrics.get((table, name, "value_set"))
                 same = all(e.get("values") == entry["values"] for e in legacy_entries)
                 findings.append(
@@ -430,6 +450,169 @@ def compare_stats(legacy: dict, library_run: dict, rejudge: Rejudge | None = Non
                     }
                 )
     return findings
+
+
+WORD_ALPHA = 0.01
+WORD_MIN_EXPECTED = 5
+
+
+def chi2_sf(statistic: float, df: int) -> float:
+    if statistic <= 0:
+        return 1.0
+    a, x = df / 2.0, statistic / 2.0
+    log_prefix = a * math.log(x) - x - math.lgamma(a)
+    if x < a + 1:
+        term = total = 1.0 / a
+        n = a
+        for _ in range(10_000):
+            n += 1
+            term *= x / n
+            total += term
+            if abs(term) < abs(total) * 1e-16:
+                break
+        return max(0.0, 1.0 - total * math.exp(log_prefix))
+    tiny = 1e-300
+    b = x + 1.0 - a
+    c = 1.0 / tiny
+    d = 1.0 / b
+    h = d
+    for i in range(1, 10_000):
+        an = -i * (i - a)
+        b += 2.0
+        d = an * d + b
+        d = tiny if abs(d) < tiny else d
+        c = b + an / c
+        c = tiny if abs(c) < tiny else c
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 1e-16:
+            break
+    return min(1.0, math.exp(log_prefix) * h)
+
+
+def pooled_counts(runs: list[dict], table: str, column: str) -> dict[str, int]:
+    pooled: dict[str, int] = {}
+    for run in runs:
+        for value, count in run["tables"][table]["columns"][column].get("value_counts", {}).items():
+            pooled[value] = pooled.get(value, 0) + count
+    return pooled
+
+
+def homogeneity(a: dict[str, int], b: dict[str, int]) -> dict:
+    total_a, total_b = sum(a.values()), sum(b.values())
+    cells, other = [], [0, 0, 0.0, 0.0]
+    for value in sorted(set(a) | set(b)):
+        observed_a, observed_b = a.get(value, 0), b.get(value, 0)
+        share = (observed_a + observed_b) / (total_a + total_b)
+        expected_a, expected_b = share * total_a, share * total_b
+        if min(expected_a, expected_b) < WORD_MIN_EXPECTED:
+            other = [other[0] + observed_a, other[1] + observed_b, other[2] + expected_a, other[3] + expected_b]
+        else:
+            cells.append((value, observed_a, observed_b, expected_a, expected_b))
+    if other[2] > 0 or other[3] > 0:
+        cells.append(("<other>", *other))
+    contributions = {
+        value: (oa - ea) ** 2 / ea + (ob - eb) ** 2 / eb
+        for value, oa, ob, ea, eb in cells
+        if ea > 0 and eb > 0
+    }
+    statistic = sum(contributions.values())
+    df = len(contributions) - 1
+    p_value = chi2_sf(statistic, df) if df >= 1 else 1.0
+    divergent = sorted(contributions, key=contributions.get, reverse=True)[:3]
+    return {
+        "chi2": statistic,
+        "df": df,
+        "p": p_value,
+        "most_divergent": {
+            value: {"a": next(c[1] for c in cells if c[0] == value), "b": next(c[2] for c in cells if c[0] == value)}
+            for value in divergent
+        },
+    }
+
+
+def word_column_tests(runs_a: list[dict], runs_b: list[dict]) -> list[dict]:
+    domains = CONFIG.word_columns()
+    findings = []
+    for (table, column), domain in domains.items():
+        a, b = pooled_counts(runs_a, table, column), pooled_counts(runs_b, table, column)
+        if not a and not b:
+            continue
+        if not a or not b:
+            findings.append(
+                {
+                    "table": table,
+                    "column": column,
+                    "outside_domain": {"a": [], "b": []},
+                    "chi2": math.inf,
+                    "df": 0,
+                    "p": 0.0,
+                    "most_divergent": {"missing counts on side": "a" if not a else "b"},
+                }
+            )
+            continue
+        allowed = set(domain)
+        if not set(a) <= allowed:
+            allowed = set(domain) | set(a)
+        findings.append(
+            {
+                "table": table,
+                "column": column,
+                "outside_domain": {"a": sorted(set(a) - set(domain)), "b": sorted(set(b) - allowed)},
+                **homogeneity(a, b),
+            }
+        )
+    order = sorted(range(len(findings)), key=lambda i: findings[i]["p"])
+    rejecting = True
+    for rank, index in enumerate(order):
+        threshold = WORD_ALPHA / (len(findings) - rank)
+        rejecting = rejecting and findings[index]["p"] <= threshold
+        findings[index]["holm_threshold"] = threshold
+        findings[index]["frequency_fail"] = rejecting
+    for finding in findings:
+        finding["verdict"] = "FAIL" if finding["outside_domain"]["b"] or finding["frequency_fail"] else "ok"
+    return findings
+
+
+def cmd_selfcheck(args: argparse.Namespace) -> None:
+    runs = json.loads(Path(args.legacy).read_text())["runs"] + json.loads(Path(args.legacy_extended).read_text())["runs"]
+    by_seed = {run["seed"]: run for run in runs}
+    missing = [seed for seed in EXTENDED_SEEDS if seed not in by_seed]
+    if missing:
+        raise SystemExit(f"legacy: no statistics for extended seeds {missing}")
+    reference = by_seed[EXTENDED_SEEDS[0]]
+    old_rule = {}
+    for table in tables():
+        for column, entry in reference["tables"][table]["columns"].items():
+            if "values" not in entry:
+                continue
+            differing = [
+                seed
+                for seed in EXTENDED_SEEDS[1:]
+                if by_seed[seed]["tables"][table]["columns"][column].get("values") != entry["values"]
+            ]
+            if differing:
+                old_rule[f"{table}.{column}"] = differing
+    findings = word_column_tests([by_seed[seed] for seed in EXTENDED_SEEDS[:15]], [by_seed[seed] for seed in EXTENDED_SEEDS[15:]])
+    Path(args.out).write_text(json.dumps({"old_rule_seed_42_vs_others": old_rule, "word_tests_42_56_vs_57_71": findings}, indent=1))
+    print(f"old value_set rule, legacy seed 42 against legacy seeds 43-71, columns that fail: {json.dumps(old_rule)}")
+    for finding in findings:
+        print(f"selfcheck {finding['table']}.{finding['column']} chi2={finding['chi2']:.2f} df={finding['df']} p={finding['p']:.4g} verdict={finding['verdict']}")
+    sys.exit(1 if any(f["verdict"] == "FAIL" for f in findings) else 0)
+
+
+def cmd_power(args: argparse.Namespace) -> None:
+    def runs(base: str, extended: str) -> list[dict]:
+        merged = json.loads(Path(base).read_text())["runs"] + json.loads(Path(extended).read_text())["runs"]
+        by_seed = {run["seed"]: run for run in merged}
+        return [by_seed[seed] for seed in EXTENDED_SEEDS]
+
+    findings = word_column_tests(runs(args.legacy, args.legacy_extended), runs(args.library, args.library_extended))
+    table, column = args.column.split(".")
+    target = next(f for f in findings if (f["table"], f["column"]) == (table, column))
+    print(f"power {args.column} chi2={target['chi2']:.2f} df={target['df']} p={target['p']:.4g} verdict={target['verdict']} divergent={json.dumps(target['most_divergent'])}")
+    sys.exit(0 if target["verdict"] == "FAIL" else 1)
 
 
 def fisher_upper_tail(empty_a: int, runs_a: int, empty_b: int, runs_b: int) -> float:
@@ -497,6 +680,12 @@ def cmd_compare(args: argparse.Namespace) -> None:
         for finding in findings:
             counts[finding["verdict"]] = counts.get(finding["verdict"], 0) + 1
         summary["seeds"][seed] = {"counts": counts, "details": [f for f in findings if f["verdict"] != "ok"]}
+    word_runs = (
+        (rejudge.values(rejudge.legacy_runs, "legacy"), rejudge.values(rejudge.library_runs, "library"))
+        if rejudge
+        else (legacy["runs"], library["runs"])
+    )
+    summary["word_columns"] = word_column_tests(*word_runs) if CONFIG.word_columns() else []
     summary["queries"] = query_rule(legacy, library, optional(args.legacy_queries), optional(args.library_queries))
     for run in legacy["runs"]:
         summary.setdefault("legacy_rows", {}).update({t: run["tables"][t]["rows"] for t in tables()})
@@ -508,9 +697,21 @@ def cmd_compare(args: argparse.Namespace) -> None:
     Path(args.out).write_text(json.dumps(summary, indent=1))
     for seed, data in summary["seeds"].items():
         print(f"sf={legacy['scale']} seed={seed} {data['counts']}")
+        for detail in data["details"]:
+            if detail["verdict"] == "FAIL":
+                print(f"  FAIL {json.dumps(detail, default=str)}")
     bad_queries = [q for q, v in summary["queries"].items() if not v["ok"]]
     print(f"sf={legacy['scale']} queries violating the empty-result rule: {bad_queries}")
-    failed = bad_queries or any(d["counts"]["FAIL"] for d in summary["seeds"].values())
+    for finding in summary["word_columns"]:
+        print(
+            f"word {finding['table']}.{finding['column']} chi2={finding['chi2']:.2f} df={finding['df']} p={finding['p']:.4g} "
+            f"verdict={finding['verdict']} outside_domain={finding['outside_domain']} divergent={json.dumps(finding['most_divergent'])}"
+        )
+    failed = (
+        bad_queries
+        or any(d["counts"]["FAIL"] for d in summary["seeds"].values())
+        or any(f["verdict"] == "FAIL" for f in summary["word_columns"])
+    )
     sys.exit(1 if failed else 0)
 
 
@@ -754,6 +955,7 @@ def main() -> None:
         command.add_argument("--workdir", required=True)
         command.add_argument("--out", required=True)
         command.add_argument("--queries-only", action="store_true")
+        command.add_argument("--options", help="JSON object of generator options, as the library takes them")
         command.set_defaults(handler=handler)
     command = sub.add_parser("compare")
     command.add_argument("--legacy", required=True)
@@ -764,6 +966,18 @@ def main() -> None:
     command.add_argument("--library-extended")
     command.add_argument("--out", required=True)
     command.set_defaults(handler=cmd_compare)
+    command = sub.add_parser("power")
+    command.add_argument("--legacy", required=True)
+    command.add_argument("--legacy-extended", required=True)
+    command.add_argument("--library", required=True)
+    command.add_argument("--library-extended", required=True)
+    command.add_argument("--column", required=True)
+    command.set_defaults(handler=cmd_power)
+    command = sub.add_parser("selfcheck")
+    command.add_argument("--legacy", required=True)
+    command.add_argument("--legacy-extended", required=True)
+    command.add_argument("--out", required=True)
+    command.set_defaults(handler=cmd_selfcheck)
     command = sub.add_parser("verify")
     command.add_argument("--scale", type=float, required=True)
     command.add_argument("--seed", type=int, default=None)

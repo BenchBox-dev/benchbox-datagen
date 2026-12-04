@@ -8,6 +8,7 @@ use arrow::record_batch::RecordBatch;
 
 use super::delimited::TextFormat;
 use super::{BLOCK_ROWS, Generator, Table, block_len_in};
+use crate::GeneratorOptions;
 use crate::generate::{KeyRange, key};
 use crate::schema::{self, Column, Int, Int32, Vector};
 
@@ -71,11 +72,11 @@ impl Generator for WideFixture {
         &["wide_default", "wide_small", "wide_large", "narrow_small"]
     }
 
-    fn schema(&self, table: &str) -> Option<SchemaRef> {
+    fn schema(&self, table: &str, _options: &GeneratorOptions) -> Option<SchemaRef> {
         SCHEMAS.get(table).cloned()
     }
 
-    fn row_count(&self, table: &str, scale_factor: f64) -> u64 {
+    fn row_count(&self, table: &str, scale_factor: f64, _options: &GeneratorOptions) -> u64 {
         let per_scale = if table == "narrow_small" {
             NARROW_ROWS_PER_SCALE
         } else {
@@ -84,17 +85,23 @@ impl Generator for WideFixture {
         (per_scale * scale_factor) as u64
     }
 
-    fn open(&self, table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table> {
+    fn open(
+        &self,
+        table: &str,
+        scale_factor: f64,
+        seed: u64,
+        _options: &GeneratorOptions,
+    ) -> Arc<dyn Table> {
         let name = *self.tables().iter().find(|name| **name == table).unwrap();
         Arc::new(Fixture {
             name,
-            rows: self.row_count(table, scale_factor),
+            rows: self.row_count(table, scale_factor, &GeneratorOptions::Default),
             seed,
             live: Mutex::new(Vec::new()),
         })
     }
 
-    fn key_ranges(&self, _scale_factor: f64) -> Vec<KeyRange> {
+    fn key_ranges(&self, _scale_factor: f64, _options: &GeneratorOptions) -> Vec<KeyRange> {
         vec![key("wide_default", "id", 1, 1)]
     }
 
@@ -214,6 +221,7 @@ mod tests {
             threads: NonZeroUsize::new(threads),
             parts,
             seed: Some(7),
+            options: GeneratorOptions::default(),
             output_dir: dir.to_path_buf(),
         })
         .unwrap();

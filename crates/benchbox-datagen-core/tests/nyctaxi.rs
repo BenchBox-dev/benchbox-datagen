@@ -5,8 +5,8 @@ use std::path::Path;
 use arrow::array::{Array, Float64Array, Int64Array, StringArray, TimestampMicrosecondArray};
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_core::{
-    Benchmark, Error, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
-    table_schema, write_benchmark,
+    Benchmark, Error, Format, GeneratorOptions, OutputRequest, TableRequest, key_ranges,
+    record_batches, row_counts, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
@@ -163,6 +163,7 @@ fn request(
         threads: threads.and_then(NonZeroUsize::new),
         parts,
         seed,
+        options: GeneratorOptions::Default,
         output_dir: dir.to_path_buf(),
     }
 }
@@ -201,6 +202,7 @@ fn table_request(table: &str, scale_factor: f64, seed: Option<u64>) -> TableRequ
         part: 1,
         parts: 1,
         seed,
+        options: GeneratorOptions::Default,
     }
 }
 
@@ -432,7 +434,7 @@ fn row_counts_follow_the_legacy_sampling_rule() {
         (1e-9, [265, 1_200, 600, 1_100, 300]),
     ];
     for (scale_factor, rows) in expected {
-        let counts = row_counts(bench(), scale_factor).unwrap();
+        let counts = row_counts(bench(), scale_factor, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             counts.iter().map(|(table, _)| *table).collect::<Vec<_>>(),
             TABLES
@@ -447,9 +449,9 @@ fn row_counts_follow_the_legacy_sampling_rule() {
 
 #[test]
 fn generated_rows_equal_the_reported_counts_and_schemas() {
-    for (table, rows) in row_counts(bench(), SCALE).unwrap() {
+    for (table, rows) in row_counts(bench(), SCALE, &GeneratorOptions::Default).unwrap() {
         let reader = record_batches(&table_request(table, SCALE, None)).unwrap();
-        let schema = table_schema(bench(), table).unwrap();
+        let schema = table_schema(bench(), table, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             arrow::record_batch::RecordBatchReader::schema(&reader),
             schema
@@ -461,7 +463,7 @@ fn generated_rows_equal_the_reported_counts_and_schemas() {
 
 #[test]
 fn trip_ids_are_zero_based_and_key_ranges_are_exact() {
-    let ranges = key_ranges(bench(), SCALE).unwrap();
+    let ranges = key_ranges(bench(), SCALE, &GeneratorOptions::Default).unwrap();
     for table in &TABLES[1..] {
         let rows = whole_table(table, SCALE);
         let ids = column::<Int64Array>(&rows, "trip_id");
@@ -620,7 +622,7 @@ fn delimited_text_matches_the_legacy_csv_layout() {
 
 #[test]
 fn the_second_scale_reaches_the_legacy_sample_rate() {
-    let counts = row_counts(bench(), SECOND_SCALE).unwrap();
+    let counts = row_counts(bench(), SECOND_SCALE, &GeneratorOptions::Default).unwrap();
     assert_eq!(
         counts.iter().map(|(_, rows)| *rows).collect::<Vec<_>>(),
         [265, 240_000, 48_000, 550_000, 24_000]
@@ -630,12 +632,12 @@ fn the_second_scale_reaches_the_legacy_sample_rate() {
 #[test]
 fn oversized_scales_saturate_and_invalid_scales_are_rejected() {
     assert_eq!(
-        row_counts(bench(), 1e9).unwrap(),
-        row_counts(bench(), 10.0).unwrap()
+        row_counts(bench(), 1e9, &GeneratorOptions::Default).unwrap(),
+        row_counts(bench(), 10.0, &GeneratorOptions::Default).unwrap()
     );
     for invalid in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(
-            row_counts(bench(), invalid),
+            row_counts(bench(), invalid, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
     }

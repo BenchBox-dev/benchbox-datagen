@@ -9,6 +9,7 @@ use arrow::record_batch::RecordBatch;
 use super::calendar::days_from_civil;
 use super::rng::{Draw, Stream};
 use super::{BLOCK_ROWS, Generator, Table, block_len, block_len_in};
+use crate::GeneratorOptions;
 use crate::generate::KeyRange;
 use crate::schema::{self, Column, Date, DecimalTrimmed, Int, Text};
 
@@ -162,15 +163,21 @@ impl Generator for Amplab {
         &["rankings", "documents", "uservisits"]
     }
 
-    fn schema(&self, table: &str) -> Option<SchemaRef> {
+    fn schema(&self, table: &str, _options: &GeneratorOptions) -> Option<SchemaRef> {
         SCHEMAS.get(table).cloned()
     }
 
-    fn row_count(&self, table: &str, scale_factor: f64) -> u64 {
+    fn row_count(&self, table: &str, scale_factor: f64, _options: &GeneratorOptions) -> u64 {
         row_count(table, scale_factor)
     }
 
-    fn open(&self, table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table> {
+    fn open(
+        &self,
+        table: &str,
+        scale_factor: f64,
+        seed: u64,
+        _options: &GeneratorOptions,
+    ) -> Arc<dyn Table> {
         let rows = row_count(table, scale_factor);
         match table {
             "rankings" => Arc::new(Rankings { rows, seed }),
@@ -188,11 +195,11 @@ impl Generator for Amplab {
         true
     }
 
-    fn key_ranges(&self, _scale_factor: f64) -> Vec<KeyRange> {
+    fn key_ranges(&self, _scale_factor: f64, _options: &GeneratorOptions) -> Vec<KeyRange> {
         Vec::new()
     }
 
-    fn valid_scale(&self, scale_factor: f64) -> bool {
+    fn valid_scale(&self, scale_factor: f64, _options: &GeneratorOptions) -> bool {
         scale_factor.is_finite()
             && scale_factor > 0.0
             && row_count("uservisits", scale_factor) <= MAX_USERVISITS
@@ -418,10 +425,10 @@ mod tests {
 
     fn max_valid_scale() -> f64 {
         let mut scale = MAX_USERVISITS as f64 / USERVISITS_PER_SCALE as f64;
-        while !Amplab.valid_scale(scale) {
+        while !Amplab.valid_scale(scale, &GeneratorOptions::Default) {
             scale = scale.next_down();
         }
-        while Amplab.valid_scale(scale.next_up()) {
+        while Amplab.valid_scale(scale.next_up(), &GeneratorOptions::Default) {
             scale = scale.next_up();
         }
         scale
@@ -442,10 +449,10 @@ mod tests {
     #[test]
     fn final_block_at_max_valid_scale_has_positive_ids_without_overflow() {
         let scale = max_valid_scale();
-        assert!(Amplab.valid_scale(scale));
-        assert!(!Amplab.valid_scale(scale.next_up()));
-        assert!(!Amplab.valid_scale(4e13));
-        assert!(!Amplab.valid_scale(f64::MAX));
+        assert!(Amplab.valid_scale(scale, &GeneratorOptions::Default));
+        assert!(!Amplab.valid_scale(scale.next_up(), &GeneratorOptions::Default));
+        assert!(!Amplab.valid_scale(4e13, &GeneratorOptions::Default));
+        assert!(!Amplab.valid_scale(f64::MAX, &GeneratorOptions::Default));
 
         let rankings_rows = row_count("rankings", scale);
         for (table_name, url_column, expected_max_id) in [
@@ -457,7 +464,7 @@ mod tests {
                 rankings_rows as i64 + EXTRA_DESTINATIONS,
             ),
         ] {
-            let table = Amplab.open(table_name, scale, 42);
+            let table = Amplab.open(table_name, scale, 42, &GeneratorOptions::Default);
             let rows = table.rows();
             let block_rows = table.block_rows();
             let last_block = (rows - 1) / block_rows;

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fmt::Write;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use arrow::array::{ArrayRef, FixedSizeListArray, Float32Array, Int64Array, StringBuilder};
 use arrow::datatypes::{DataType, Field, SchemaRef};
@@ -11,40 +11,75 @@ use super::rng::{Draw, Stream};
 use super::{Generator, Table, block_len_in};
 use crate::generate::{KeyRange, key};
 use crate::schema::{self, Column, Int, Text, Vector};
+use crate::{Error, GeneratorOptions};
 
 const BENCHMARK: &str = "vector_search";
 const VECTORS_PER_SCALE: u64 = 1_000_000;
 const QUERY_VECTORS: u64 = 100;
-const DIMENSIONS: usize = 128;
+const DEFAULT_DIMENSIONS: usize = 128;
+const MAX_DIMENSIONS: usize = 65_536;
 const BLOCK_ROWS: u64 = 32_768;
 const CATEGORIES: u64 = 10;
 
-const COLUMNS: [(&str, &[Column]); 2] = [
-    (
-        "vectors",
-        &[
-            ("id", Int, false),
-            ("embedding", Vector(DIMENSIONS as i32), false),
-            ("category", Text, false),
-            ("doc_id", Text, false),
-        ],
-    ),
-    (
-        "vector_queries",
-        &[
-            ("query_id", Int, false),
-            ("query_vector", Vector(DIMENSIONS as i32), false),
-        ],
-    ),
-];
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VectorSearchOptions {
+    pub dimensions: usize,
+}
 
-static SCHEMAS: LazyLock<HashMap<&'static str, SchemaRef>> =
-    LazyLock::new(|| schema::build(&COLUMNS));
+impl Default for VectorSearchOptions {
+    fn default() -> Self {
+        Self {
+            dimensions: DEFAULT_DIMENSIONS,
+        }
+    }
+}
 
-fn vector_schema(table: &str) -> SchemaRef {
-    SCHEMAS
-        .get(table)
-        .cloned()
+impl VectorSearchOptions {
+    fn validate(&self) -> Result<(), Error> {
+        if (1..=MAX_DIMENSIONS).contains(&self.dimensions) {
+            Ok(())
+        } else {
+            Err(Error::InvalidOption {
+                benchmark: BENCHMARK,
+                option: "dimensions".into(),
+                message: format!(
+                    "must be between 1 and {MAX_DIMENSIONS}, got {}",
+                    self.dimensions
+                ),
+            })
+        }
+    }
+
+    fn block_rows(&self) -> u64 {
+        (BLOCK_ROWS * DEFAULT_DIMENSIONS as u64 / self.dimensions as u64).clamp(1, BLOCK_ROWS)
+    }
+}
+
+fn schemas(dimensions: usize) -> HashMap<&'static str, SchemaRef> {
+    let dimensions = dimensions as i32;
+    schema::build(&[
+        (
+            "vectors",
+            &[
+                ("id", Int, false),
+                ("embedding", Vector(dimensions), false),
+                ("category", Text, false),
+                ("doc_id", Text, false),
+            ] as &[Column],
+        ),
+        (
+            "vector_queries",
+            &[
+                ("query_id", Int, false),
+                ("query_vector", Vector(dimensions), false),
+            ],
+        ),
+    ])
+}
+
+fn vector_schema(table: &str, dimensions: usize) -> SchemaRef {
+    schemas(dimensions)
+        .remove(table)
         .expect("every vector_search table has a schema")
 }
 
@@ -59,24 +94,54 @@ impl Generator for VectorSearch {
         &["vectors", "vector_queries"]
     }
 
-    fn schema(&self, table: &str) -> Option<SchemaRef> {
-        SCHEMAS.get(table).cloned()
+    fn schema(&self, table: &str, options: &GeneratorOptions) -> Option<SchemaRef> {
+        schemas(options.vector_search().dimensions).remove(table)
     }
 
-    fn row_count(&self, table: &str, scale_factor: f64) -> u64 {
+    fn check_options(&self, options: &GeneratorOptions) -> Result<(), Error> {
+        match options {
+            GeneratorOptions::Default => Ok(()),
+            GeneratorOptions::VectorSearch(options) => options.validate(),
+            other => Err(Error::OptionsMismatch {
+                benchmark: crate::Benchmark::Synthetic(super::SyntheticId::of(BENCHMARK)),
+                options: other.kind(),
+            }),
+        }
+    }
+
+    fn row_count(&self, table: &str, scale_factor: f64, _options: &GeneratorOptions) -> u64 {
         row_count(table, scale_factor)
     }
 
-    fn open(&self, table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table> {
+    fn open(
+        &self,
+        table: &str,
+        scale_factor: f64,
+        seed: u64,
+        options: &GeneratorOptions,
+    ) -> Arc<dyn Table> {
         let rows = row_count(table, scale_factor);
+        let options = options.vector_search();
+        let dimensions = options.dimensions;
+        let schema = vector_schema(table, dimensions);
         match table {
-            "vectors" => Arc::new(Vectors { rows, seed }),
-            "vector_queries" => Arc::new(Queries { seed }),
+            "vectors" => Arc::new(Vectors {
+                rows,
+                seed,
+                dimensions,
+                block_rows: options.block_rows(),
+                schema,
+            }),
+            "vector_queries" => Arc::new(Queries {
+                seed,
+                dimensions,
+                schema,
+            }),
             other => unreachable!("table {other:?} was validated by the caller"),
         }
     }
 
-    fn valid_scale(&self, scale_factor: f64) -> bool {
+    fn valid_scale(&self, scale_factor: f64, _options: &GeneratorOptions) -> bool {
         let rows = VECTORS_PER_SCALE as f64 * scale_factor;
         rows.is_finite() && (rows as u64) <= i64::MAX as u64 - BLOCK_ROWS
     }
@@ -93,7 +158,7 @@ impl Generator for VectorSearch {
         TextFormat::csv(b'|', true)
     }
 
-    fn key_ranges(&self, scale_factor: f64) -> Vec<KeyRange> {
+    fn key_ranges(&self, scale_factor: f64, _options: &GeneratorOptions) -> Vec<KeyRange> {
         vec![
             key("vector_queries", "query_id", 1, QUERY_VECTORS as i64),
             key(
@@ -114,11 +179,11 @@ fn row_count(table: &str, scale_factor: f64) -> u64 {
     }
 }
 
-fn unit_vectors(draw: &mut Draw, rows: usize, values: &mut Vec<f32>) {
-    let mut normals = [0.0_f64; DIMENSIONS];
+fn unit_vectors(draw: &mut Draw, dimensions: usize, rows: usize, values: &mut Vec<f32>) {
+    let mut normals = vec![0.0_f64; dimensions + dimensions % 2];
     for _ in 0..rows {
         let mut filled = 0;
-        while filled < DIMENSIONS {
+        while filled < dimensions {
             let u = draw.unit_f64() * 2.0 - 1.0;
             let v = draw.unit_f64() * 2.0 - 1.0;
             let s = u * u + v * v;
@@ -131,20 +196,24 @@ fn unit_vectors(draw: &mut Draw, rows: usize, values: &mut Vec<f32>) {
             filled += 2;
         }
         let mut norm = 0.0;
-        for value in &normals {
+        for value in &normals[..dimensions] {
             norm += value * value;
         }
         let norm = norm.sqrt();
-        values.extend(normals.iter().map(|value| (value / norm) as f32));
+        values.extend(
+            normals[..dimensions]
+                .iter()
+                .map(|value| (value / norm) as f32),
+        );
     }
 }
 
-fn embeddings(draw: &mut Draw, rows: usize) -> ArrayRef {
-    let mut values = Vec::with_capacity(rows * DIMENSIONS);
-    unit_vectors(draw, rows, &mut values);
+fn embeddings(draw: &mut Draw, dimensions: usize, rows: usize) -> ArrayRef {
+    let mut values = Vec::with_capacity(rows * dimensions);
+    unit_vectors(draw, dimensions, rows, &mut values);
     Arc::new(FixedSizeListArray::new(
         Arc::new(Field::new_list_field(DataType::Float32, true)),
-        DIMENSIONS as i32,
+        dimensions as i32,
         Arc::new(Float32Array::from(values)),
         None,
     ))
@@ -154,11 +223,14 @@ fn embeddings(draw: &mut Draw, rows: usize) -> ArrayRef {
 struct Vectors {
     rows: u64,
     seed: u64,
+    dimensions: usize,
+    block_rows: u64,
+    schema: SchemaRef,
 }
 
 impl Table for Vectors {
     fn schema(&self) -> SchemaRef {
-        vector_schema("vectors")
+        self.schema.clone()
     }
 
     fn rows(&self) -> u64 {
@@ -166,12 +238,12 @@ impl Table for Vectors {
     }
 
     fn block_rows(&self) -> u64 {
-        BLOCK_ROWS
+        self.block_rows
     }
 
     fn block(&self, index: u64) -> RecordBatch {
-        let rows = block_len_in(self.rows, index, BLOCK_ROWS);
-        let first = index * BLOCK_ROWS + 1;
+        let rows = block_len_in(self.rows, index, self.block_rows);
+        let first = index * self.block_rows + 1;
         let mut draw = Stream::new(BENCHMARK, "vectors", "embedding", self.seed).block(index);
         let ids: Vec<i64> = (first..first + rows as u64).map(|id| id as i64).collect();
         let mut categories = StringBuilder::with_capacity(rows, rows * 11);
@@ -187,7 +259,7 @@ impl Table for Vectors {
         }
         let columns: Vec<ArrayRef> = vec![
             Arc::new(Int64Array::from(ids)),
-            embeddings(&mut draw, rows),
+            embeddings(&mut draw, self.dimensions, rows),
             Arc::new(categories.finish()),
             Arc::new(docs.finish()),
         ];
@@ -198,11 +270,13 @@ impl Table for Vectors {
 #[derive(Debug)]
 struct Queries {
     seed: u64,
+    dimensions: usize,
+    schema: SchemaRef,
 }
 
 impl Table for Queries {
     fn schema(&self) -> SchemaRef {
-        vector_schema("vector_queries")
+        self.schema.clone()
     }
 
     fn rows(&self) -> u64 {
@@ -220,7 +294,7 @@ impl Table for Queries {
         let first = (index * BLOCK_ROWS + 1) as i64;
         let columns: Vec<ArrayRef> = vec![
             Arc::new(Int64Array::from_iter_values(first..first + rows as i64)),
-            embeddings(&mut draw, rows),
+            embeddings(&mut draw, self.dimensions, rows),
         ];
         RecordBatch::try_new(self.schema(), columns).expect("generated columns match the schema")
     }
@@ -234,14 +308,14 @@ mod tests {
     fn vectors_have_unit_norm_and_standard_normal_shape() {
         let mut values = Vec::new();
         let mut draw = Stream::new(BENCHMARK, "vectors", "embedding", 42).block(0);
-        unit_vectors(&mut draw, 2_000, &mut values);
+        unit_vectors(&mut draw, DEFAULT_DIMENSIONS, 2_000, &mut values);
         let mut moment = 0.0_f64;
-        for row in values.chunks(DIMENSIONS) {
+        for row in values.chunks(DEFAULT_DIMENSIONS) {
             let norm: f64 = row.iter().map(|v| f64::from(*v) * f64::from(*v)).sum();
             assert!((norm - 1.0).abs() < 1e-5);
             moment += row.iter().map(|v| f64::from(*v).powi(4)).sum::<f64>();
         }
-        let kurtosis = moment / 2_000.0 * DIMENSIONS as f64 / 3.0;
+        let kurtosis = moment / 2_000.0 * DEFAULT_DIMENSIONS as f64 / 3.0;
         assert!((kurtosis - 1.0).abs() < 0.05, "{kurtosis}");
     }
 }

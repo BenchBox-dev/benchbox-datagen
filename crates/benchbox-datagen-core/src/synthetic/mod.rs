@@ -15,6 +15,10 @@ mod vector_search;
 #[cfg(test)]
 mod wide_fixture;
 
+pub use self::tpch_skew::{SkewDistribution, SkewPreset, TpchSkewOptions};
+pub use self::tsbs_devops::TsbsDevopsOptions;
+pub use self::vector_search::VectorSearchOptions;
+
 use std::fmt;
 use std::io::{self, Write};
 use std::sync::Arc;
@@ -26,6 +30,7 @@ use arrow::record_batch::{RecordBatch, RecordBatchReader};
 
 use self::delimited::TextFormat;
 use crate::generate::{KeyRange, TableScale};
+use crate::{Error, GeneratorOptions};
 
 pub(crate) const BLOCK_ROWS: u64 = 65_536;
 pub(crate) const DEFAULT_SEED: u64 = 42;
@@ -55,12 +60,28 @@ pub(crate) fn block_len_in(rows: u64, block: u64, block_rows: u64) -> usize {
 pub(crate) trait Generator: Sync {
     fn name(&self) -> &'static str;
     fn tables(&self) -> &'static [&'static str];
-    fn schema(&self, table: &str) -> Option<SchemaRef>;
-    fn row_count(&self, table: &str, scale_factor: f64) -> u64;
-    fn open(&self, table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table>;
-    fn key_ranges(&self, scale_factor: f64) -> Vec<KeyRange>;
+    fn schema(&self, table: &str, options: &GeneratorOptions) -> Option<SchemaRef>;
+    fn row_count(&self, table: &str, scale_factor: f64, options: &GeneratorOptions) -> u64;
+    fn open(
+        &self,
+        table: &str,
+        scale_factor: f64,
+        seed: u64,
+        options: &GeneratorOptions,
+    ) -> Arc<dyn Table>;
+    fn key_ranges(&self, scale_factor: f64, options: &GeneratorOptions) -> Vec<KeyRange>;
 
-    fn valid_scale(&self, _scale_factor: f64) -> bool {
+    fn check_options(&self, options: &GeneratorOptions) -> Result<(), Error> {
+        match options {
+            GeneratorOptions::Default => Ok(()),
+            other => Err(Error::OptionsMismatch {
+                benchmark: crate::Benchmark::Synthetic(SyntheticId::of(self.name())),
+                options: other.kind(),
+            }),
+        }
+    }
+
+    fn valid_scale(&self, _scale_factor: f64, _options: &GeneratorOptions) -> bool {
         true
     }
 
@@ -76,11 +97,11 @@ pub(crate) trait Generator: Sync {
         TextFormat::tbl()
     }
 
-    fn table_scales(&self, scale_factor: f64) -> Vec<TableScale> {
+    fn table_scales(&self, scale_factor: f64, options: &GeneratorOptions) -> Vec<TableScale> {
         self.tables()
             .iter()
             .map(|table| {
-                let rows = self.row_count(table, scale_factor);
+                let rows = self.row_count(table, scale_factor, options);
                 TableScale {
                     table,
                     id_count: rows,
@@ -114,6 +135,12 @@ pub struct SyntheticId(usize);
 impl SyntheticId {
     pub(crate) fn all() -> impl Iterator<Item = SyntheticId> {
         (0..REGISTRY.len()).map(SyntheticId)
+    }
+
+    fn of(name: &str) -> SyntheticId {
+        SyntheticId::all()
+            .find(|id| id.generator().name() == name)
+            .expect("a generator is registered under its own name")
     }
 
     pub(crate) fn generator(self) -> &'static dyn Generator {
@@ -226,20 +253,37 @@ mod tests {
                 for table in generator.tables() {
                     assert!(
                         generator
-                            .open(table, scale_factor, DEFAULT_SEED)
+                            .open(
+                                table,
+                                scale_factor,
+                                DEFAULT_SEED,
+                                &GeneratorOptions::Default
+                            )
                             .block_rows()
                             > 0
                     );
-                    let schema = generator.schema(table).expect("every table has a schema");
-                    let source = generator.open(table, scale_factor, DEFAULT_SEED);
+                    let schema = generator
+                        .schema(table, &GeneratorOptions::Default)
+                        .expect("every table has a schema");
+                    let source = generator.open(
+                        table,
+                        scale_factor,
+                        DEFAULT_SEED,
+                        &GeneratorOptions::Default,
+                    );
                     assert_eq!(source.schema(), schema);
                     delimited::check(&schema).expect("every column has a text encoding");
-                    assert_eq!(source.rows(), generator.row_count(table, scale_factor));
+                    assert_eq!(
+                        source.rows(),
+                        generator.row_count(table, scale_factor, &GeneratorOptions::Default)
+                    );
                 }
-                let scales = generator.table_scales(scale_factor);
+                let scales = generator.table_scales(scale_factor, &GeneratorOptions::Default);
                 assert_eq!(scales.len(), generator.tables().len());
-                for range in generator.key_ranges(scale_factor) {
-                    let schema = generator.schema(range.table).expect("key table exists");
+                for range in generator.key_ranges(scale_factor, &GeneratorOptions::Default) {
+                    let schema = generator
+                        .schema(range.table, &GeneratorOptions::Default)
+                        .expect("key table exists");
                     assert!(schema.field_with_name(range.column).is_ok());
                     assert!(range.min <= range.max);
                 }
@@ -490,15 +534,26 @@ mod tests {
                 &["full", "empty"]
             }
 
-            fn schema(&self, _table: &str) -> Option<SchemaRef> {
+            fn schema(&self, _table: &str, _options: &GeneratorOptions) -> Option<SchemaRef> {
                 Some(SCHEMAS["all"].clone())
             }
 
-            fn row_count(&self, table: &str, _scale_factor: f64) -> u64 {
+            fn row_count(
+                &self,
+                table: &str,
+                _scale_factor: f64,
+                _options: &GeneratorOptions,
+            ) -> u64 {
                 if table == "full" { ROWS } else { 0 }
             }
 
-            fn open(&self, table: &str, _scale_factor: f64, _seed: u64) -> Arc<dyn Table> {
+            fn open(
+                &self,
+                table: &str,
+                _scale_factor: f64,
+                _seed: u64,
+                _options: &GeneratorOptions,
+            ) -> Arc<dyn Table> {
                 if table == "full" {
                     Arc::new(AllTypes)
                 } else {
@@ -506,7 +561,7 @@ mod tests {
                 }
             }
 
-            fn key_ranges(&self, _scale_factor: f64) -> Vec<KeyRange> {
+            fn key_ranges(&self, _scale_factor: f64, _options: &GeneratorOptions) -> Vec<KeyRange> {
                 Vec::new()
             }
 
@@ -530,7 +585,14 @@ mod tests {
         #[test]
         fn a_fixed_column_with_only_a_delimiter_override_writes_its_scale() {
             let generator = CsvGenerator;
-            let slices = crate::generate::synthetic_plan(&generator, "full", 1.0, None, 0);
+            let slices = crate::generate::synthetic_plan(
+                &generator,
+                "full",
+                1.0,
+                None,
+                0,
+                &GeneratorOptions::Default,
+            );
             let text = written(&generator, "full", &slices);
             assert!(text.contains(",1.50,"), "{text}");
             assert!(text.contains(",2.35,"), "{text}");
@@ -543,7 +605,14 @@ mod tests {
                 let single = written(
                     &generator,
                     table,
-                    &crate::generate::synthetic_plan(&generator, table, 1.0, None, 0),
+                    &crate::generate::synthetic_plan(
+                        &generator,
+                        table,
+                        1.0,
+                        None,
+                        0,
+                        &GeneratorOptions::Default,
+                    ),
                 );
                 assert!(single.starts_with("i64,i32,dec,"));
                 assert_eq!(single.matches("i64,").count(), 1, "{table}");
@@ -551,7 +620,13 @@ mod tests {
                     let joined: String = (1..=parts)
                         .map(|part| {
                             let slice = crate::generate::synthetic_part(
-                                &generator, table, 1.0, part, parts, 0,
+                                &generator,
+                                table,
+                                1.0,
+                                part,
+                                parts,
+                                0,
+                                &GeneratorOptions::Default,
                             );
                             written(&generator, table, &[slice])
                         })

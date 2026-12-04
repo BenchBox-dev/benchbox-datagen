@@ -19,18 +19,66 @@ def expected_rows(scale_factor: float) -> dict[str, int]:
     }
 
 
-def legacy_generate(scale_factor: float, seed: int, out: Path) -> None:
+def legacy_config(options: dict | None, seed: int):
+    from benchbox.core.tpch_skew.skew_config import SkewConfiguration, SkewPreset, get_preset_config
+
+    options = dict(options or {"preset": "moderate"})
+    preset = options.pop("preset", None)
+    config = get_preset_config(SkewPreset(preset), seed=seed) if preset else SkewConfiguration(seed=seed)
+    for name, value in options.items():
+        for target in (config, config.attribute_skew, config.join_skew, config.temporal_skew):
+            if hasattr(target, name):
+                setattr(target, name, value)
+                break
+        else:
+            raise ValueError(f"unknown tpch_skew option {name!r}")
+    return config
+
+
+def legacy_generate(scale_factor: float, seed: int, out: Path, options: dict | None = None) -> None:
     from benchbox.core.tpch_skew.generator import TPCHSkewDataGenerator
-    from benchbox.core.tpch_skew.skew_config import SkewPreset, get_preset_config
 
     generator = TPCHSkewDataGenerator(
         scale_factor=scale_factor,
         output_dir=out,
-        skew_config=get_preset_config(SkewPreset.MODERATE, seed=seed),
+        skew_config=legacy_config(options, seed),
         quiet=True,
         force_regenerate=True,
     )
     generator.generate()
+
+
+WORD_LISTS = {
+    "segments": ("customer", "c_mktsegment"),
+    "brands": ("part", "p_brand"),
+    "types": ("part", "p_type"),
+    "containers": ("part", "p_container"),
+    "priorities": ("orders", "o_orderpriority"),
+    "shipmodes": ("lineitem", "l_shipmode"),
+    "flags": ("lineitem", "l_returnflag"),
+}
+
+
+def word_domains() -> dict[tuple[str, str], list[str]]:
+    import ast
+    import importlib
+    import inspect
+
+    source = inspect.getsource(importlib.import_module("benchbox.core.tpch_skew.generator"))
+    domains = {}
+    for node in ast.walk(ast.parse(source)):
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id in WORD_LISTS
+        ):
+            expression = ast.Expression(node.value)
+            ast.fix_missing_locations(expression)
+            domains[WORD_LISTS[node.targets[0].id]] = list(eval(compile(expression, "<legacy>", "eval"), {"__builtins__": {}, "range": range}))
+    if set(domains) != set(WORD_LISTS.values()):
+        raise RuntimeError(f"legacy generator source no longer defines the word lists: {sorted(domains)}")
+    return domains
 
 
 def queries(scale_factor: float = 1.0) -> dict[str, str]:
@@ -74,6 +122,8 @@ CONFIG = SyntheticConfig(
     queries=queries,
     scale_queries=queries,
     legacy_generate=legacy_generate,
+    legacy_generate_options=legacy_generate,
+    word_domains=word_domains,
     benchbox_schema=benchbox_schema,
     budget_class="tpch",
 )

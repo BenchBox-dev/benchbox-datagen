@@ -9,6 +9,7 @@ use super::calendar::{days_from_civil, days_in_month, weekday_from_monday};
 use super::delimited::TextFormat;
 use super::rng::{Draw, Stream, mix};
 use super::{BLOCK_ROWS, Generator, Table, block_len};
+use crate::GeneratorOptions;
 use crate::generate::{KeyRange, key};
 use crate::schema::{self, Column, Date, Fixed, Float64, Int, Text};
 
@@ -231,15 +232,21 @@ impl Generator for Flightdata {
         &["airlines", "airports", "flights"]
     }
 
-    fn schema(&self, table: &str) -> Option<SchemaRef> {
+    fn schema(&self, table: &str, _options: &GeneratorOptions) -> Option<SchemaRef> {
         SCHEMAS.get(table).cloned()
     }
 
-    fn row_count(&self, table: &str, scale_factor: f64) -> u64 {
+    fn row_count(&self, table: &str, scale_factor: f64, _options: &GeneratorOptions) -> u64 {
         row_count(table, scale_factor)
     }
 
-    fn open(&self, table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table> {
+    fn open(
+        &self,
+        table: &str,
+        scale_factor: f64,
+        seed: u64,
+        _options: &GeneratorOptions,
+    ) -> Arc<dyn Table> {
         match table {
             "airlines" => Arc::new(Airlines),
             "airports" => Arc::new(Airports),
@@ -262,7 +269,7 @@ impl Generator for Flightdata {
         }
     }
 
-    fn key_ranges(&self, scale_factor: f64) -> Vec<KeyRange> {
+    fn key_ranges(&self, scale_factor: f64, _options: &GeneratorOptions) -> Vec<KeyRange> {
         vec![key(
             "flights",
             "flight_id",

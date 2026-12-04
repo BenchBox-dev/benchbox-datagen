@@ -3,9 +3,10 @@ use std::num::NonZeroUsize;
 use std::path::Path;
 
 use arrow::array::{Array, FixedSizeListArray, Float32Array, Int64Array, StringArray};
+use arrow::record_batch::RecordBatch;
 use benchbox_datagen_core::{
-    Benchmark, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
-    table_schema, write_benchmark,
+    Benchmark, Error, Format, GeneratorOptions, OutputRequest, TableRequest, TsbsDevopsOptions,
+    VectorSearchOptions, key_ranges, record_batches, row_counts, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
@@ -82,6 +83,7 @@ fn request(
         threads: threads.and_then(NonZeroUsize::new),
         parts,
         seed,
+        options: GeneratorOptions::default(),
         output_dir: dir.to_path_buf(),
     }
 }
@@ -117,6 +119,7 @@ fn table_request(table: &str, scale_factor: f64, seed: Option<u64>) -> TableRequ
         part: 1,
         parts: 1,
         seed,
+        options: GeneratorOptions::default(),
     }
 }
 
@@ -140,7 +143,7 @@ fn row_counts_follow_the_legacy_scale_rules() {
         (0.0000001, [1, 100]),
     ];
     for (scale_factor, rows) in expected {
-        let counts = row_counts(vector_search(), scale_factor).unwrap();
+        let counts = row_counts(vector_search(), scale_factor, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             counts.iter().map(|(table, _)| *table).collect::<Vec<_>>(),
             TABLES
@@ -154,9 +157,9 @@ fn row_counts_follow_the_legacy_scale_rules() {
 
 #[test]
 fn generated_rows_equal_the_reported_counts_and_schemas() {
-    for (table, rows) in row_counts(vector_search(), 0.01).unwrap() {
+    for (table, rows) in row_counts(vector_search(), 0.01, &GeneratorOptions::Default).unwrap() {
         let reader = record_batches(&table_request(table, 0.01, None)).unwrap();
-        let schema = table_schema(vector_search(), table).unwrap();
+        let schema = table_schema(vector_search(), table, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             arrow::record_batch::RecordBatchReader::schema(&reader),
             schema
@@ -168,7 +171,7 @@ fn generated_rows_equal_the_reported_counts_and_schemas() {
 
 #[test]
 fn key_ranges_are_exact() {
-    let ranges = key_ranges(vector_search(), 0.01).unwrap();
+    let ranges = key_ranges(vector_search(), 0.01, &GeneratorOptions::Default).unwrap();
     let range = |column: &str| ranges.iter().find(|r| r.column == column).unwrap();
     assert_eq!((range("id").min, range("id").max), (1, 10_000));
     assert_eq!((range("query_id").min, range("query_id").max), (1, 100));
@@ -360,4 +363,374 @@ fn generate_table_parts_equal_the_matching_slice_of_the_whole_table() {
         let end = (rows * part as u128 / parts as u128) as usize;
         assert_eq!(joined, whole.slice(start, end - start), "part {part}");
     }
+}
+
+fn dimensions(dimensions: usize) -> GeneratorOptions {
+    GeneratorOptions::VectorSearch(VectorSearchOptions { dimensions })
+}
+
+fn option_request(
+    dir: &Path,
+    format: Format,
+    threads: Option<usize>,
+    parts: i32,
+    scale_factor: f64,
+    options: GeneratorOptions,
+) -> OutputRequest {
+    OutputRequest {
+        options,
+        ..request(dir, format, threads, parts, scale_factor, None)
+    }
+}
+
+fn option_table(table: &str, scale_factor: f64, options: GeneratorOptions) -> RecordBatch {
+    let reader = record_batches(&TableRequest {
+        options,
+        ..table_request(table, scale_factor, None)
+    })
+    .unwrap();
+    let schema = arrow::record_batch::RecordBatchReader::schema(&reader);
+    let batches: Vec<_> = reader.map(Result::unwrap).collect();
+    arrow::compute::concat_batches(&schema, &batches).unwrap()
+}
+
+const OPTION_SCALE: f64 = 0.001;
+const OPTION_DIMENSIONS: [usize; 3] = [1, 128, 1536];
+const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
+    (
+        1,
+        "tbl",
+        "vectors",
+        1000,
+        "314c6901753a8e22b9408d37541f6e687c682498857c006a7d66b0e38b291ad2",
+    ),
+    (
+        1,
+        "tbl",
+        "vector_queries",
+        100,
+        "3c84faeffe586f4d743dc51557babda9f1489dd9449dabb9189dbce7d6eff530",
+    ),
+    (
+        1,
+        "parquet",
+        "vectors",
+        1000,
+        "597802ac094b10390f46cbc3e5df576c21d4ad922eb29bf827dae2909b0c4909",
+    ),
+    (
+        1,
+        "parquet",
+        "vector_queries",
+        100,
+        "a4cdfb09c312120dedee19e73a86d82e8f08c9c0d0243ab0440c185d52a20fd2",
+    ),
+    (
+        128,
+        "tbl",
+        "vectors",
+        1000,
+        "327fa8a6304baad5775689add1101b4d2a5cf7850f70a6b35afa21fede6a88eb",
+    ),
+    (
+        128,
+        "tbl",
+        "vector_queries",
+        100,
+        "19e7f8e71bad82c199225f5e29ba80b72a11190c0c1b82fa446aba9636a8a5ec",
+    ),
+    (
+        128,
+        "parquet",
+        "vectors",
+        1000,
+        "7168d0c8a7b3f221a1ccae6de5b996df121bbffcf7df7a8a8378e2539a7e4829",
+    ),
+    (
+        128,
+        "parquet",
+        "vector_queries",
+        100,
+        "a574b8ec2878777985c6f8e0b82960511b668da1ce169bad427ff899f400fc3f",
+    ),
+    (
+        1536,
+        "tbl",
+        "vectors",
+        1000,
+        "b99e10765d222d021594565136d96d92967a6bfaa7e68eb12f245942d849ed64",
+    ),
+    (
+        1536,
+        "tbl",
+        "vector_queries",
+        100,
+        "b54d36ed140031274901193f7f68248e587a5e3c374e6104a56a005f6af197fe",
+    ),
+    (
+        1536,
+        "parquet",
+        "vectors",
+        1000,
+        "d4557457fc7c34f63d0020d9ae0dc1a99fd21bcecbb8fc84541652fe730cca06",
+    ),
+    (
+        1536,
+        "parquet",
+        "vector_queries",
+        100,
+        "04a3c99ccd3171cc8fde7806659267b9e8dc67fbc73c0a49e468ba11bbdbaf33",
+    ),
+];
+
+#[test]
+fn option_goldens_are_frozen() {
+    let mut mismatches = Vec::new();
+    for dimensions in OPTION_DIMENSIONS {
+        for format in [Format::Tbl, Format::Parquet] {
+            let dir = tempfile::tempdir().unwrap();
+            let stats = write_benchmark(&option_request(
+                dir.path(),
+                format,
+                Some(3),
+                1,
+                OPTION_SCALE,
+                self::dimensions(dimensions),
+            ))
+            .unwrap();
+            assert_eq!(stats.len(), TABLES.len());
+            for stats in stats {
+                let hash = Sha256::digest(fs::read(&stats.path).unwrap())
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>();
+                let matches = OPTION_GOLDENS.iter().any(|(d, f, t, rows, sha)| {
+                    *d == dimensions
+                        && *f == format.name()
+                        && *t == stats.table
+                        && *rows == stats.rows
+                        && *sha == hash
+                });
+                if !matches {
+                    mismatches.push(format!(
+                        "({dimensions}, \"{}\", \"{}\", {}, \"{hash}\"),",
+                        format.name(),
+                        stats.table,
+                        stats.rows
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "golden mismatches:\n{}",
+        mismatches.join("\n")
+    );
+}
+
+#[test]
+fn explicit_default_dimensions_are_the_default_output() {
+    for format in [Format::Tbl, Format::Parquet] {
+        let (default, explicit) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        assert_eq!(
+            digests(&request(default.path(), format, Some(2), 1, 0.01, None)),
+            digests(&option_request(
+                explicit.path(),
+                format,
+                Some(2),
+                1,
+                0.01,
+                dimensions(128)
+            )),
+            "{format:?}"
+        );
+    }
+}
+
+#[test]
+fn dimensions_set_the_schema_the_row_shape_and_unit_length() {
+    for width in [1_usize, 2, 7, 128, 1536] {
+        for (table, column) in [("vectors", "embedding"), ("vector_queries", "query_vector")] {
+            let options = dimensions(width);
+            let schema = table_schema(vector_search(), table, &options).unwrap();
+            let batch = option_table(table, OPTION_SCALE, options);
+            assert_eq!(batch.schema(), schema);
+            let list = batch
+                .column_by_name(column)
+                .unwrap()
+                .as_any()
+                .downcast_ref::<FixedSizeListArray>()
+                .unwrap();
+            assert_eq!(list.value_length() as usize, width);
+            assert_eq!(
+                list.len() as u64,
+                if table == "vectors" { 1_000 } else { 100 }
+            );
+            let values = list
+                .values()
+                .as_any()
+                .downcast_ref::<Float32Array>()
+                .unwrap();
+            assert_eq!(values.len(), list.len() * width);
+            for row in 0..list.len() {
+                let norm: f64 = (0..width)
+                    .map(|index| f64::from(values.value(row * width + index)).powi(2))
+                    .sum();
+                assert!(
+                    (norm - 1.0).abs() < 1e-5,
+                    "{width} {table} row {row}: {norm}"
+                );
+            }
+            if width == 1 {
+                assert!(values.values().iter().all(|value| value.abs() == 1.0));
+            }
+        }
+    }
+}
+
+#[test]
+fn dimensions_change_only_the_embedding_columns_and_not_the_counts() {
+    for width in OPTION_DIMENSIONS {
+        let options = dimensions(width);
+        assert_eq!(
+            row_counts(vector_search(), 0.01, &options).unwrap(),
+            row_counts(vector_search(), 0.01, &GeneratorOptions::Default).unwrap()
+        );
+        assert_eq!(
+            key_ranges(vector_search(), 0.01, &options).unwrap(),
+            key_ranges(vector_search(), 0.01, &GeneratorOptions::Default).unwrap()
+        );
+        let vectors = option_table("vectors", OPTION_SCALE, options);
+        let plain = whole_table("vectors", OPTION_SCALE);
+        for name in ["id", "category", "doc_id"] {
+            assert_eq!(vectors.column_by_name(name), plain.column_by_name(name));
+        }
+    }
+}
+
+#[test]
+fn delimited_vectors_have_one_element_per_dimension() {
+    for width in OPTION_DIMENSIONS {
+        let dir = tempfile::tempdir().unwrap();
+        write_benchmark(&option_request(
+            dir.path(),
+            Format::Tbl,
+            Some(2),
+            1,
+            OPTION_SCALE,
+            dimensions(width),
+        ))
+        .unwrap();
+        for (file, column) in [("vectors.csv", 1), ("vector_queries.csv", 1)] {
+            let text = fs::read_to_string(dir.path().join(file)).unwrap();
+            let vector = text.lines().nth(1).unwrap().split('|').nth(column).unwrap();
+            assert!(vector.starts_with('[') && vector.ends_with(']'));
+            assert_eq!(vector.split(',').count(), width, "{file}");
+        }
+    }
+}
+
+#[test]
+fn option_files_are_identical_for_one_four_and_default_threads() {
+    for width in OPTION_DIMENSIONS {
+        for format in [Format::Tbl, Format::Parquet] {
+            let runs: Vec<_> = [Some(1), Some(4), None]
+                .into_iter()
+                .map(|threads| {
+                    let dir = tempfile::tempdir().unwrap();
+                    digests(&option_request(
+                        dir.path(),
+                        format,
+                        threads,
+                        1,
+                        OPTION_SCALE,
+                        dimensions(width),
+                    ))
+                })
+                .collect();
+            assert_eq!(runs[0], runs[1], "{width} {format:?}");
+            assert_eq!(runs[0], runs[2], "{width} {format:?}");
+        }
+    }
+}
+
+#[test]
+fn option_parts_equal_the_matching_slice_of_the_whole_table() {
+    let parts = 3;
+    let whole = option_table("vectors", 0.005, dimensions(1536));
+    let rows = whole.num_rows() as u128;
+    for part in 1..=parts {
+        let reader = record_batches(&TableRequest {
+            part,
+            parts,
+            options: dimensions(1536),
+            ..table_request("vectors", 0.005, None)
+        })
+        .unwrap();
+        let schema = reader.schema();
+        let batches: Vec<_> = reader.map(Result::unwrap).collect();
+        let joined = arrow::compute::concat_batches(&schema, &batches).unwrap();
+        let start = (rows * (part as u128 - 1) / parts as u128) as usize;
+        let end = (rows * part as u128 / parts as u128) as usize;
+        assert_eq!(joined, whole.slice(start, end - start), "part {part}");
+    }
+}
+
+#[test]
+fn invalid_dimensions_are_rejected_before_any_output() {
+    let dir = tempfile::tempdir().unwrap();
+    for width in [0, 65_537, usize::MAX] {
+        let options = dimensions(width);
+        let invalid = |error: Option<Error>| {
+            matches!(
+                error,
+                Some(Error::InvalidOption { benchmark: "vector_search", option: ref found, .. })
+                    if found == "dimensions"
+            )
+        };
+        assert!(invalid(row_counts(vector_search(), 0.01, &options).err()));
+        assert!(invalid(key_ranges(vector_search(), 0.01, &options).err()));
+        assert!(invalid(
+            table_schema(vector_search(), "vectors", &options).err()
+        ));
+        assert!(invalid(
+            record_batches(&TableRequest {
+                options: options.clone(),
+                ..table_request("vectors", 0.01, None)
+            })
+            .err()
+        ));
+        assert!(invalid(
+            write_benchmark(&option_request(
+                dir.path(),
+                Format::Tbl,
+                Some(1),
+                1,
+                0.01,
+                options
+            ))
+            .err()
+        ));
+    }
+    for width in [1, 65_536] {
+        assert!(row_counts(vector_search(), 0.01, &dimensions(width)).is_ok());
+    }
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn dimension_options_for_another_benchmark_are_rejected() {
+    assert!(matches!(
+        row_counts(Benchmark::Tpch, 0.01, &dimensions(8)),
+        Err(Error::OptionsMismatch { .. })
+    ));
+    assert!(matches!(
+        row_counts(
+            vector_search(),
+            0.01,
+            &GeneratorOptions::TsbsDevops(TsbsDevopsOptions::default())
+        ),
+        Err(Error::OptionsMismatch { .. })
+    ));
 }

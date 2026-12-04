@@ -5,8 +5,8 @@ use std::path::Path;
 use arrow::array::{Array, Date32Array, Float64Array, Int64Array, StringArray};
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_core::{
-    Benchmark, Error, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
-    table_schema, write_benchmark,
+    Benchmark, Error, Format, GeneratorOptions, OutputRequest, TableRequest, key_ranges,
+    record_batches, row_counts, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
@@ -109,6 +109,7 @@ fn request(
         threads: threads.and_then(NonZeroUsize::new),
         parts,
         seed,
+        options: GeneratorOptions::Default,
         output_dir: dir.to_path_buf(),
     }
 }
@@ -147,6 +148,7 @@ fn table_request(table: &str, scale_factor: f64, seed: Option<u64>) -> TableRequ
         part: 1,
         parts: 1,
         seed,
+        options: GeneratorOptions::Default,
     }
 }
 
@@ -456,7 +458,7 @@ fn expected_flights(scale_factor: f64) -> u64 {
 #[test]
 fn row_counts_follow_the_month_window_and_daily_volumes() {
     for scale_factor in [0.01, 0.02, 0.05, 0.1, 0.5, 1.0, 10.0, 100.0] {
-        let counts = row_counts(bench(), scale_factor).unwrap();
+        let counts = row_counts(bench(), scale_factor, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             counts.iter().map(|(table, _)| *table).collect::<Vec<_>>(),
             TABLES
@@ -474,12 +476,12 @@ fn row_counts_follow_the_month_window_and_daily_volumes() {
     assert_eq!(window(1.0).len(), 41);
     assert_eq!(window(100.0).len(), 327);
     assert_eq!(
-        row_counts(bench(), 10.0).unwrap(),
-        row_counts(bench(), 100.0).unwrap()
+        row_counts(bench(), 10.0, &GeneratorOptions::Default).unwrap(),
+        row_counts(bench(), 100.0, &GeneratorOptions::Default).unwrap()
     );
     for invalid in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(
-            row_counts(bench(), invalid),
+            row_counts(bench(), invalid, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
     }
@@ -487,9 +489,9 @@ fn row_counts_follow_the_month_window_and_daily_volumes() {
 
 #[test]
 fn generated_rows_equal_the_reported_counts_and_schemas() {
-    for (table, rows) in row_counts(bench(), SCALE).unwrap() {
+    for (table, rows) in row_counts(bench(), SCALE, &GeneratorOptions::Default).unwrap() {
         let reader = record_batches(&table_request(table, SCALE, None)).unwrap();
-        let schema = table_schema(bench(), table).unwrap();
+        let schema = table_schema(bench(), table, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             arrow::record_batch::RecordBatchReader::schema(&reader),
             schema
@@ -663,8 +665,8 @@ fn months_run_from_the_newest_backwards_and_flight_ids_continue() {
 
 #[test]
 fn key_ranges_cover_the_flight_ids() {
-    let ranges = key_ranges(bench(), SCALE).unwrap();
-    let rows = row_counts(bench(), SCALE).unwrap()[2].1 as i64;
+    let ranges = key_ranges(bench(), SCALE, &GeneratorOptions::Default).unwrap();
+    let rows = row_counts(bench(), SCALE, &GeneratorOptions::Default).unwrap()[2].1 as i64;
     assert_eq!(ranges.len(), 1);
     assert_eq!(
         (

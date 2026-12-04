@@ -5,8 +5,8 @@ use std::path::Path;
 
 use arrow::array::{Array, Decimal128Array, Int64Array};
 use benchbox_datagen_core::{
-    Benchmark, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
-    table_schema, write_benchmark,
+    Benchmark, Format, GeneratorOptions, OutputRequest, TableRequest, key_ranges, record_batches,
+    row_counts, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
@@ -140,6 +140,7 @@ fn request(
         threads: threads.and_then(NonZeroUsize::new),
         parts,
         seed,
+        options: GeneratorOptions::default(),
         output_dir: dir.to_path_buf(),
     }
 }
@@ -178,6 +179,7 @@ fn table_request(table: &str, scale_factor: f64, seed: Option<u64>) -> TableRequ
         part: 1,
         parts: 1,
         seed,
+        options: GeneratorOptions::default(),
     }
 }
 
@@ -237,7 +239,7 @@ fn row_counts_are_closed_form_in_the_scale_factor() {
         (10.0, 85_000_000),
     ];
     for (scale_factor, orders) in expected {
-        let counts = row_counts(coffeeshop(), scale_factor).unwrap();
+        let counts = row_counts(coffeeshop(), scale_factor, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             counts.iter().map(|(table, _)| *table).collect::<Vec<_>>(),
             TABLES
@@ -248,15 +250,20 @@ fn row_counts_are_closed_form_in_the_scale_factor() {
             "sf={scale_factor}"
         );
     }
-    assert_eq!(row_counts(coffeeshop(), 1.0).unwrap()[2].1, 13_260_000);
+    assert_eq!(
+        row_counts(coffeeshop(), 1.0, &GeneratorOptions::Default).unwrap()[2].1,
+        13_260_000
+    );
 }
 
 #[test]
 fn generated_rows_equal_the_reported_counts_and_schemas() {
     for scale_factor in [0.0003, 0.01] {
-        for (table, rows) in row_counts(coffeeshop(), scale_factor).unwrap() {
+        for (table, rows) in
+            row_counts(coffeeshop(), scale_factor, &GeneratorOptions::Default).unwrap()
+        {
             let reader = record_batches(&table_request(table, scale_factor, None)).unwrap();
-            let schema = table_schema(coffeeshop(), table).unwrap();
+            let schema = table_schema(coffeeshop(), table, &GeneratorOptions::Default).unwrap();
             assert_eq!(
                 arrow::record_batch::RecordBatchReader::schema(&reader),
                 schema
@@ -269,7 +276,7 @@ fn generated_rows_equal_the_reported_counts_and_schemas() {
 
 #[test]
 fn keys_resolve_and_orders_follow_the_legacy_line_pattern() {
-    let ranges = key_ranges(coffeeshop(), 0.1).unwrap();
+    let ranges = key_ranges(coffeeshop(), 0.1, &GeneratorOptions::Default).unwrap();
     let range = |table: &str, column: &str| {
         let found = ranges
             .iter()

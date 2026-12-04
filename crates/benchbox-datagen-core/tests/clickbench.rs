@@ -6,8 +6,8 @@ use std::path::Path;
 use arrow::array::{Array, Date32Array, Int64Array, StringArray, TimestampMicrosecondArray};
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_core::{
-    Benchmark, Error, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
-    table_scales, table_schema, write_benchmark,
+    Benchmark, Error, Format, GeneratorOptions, OutputRequest, TableRequest, key_ranges,
+    record_batches, row_counts, table_scales, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
@@ -54,6 +54,7 @@ fn request(
         threads: threads.and_then(NonZeroUsize::new),
         parts,
         seed,
+        options: GeneratorOptions::default(),
         output_dir: dir.to_path_buf(),
     }
 }
@@ -89,6 +90,7 @@ fn table_request(scale_factor: f64, part: i32, parts: i32, seed: Option<u64>) ->
         part,
         parts,
         seed,
+        options: GeneratorOptions::default(),
     }
 }
 
@@ -136,7 +138,7 @@ fn row_counts_are_a_closed_form_of_the_scale_factor() {
         (0.0000001, 1),
     ] {
         assert_eq!(
-            row_counts(clickbench(), scale_factor).unwrap(),
+            row_counts(clickbench(), scale_factor, &GeneratorOptions::Default).unwrap(),
             vec![("hits", rows)]
         );
     }
@@ -145,7 +147,7 @@ fn row_counts_are_a_closed_form_of_the_scale_factor() {
 #[test]
 fn generated_rows_equal_the_reported_counts_and_schema() {
     let reader = record_batches(&table_request(0.01, 1, 1, None)).unwrap();
-    let schema = table_schema(clickbench(), "hits").unwrap();
+    let schema = table_schema(clickbench(), "hits", &GeneratorOptions::Default).unwrap();
     assert_eq!(schema.fields().len(), 105);
     assert_eq!(
         arrow::record_batch::RecordBatchReader::schema(&reader),
@@ -153,7 +155,11 @@ fn generated_rows_equal_the_reported_counts_and_schema() {
     );
     let generated: usize = reader.map(|batch| batch.unwrap().num_rows()).sum();
     assert_eq!(generated, 10_000);
-    assert!(key_ranges(clickbench(), 0.01).unwrap().is_empty());
+    assert!(
+        key_ranges(clickbench(), 0.01, &GeneratorOptions::Default)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -403,12 +409,12 @@ fn golden_hashes_are_frozen() {
 #[test]
 fn scale_bounds_are_checked_before_metadata_and_output() {
     let mut max_scale = ((u64::MAX - 16_384) as f64) / 1_000_000.0;
-    while row_counts(clickbench(), max_scale).is_err() {
+    while row_counts(clickbench(), max_scale, &GeneratorOptions::Default).is_err() {
         max_scale = max_scale.next_down();
     }
-    assert!(row_counts(clickbench(), max_scale).is_ok());
-    assert!(table_scales(clickbench(), max_scale).is_ok());
-    assert!(key_ranges(clickbench(), max_scale).is_ok());
+    assert!(row_counts(clickbench(), max_scale, &GeneratorOptions::Default).is_ok());
+    assert!(table_scales(clickbench(), max_scale, &GeneratorOptions::Default).is_ok());
+    assert!(key_ranges(clickbench(), max_scale, &GeneratorOptions::Default).is_ok());
 
     let dir = tempfile::tempdir().unwrap();
     for scale in [
@@ -421,15 +427,15 @@ fn scale_bounds_are_checked_before_metadata_and_output() {
         f64::MAX,
     ] {
         assert!(matches!(
-            row_counts(clickbench(), scale),
+            row_counts(clickbench(), scale, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
         assert!(matches!(
-            table_scales(clickbench(), scale),
+            table_scales(clickbench(), scale, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
         assert!(matches!(
-            key_ranges(clickbench(), scale),
+            key_ranges(clickbench(), scale, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(_))
         ));
         assert!(matches!(

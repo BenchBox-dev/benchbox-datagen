@@ -9,6 +9,7 @@ use super::calendar::days_from_civil;
 use super::delimited::TextFormat;
 use super::rng::{Draw, Stream};
 use super::{Generator, Table, block_len_in};
+use crate::GeneratorOptions;
 use crate::generate::KeyRange;
 use crate::schema::{self, Column, Date, Int, Text, Timestamp};
 
@@ -235,26 +236,32 @@ impl Generator for Clickbench {
         &["hits"]
     }
 
-    fn schema(&self, table: &str) -> Option<SchemaRef> {
+    fn schema(&self, table: &str, _options: &GeneratorOptions) -> Option<SchemaRef> {
         SCHEMAS.get(table).cloned()
     }
 
-    fn row_count(&self, table: &str, scale_factor: f64) -> u64 {
+    fn row_count(&self, table: &str, scale_factor: f64, _options: &GeneratorOptions) -> u64 {
         row_count(table, scale_factor)
     }
 
-    fn open(&self, table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table> {
+    fn open(
+        &self,
+        table: &str,
+        scale_factor: f64,
+        seed: u64,
+        _options: &GeneratorOptions,
+    ) -> Arc<dyn Table> {
         Arc::new(Hits {
             rows: row_count(table, scale_factor),
             stream: Stream::new(BENCHMARK, "hits", "fields", seed),
         })
     }
 
-    fn key_ranges(&self, _scale_factor: f64) -> Vec<KeyRange> {
+    fn key_ranges(&self, _scale_factor: f64, _options: &GeneratorOptions) -> Vec<KeyRange> {
         Vec::new()
     }
 
-    fn valid_scale(&self, scale_factor: f64) -> bool {
+    fn valid_scale(&self, scale_factor: f64, _options: &GeneratorOptions) -> bool {
         if !scale_factor.is_finite() || scale_factor <= 0.0 {
             return false;
         }
@@ -508,23 +515,23 @@ mod tests {
 
     #[test]
     fn valid_scale_rejects_non_positive_and_overflow_scales() {
-        assert!(!Clickbench.valid_scale(0.0));
-        assert!(!Clickbench.valid_scale(-1.0));
-        assert!(!Clickbench.valid_scale(f64::NAN));
-        assert!(!Clickbench.valid_scale(f64::INFINITY));
-        assert!(!Clickbench.valid_scale(2.0e13));
-        assert!(!Clickbench.valid_scale(f64::MAX));
+        assert!(!Clickbench.valid_scale(0.0, &GeneratorOptions::Default));
+        assert!(!Clickbench.valid_scale(-1.0, &GeneratorOptions::Default));
+        assert!(!Clickbench.valid_scale(f64::NAN, &GeneratorOptions::Default));
+        assert!(!Clickbench.valid_scale(f64::INFINITY, &GeneratorOptions::Default));
+        assert!(!Clickbench.valid_scale(2.0e13, &GeneratorOptions::Default));
+        assert!(!Clickbench.valid_scale(f64::MAX, &GeneratorOptions::Default));
 
         let mut max_scale = ((u64::MAX - HITS_BLOCK_ROWS) as f64) / HITS_PER_SCALE as f64;
-        while !Clickbench.valid_scale(max_scale) {
+        while !Clickbench.valid_scale(max_scale, &GeneratorOptions::Default) {
             max_scale = max_scale.next_down();
         }
-        assert!(Clickbench.valid_scale(max_scale));
-        assert!(!Clickbench.valid_scale(max_scale.next_up()));
+        assert!(Clickbench.valid_scale(max_scale, &GeneratorOptions::Default));
+        assert!(!Clickbench.valid_scale(max_scale.next_up(), &GeneratorOptions::Default));
 
         let rows = row_count("hits", max_scale);
         let last_block = (rows - 1) / HITS_BLOCK_ROWS;
-        let table = Clickbench.open("hits", max_scale, 42);
+        let table = Clickbench.open("hits", max_scale, 42, &GeneratorOptions::Default);
         let batch = table.block(last_block);
         assert_eq!(batch.num_rows() as u64, rows - last_block * HITS_BLOCK_ROWS);
     }

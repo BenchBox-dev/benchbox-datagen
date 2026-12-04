@@ -3,6 +3,7 @@
 
 mod dsqgen;
 mod generate;
+mod options;
 mod output;
 mod pipeline;
 mod qgen;
@@ -33,9 +34,13 @@ pub use dsqgen::{
     split_statements, substitute_parameters,
 };
 pub use generate::{KeyRange, TableScale};
+pub use options::GeneratorOptions;
 pub use output::{FileStats, Format, OutputRequest, write_benchmark, write_benchmark_cancellable};
 pub use qgen::{GeneratedQuery, QgenError, QueryRequest, generate_query};
-pub use synthetic::SyntheticId;
+pub use synthetic::{
+    SkewDistribution, SkewPreset, SyntheticId, TpchSkewOptions, TsbsDevopsOptions,
+    VectorSearchOptions,
+};
 pub use tpcds::ActiveLocations;
 
 /// The smallest scale factor DIGen, and so TPC-DI generation, accepts.
@@ -92,6 +97,17 @@ pub enum Error {
     RefreshUnsupported(String),
     #[error("{0} has no active location counts")]
     NoActiveLocations(Benchmark),
+    #[error("invalid {benchmark} option {option}: {message}")]
+    InvalidOption {
+        benchmark: &'static str,
+        option: String,
+        message: String,
+    },
+    #[error("{options} options do not apply to {benchmark}")]
+    OptionsMismatch {
+        benchmark: Benchmark,
+        options: &'static str,
+    },
     #[error("generation was cancelled")]
     Cancelled,
 }
@@ -181,30 +197,48 @@ pub struct TableRequest {
     pub part: i32,
     pub parts: i32,
     pub seed: Option<u64>,
+    pub options: GeneratorOptions,
 }
 
-pub fn table_schema(benchmark: Benchmark, table: &str) -> Result<SchemaRef, Error> {
-    Ok(generate::schema(benchmark, benchmark.table(table)?))
+pub fn table_schema(
+    benchmark: Benchmark,
+    table: &str,
+    options: &GeneratorOptions,
+) -> Result<SchemaRef, Error> {
+    validate_options(benchmark, options)?;
+    Ok(generate::schema(
+        benchmark,
+        benchmark.table(table)?,
+        options,
+    ))
 }
 
 pub fn row_counts(
     benchmark: Benchmark,
     scale_factor: f64,
+    options: &GeneratorOptions,
 ) -> Result<Vec<(&'static str, u64)>, Error> {
-    row_counts_cancellable(benchmark, scale_factor, None, &AtomicBool::new(false))
+    row_counts_cancellable(
+        benchmark,
+        scale_factor,
+        options,
+        None,
+        &AtomicBool::new(false),
+    )
 }
 
 pub fn row_counts_cancellable(
     benchmark: Benchmark,
     scale_factor: f64,
+    options: &GeneratorOptions,
     threads: Option<NonZeroUsize>,
     cancel: &AtomicBool,
 ) -> Result<Vec<(&'static str, u64)>, Error> {
-    validate_scale_factor(benchmark, scale_factor)?;
+    validate_scale_factor(benchmark, options, scale_factor)?;
     let workers = threads
         .or_else(|| thread::available_parallelism().ok())
         .map_or(1, NonZeroUsize::get);
-    generate::row_counts(benchmark, scale_factor, workers, cancel)
+    generate::row_counts(benchmark, scale_factor, options, workers, cancel)
 }
 
 /// A TPC-DI source file the generator wrote or would write.
@@ -299,7 +333,7 @@ pub fn write_refresh_sets(
     output_dir: &std::path::Path,
     cancel: &AtomicBool,
 ) -> Result<Vec<FileStats>, Error> {
-    validate_scale_factor(benchmark, scale_factor)?;
+    validate_scale_factor(benchmark, &GeneratorOptions::Default, scale_factor)?;
     if sets < 1 {
         return Err(Error::RefreshUnsupported(format!(
             "sets must be at least 1, got {sets}"
@@ -331,35 +365,68 @@ pub fn write_refresh_sets(
     }
 }
 
-pub fn table_scales(benchmark: Benchmark, scale_factor: f64) -> Result<Vec<TableScale>, Error> {
-    validate_scale_factor(benchmark, scale_factor)?;
-    Ok(generate::table_scales(benchmark, scale_factor))
+pub fn table_scales(
+    benchmark: Benchmark,
+    scale_factor: f64,
+    options: &GeneratorOptions,
+) -> Result<Vec<TableScale>, Error> {
+    validate_scale_factor(benchmark, options, scale_factor)?;
+    Ok(generate::table_scales(benchmark, scale_factor, options))
 }
 
 pub fn active_locations(benchmark: Benchmark, scale_factor: f64) -> Result<ActiveLocations, Error> {
-    validate_scale_factor(benchmark, scale_factor)?;
+    validate_scale_factor(benchmark, &GeneratorOptions::Default, scale_factor)?;
     match benchmark {
         Benchmark::Tpcds => Ok(tpcds::active_locations(scale_factor)),
         Benchmark::Tpch | Benchmark::Synthetic(_) => Err(Error::NoActiveLocations(benchmark)),
     }
 }
 
-pub fn key_ranges(benchmark: Benchmark, scale_factor: f64) -> Result<Vec<KeyRange>, Error> {
-    validate_scale_factor(benchmark, scale_factor)?;
-    Ok(generate::key_ranges(benchmark, scale_factor))
+pub fn key_ranges(
+    benchmark: Benchmark,
+    scale_factor: f64,
+    options: &GeneratorOptions,
+) -> Result<Vec<KeyRange>, Error> {
+    validate_scale_factor(benchmark, options, scale_factor)?;
+    Ok(generate::key_ranges(benchmark, scale_factor, options))
 }
 
-pub(crate) fn validate_scale_factor(benchmark: Benchmark, scale_factor: f64) -> Result<(), Error> {
-    validate_scale_range(benchmark, scale_factor)?;
+pub(crate) fn validate_options(
+    benchmark: Benchmark,
+    options: &GeneratorOptions,
+) -> Result<(), Error> {
+    match benchmark {
+        Benchmark::Synthetic(id) => id.generator().check_options(options),
+        Benchmark::Tpch | Benchmark::Tpcds => match options {
+            GeneratorOptions::Default => Ok(()),
+            other => Err(Error::OptionsMismatch {
+                benchmark,
+                options: other.kind(),
+            }),
+        },
+    }
+}
+
+pub(crate) fn validate_scale_factor(
+    benchmark: Benchmark,
+    options: &GeneratorOptions,
+    scale_factor: f64,
+) -> Result<(), Error> {
+    validate_scale_range(benchmark, options, scale_factor)?;
     validate_supplier_links(benchmark, None, scale_factor)
 }
 
-fn validate_scale_range(benchmark: Benchmark, scale_factor: f64) -> Result<(), Error> {
+fn validate_scale_range(
+    benchmark: Benchmark,
+    options: &GeneratorOptions,
+    scale_factor: f64,
+) -> Result<(), Error> {
+    validate_options(benchmark, options)?;
     if !scale_factor.is_finite() || scale_factor <= 0.0 {
         return Err(Error::InvalidScaleFactor(scale_factor));
     }
     if let Benchmark::Synthetic(id) = benchmark
-        && !id.generator().valid_scale(scale_factor)
+        && !id.generator().valid_scale(scale_factor, options)
     {
         return Err(Error::InvalidScaleFactor(scale_factor));
     }
@@ -433,11 +500,12 @@ pub(crate) fn conformed(
     benchmark: Benchmark,
     table: &str,
     scale_factor: f64,
+    options: &GeneratorOptions,
     slice: &generate::Slice,
 ) -> Conformed {
     Conformed {
         inner: generate::batches(benchmark, table, scale_factor, slice),
-        schema: generate::schema(benchmark, table),
+        schema: generate::schema(benchmark, table, options),
     }
 }
 
@@ -449,8 +517,9 @@ pub fn record_batches(request: &TableRequest) -> Result<BatchReader, Error> {
         part,
         parts,
         seed,
+        options,
     } = request;
-    validate_scale_range(*benchmark, *scale_factor)?;
+    validate_scale_range(*benchmark, options, *scale_factor)?;
     if *parts < 1 || *part < 1 || part > parts {
         return Err(Error::InvalidPart {
             part: *part,
@@ -460,11 +529,20 @@ pub fn record_batches(request: &TableRequest) -> Result<BatchReader, Error> {
     let table = benchmark.table(table)?;
     validate_supplier_links(*benchmark, Some(table), *scale_factor)?;
     let seed = benchmark.resolve_seed(*seed)?;
-    let slice = generate::part_slice(*benchmark, table, *scale_factor, *part, *parts, seed);
+    let slice = generate::part_slice(
+        *benchmark,
+        table,
+        *scale_factor,
+        *part,
+        *parts,
+        seed,
+        options,
+    );
     Ok(Box::new(conformed(
         *benchmark,
         table,
         *scale_factor,
+        options,
         &slice,
     )))
 }
@@ -483,6 +561,7 @@ mod tests {
             part,
             parts,
             seed: None,
+            options: GeneratorOptions::default(),
         }
     }
 
@@ -553,7 +632,7 @@ mod tests {
     #[test]
     fn schemas_use_benchbox_types_and_match_the_streams() {
         for table in Benchmark::Tpch.tables() {
-            let schema = table_schema(Benchmark::Tpch, table).unwrap();
+            let schema = table_schema(Benchmark::Tpch, table, &GeneratorOptions::Default).unwrap();
             let batches = record_batches(&request(table, 0.01, 1, 1)).unwrap();
             assert_eq!(batches.schema(), schema, "{table}");
             for batch in batches {
@@ -572,7 +651,8 @@ mod tests {
                 assert_eq!(field.is_nullable(), nullable, "{}", field.name());
             }
         }
-        let lineitem = table_schema(Benchmark::Tpch, "LINEITEM").unwrap();
+        let lineitem =
+            table_schema(Benchmark::Tpch, "LINEITEM", &GeneratorOptions::Default).unwrap();
         assert_eq!(
             lineitem.field_with_name("l_quantity").unwrap().data_type(),
             &DataType::Decimal128(15, 2)
@@ -589,7 +669,7 @@ mod tests {
 
     #[test]
     fn row_counts_equal_the_generated_rows() {
-        let counts = row_counts(Benchmark::Tpch, 0.01).unwrap();
+        let counts = row_counts(Benchmark::Tpch, 0.01, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             counts.iter().map(|(table, _)| *table).collect::<Vec<_>>(),
             Benchmark::Tpch.tables()
@@ -605,7 +685,7 @@ mod tests {
 
     #[test]
     fn row_counts_match_the_published_scale_factor_one_cardinalities() {
-        let counts = row_counts(Benchmark::Tpch, 1.0).unwrap();
+        let counts = row_counts(Benchmark::Tpch, 1.0, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             counts,
             [
@@ -620,7 +700,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            row_counts(Benchmark::Tpch, -1.0),
+            row_counts(Benchmark::Tpch, -1.0, &GeneratorOptions::Default),
             Err(Error::InvalidScaleFactor(-1.0))
         );
     }
@@ -629,7 +709,7 @@ mod tests {
     fn tpcds_schemas_use_benchbox_types_and_cover_every_stream() {
         assert_eq!(Benchmark::Tpcds.tables().len(), 24);
         for table in Benchmark::Tpcds.tables() {
-            let schema = table_schema(Benchmark::Tpcds, table).unwrap();
+            let schema = table_schema(Benchmark::Tpcds, table, &GeneratorOptions::Default).unwrap();
             let mut batches = record_batches(&TableRequest {
                 benchmark: Benchmark::Tpcds,
                 table: (*table).to_owned(),
@@ -637,6 +717,7 @@ mod tests {
                 part: 1,
                 parts: 1,
                 seed: None,
+                options: GeneratorOptions::default(),
             })
             .unwrap();
             assert_eq!(batches.schema(), schema, "{table}");
@@ -654,7 +735,11 @@ mod tests {
             }
         }
         assert!(matches!(
-            table_schema(Benchmark::Tpcds, "dbgen_version"),
+            table_schema(
+                Benchmark::Tpcds,
+                "dbgen_version",
+                &GeneratorOptions::Default
+            ),
             Err(Error::UnknownTable { .. })
         ));
     }
@@ -670,11 +755,12 @@ mod tests {
                 .iter()
                 .map(|field| field.name().replace("s_tax_precentage", "s_tax_percentage"))
                 .collect();
-            let target: Vec<_> = generate::schema(Benchmark::Tpcds, table)
-                .fields()
-                .iter()
-                .map(|field| field.name().clone())
-                .collect();
+            let target: Vec<_> =
+                generate::schema(Benchmark::Tpcds, table, &GeneratorOptions::Default)
+                    .fields()
+                    .iter()
+                    .map(|field| field.name().clone())
+                    .collect();
             assert_eq!(names, target, "{table}");
         }
     }
@@ -683,11 +769,23 @@ mod tests {
     fn tpcds_row_counts_stop_when_cancelled() {
         let cancelled = AtomicBool::new(true);
         assert_eq!(
-            row_counts_cancellable(Benchmark::Tpcds, 1.0, NonZeroUsize::new(2), &cancelled),
+            row_counts_cancellable(
+                Benchmark::Tpcds,
+                1.0,
+                &GeneratorOptions::Default,
+                NonZeroUsize::new(2),
+                &cancelled
+            ),
             Err(Error::Cancelled)
         );
         assert_eq!(
-            row_counts_cancellable(Benchmark::Tpcds, 0.01, NonZeroUsize::new(2), &cancelled),
+            row_counts_cancellable(
+                Benchmark::Tpcds,
+                0.01,
+                &GeneratorOptions::Default,
+                NonZeroUsize::new(2),
+                &cancelled
+            ),
             Err(Error::Cancelled)
         );
     }
@@ -696,15 +794,15 @@ mod tests {
     fn tpcds_scale_factors_of_one_or_more_must_be_whole_numbers() {
         for scale_factor in [1.5, 2.5, 10.000001] {
             assert_eq!(
-                row_counts(Benchmark::Tpcds, scale_factor),
+                row_counts(Benchmark::Tpcds, scale_factor, &GeneratorOptions::Default),
                 Err(Error::NonIntegerScaleFactor(scale_factor))
             );
             assert_eq!(
-                table_scales(Benchmark::Tpcds, scale_factor),
+                table_scales(Benchmark::Tpcds, scale_factor, &GeneratorOptions::Default),
                 Err(Error::NonIntegerScaleFactor(scale_factor))
             );
             assert!(matches!(
-                key_ranges(Benchmark::Tpcds, scale_factor),
+                key_ranges(Benchmark::Tpcds, scale_factor, &GeneratorOptions::Default),
                 Err(Error::NonIntegerScaleFactor(_))
             ));
             assert!(matches!(
@@ -715,14 +813,15 @@ mod tests {
                     part: 1,
                     parts: 1,
                     seed: None,
+                    options: GeneratorOptions::default(),
                 }),
                 Err(Error::NonIntegerScaleFactor(_))
             ));
         }
         for scale_factor in [0.29, 2.0] {
-            assert!(row_counts(Benchmark::Tpcds, scale_factor).is_ok());
+            assert!(row_counts(Benchmark::Tpcds, scale_factor, &GeneratorOptions::Default).is_ok());
         }
-        assert!(row_counts(Benchmark::Tpch, 1.5).is_ok());
+        assert!(row_counts(Benchmark::Tpch, 1.5, &GeneratorOptions::Default).is_ok());
     }
 
     #[test]
@@ -736,12 +835,13 @@ mod tests {
                     part: 1,
                     parts: 1,
                     seed: None,
+                    options: GeneratorOptions::default(),
                 })
                 .unwrap();
                 assert!(reader.next().unwrap().unwrap().num_rows() > 0);
             }
-            assert!(row_counts(Benchmark::Tpcds, scale_factor).is_ok());
-            assert!(key_ranges(Benchmark::Tpcds, scale_factor).is_ok());
+            assert!(row_counts(Benchmark::Tpcds, scale_factor, &GeneratorOptions::Default).is_ok());
+            assert!(key_ranges(Benchmark::Tpcds, scale_factor, &GeneratorOptions::Default).is_ok());
         }
     }
 
@@ -775,7 +875,7 @@ mod tests {
 
     #[test]
     fn tpcds_subscale_model_matches_the_patched_dsdgen_row_counts() {
-        let scales = table_scales(Benchmark::Tpcds, 0.01).unwrap();
+        let scales = table_scales(Benchmark::Tpcds, 0.01, &GeneratorOptions::Default).unwrap();
         let find = |table: &str| *scales.iter().find(|scale| scale.table == table).unwrap();
         assert_eq!(find("store").source_rows, 1);
         assert_eq!(find("customer").source_rows, 1_000);
@@ -783,16 +883,17 @@ mod tests {
         assert_eq!(find("date_dim").source_rows, 73_049);
         assert_eq!(find("store_sales").source_rows, 2_400);
         assert_eq!(find("inventory").source_rows, 23_490);
-        let counts: std::collections::HashMap<_, _> = row_counts(Benchmark::Tpcds, 0.01)
-            .unwrap()
-            .into_iter()
-            .collect();
+        let counts: std::collections::HashMap<_, _> =
+            row_counts(Benchmark::Tpcds, 0.01, &GeneratorOptions::Default)
+                .unwrap()
+                .into_iter()
+                .collect();
         assert_eq!(counts["store_sales"], 28_810);
         assert_eq!(counts["store_returns"], 2_829);
         let reasons: Vec<u64> = [0.01, 0.1, 0.5, 1.0]
             .into_iter()
             .map(|scale_factor| {
-                table_scales(Benchmark::Tpcds, scale_factor)
+                table_scales(Benchmark::Tpcds, scale_factor, &GeneratorOptions::Default)
                     .unwrap()
                     .iter()
                     .find(|scale| scale.table == "reason")
@@ -805,10 +906,11 @@ mod tests {
 
     #[test]
     fn tpcds_row_counts_match_the_published_scale_factor_one_cardinalities() {
-        let counts: std::collections::HashMap<_, _> = row_counts(Benchmark::Tpcds, 1.0)
-            .unwrap()
-            .into_iter()
-            .collect();
+        let counts: std::collections::HashMap<_, _> =
+            row_counts(Benchmark::Tpcds, 1.0, &GeneratorOptions::Default)
+                .unwrap()
+                .into_iter()
+                .collect();
         for (table, rows) in [
             ("call_center", 6),
             ("catalog_page", 11_718),
@@ -841,7 +943,7 @@ mod tests {
 
     #[test]
     fn key_ranges_cover_dimension_keys_and_order_numbers() {
-        let ranges = key_ranges(Benchmark::Tpcds, 1.0).unwrap();
+        let ranges = key_ranges(Benchmark::Tpcds, 1.0, &GeneratorOptions::Default).unwrap();
         let find = |table: &str, column: &str| {
             *ranges
                 .iter()
@@ -851,7 +953,7 @@ mod tests {
         assert_eq!(find("item", "i_item_sk").max, 18_000);
         assert_eq!(find("time_dim", "t_time_sk").min, 0);
         assert_eq!(find("date_dim", "d_date_sk").min, 2_415_022);
-        let tpch = key_ranges(Benchmark::Tpch, 1.0).unwrap();
+        let tpch = key_ranges(Benchmark::Tpch, 1.0, &GeneratorOptions::Default).unwrap();
         let orders = tpch
             .iter()
             .find(|range| range.column == "o_orderkey")

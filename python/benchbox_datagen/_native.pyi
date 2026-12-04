@@ -2,6 +2,8 @@ from collections.abc import Sequence
 from os import PathLike
 from typing import Literal, final, overload
 
+Options = dict[str, bool | float | int | str]
+
 __version__: str
 
 @final
@@ -16,15 +18,25 @@ class FileStat:
     bytes: int
 
 def generate_table(
-    benchmark: str, table: str, scale_factor: float, part: int = 1, parts: int = 1, seed: int | None = None
+    benchmark: str,
+    table: str,
+    scale_factor: float,
+    part: int = 1,
+    parts: int = 1,
+    seed: int | None = None,
+    options: Options | None = None,
 ) -> TableStream: ...
 def table_names(benchmark: str) -> list[str]: ...
 def row_counts(
-    benchmark: str, scale_factor: float, threads: int | None = None
+    benchmark: str, scale_factor: float, threads: int | None = None, options: Options | None = None
 ) -> dict[str, int]: ...
-def table_scales(benchmark: str, scale_factor: float) -> dict[str, dict[str, int]]: ...
+def table_scales(
+    benchmark: str, scale_factor: float, options: Options | None = None
+) -> dict[str, dict[str, int]]: ...
 def active_locations(benchmark: str, scale_factor: float) -> dict[str, int]: ...
-def key_ranges(benchmark: str, scale_factor: float) -> dict[str, dict[str, tuple[int, int]]]: ...
+def key_ranges(
+    benchmark: str, scale_factor: float, options: Options | None = None
+) -> dict[str, dict[str, tuple[int, int]]]: ...
 def write_tables(
     benchmark: str,
     scale_factor: float,
@@ -34,6 +46,7 @@ def write_tables(
     threads: int | None = None,
     parts: int = 1,
     seed: int | None = None,
+    options: Options | None = None,
 ) -> list[FileStat]: ...
 def write_refresh(
     benchmark: str,

@@ -5,8 +5,8 @@ use std::path::Path;
 
 use arrow::array::{Array, StringArray};
 use benchbox_datagen_core::{
-    Benchmark, Error, Format, OutputRequest, TableRequest, key_ranges, record_batches, row_counts,
-    table_schema, write_benchmark,
+    Benchmark, Error, Format, GeneratorOptions, OutputRequest, TableRequest, TsbsDevopsOptions,
+    VectorSearchOptions, key_ranges, record_batches, row_counts, table_schema, write_benchmark,
 };
 use sha2::{Digest, Sha256};
 
@@ -155,6 +155,7 @@ fn request(
         threads: threads.and_then(NonZeroUsize::new),
         parts,
         seed,
+        options: GeneratorOptions::default(),
         output_dir: dir.to_path_buf(),
     }
 }
@@ -190,6 +191,7 @@ fn table_request(table: &str, scale_factor: f64, seed: Option<u64>) -> TableRequ
         part: 1,
         parts: 1,
         seed,
+        options: GeneratorOptions::default(),
     }
 }
 
@@ -225,14 +227,14 @@ fn oversized_scales_are_rejected_by_metadata_and_write_paths() {
     while (scale.next_up() * 100.0) as u64 <= max_hosts {
         scale = scale.next_up();
     }
-    assert!(row_counts(tsbs(), scale).is_ok());
+    assert!(row_counts(tsbs(), scale, &GeneratorOptions::Default).is_ok());
     let invalid = scale.next_up();
     assert!(matches!(
-        row_counts(tsbs(), invalid),
+        row_counts(tsbs(), invalid, &GeneratorOptions::Default),
         Err(Error::InvalidScaleFactor(_))
     ));
     assert!(matches!(
-        key_ranges(tsbs(), invalid),
+        key_ranges(tsbs(), invalid, &GeneratorOptions::Default),
         Err(Error::InvalidScaleFactor(_))
     ));
     let dir = tempfile::tempdir().unwrap();
@@ -261,7 +263,7 @@ fn row_counts_follow_the_host_and_timestamp_rules_at_every_gate_scale() {
         ),
     ];
     for (scale_factor, rows) in expected {
-        let counts = row_counts(tsbs(), scale_factor).unwrap();
+        let counts = row_counts(tsbs(), scale_factor, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             counts.iter().map(|(table, _)| *table).collect::<Vec<_>>(),
             TABLES
@@ -276,9 +278,9 @@ fn row_counts_follow_the_host_and_timestamp_rules_at_every_gate_scale() {
 
 #[test]
 fn generated_rows_equal_the_reported_counts_and_schemas() {
-    for (table, rows) in row_counts(tsbs(), 0.01).unwrap() {
+    for (table, rows) in row_counts(tsbs(), 0.01, &GeneratorOptions::Default).unwrap() {
         let reader = record_batches(&table_request(table, 0.01, None)).unwrap();
-        let schema = table_schema(tsbs(), table).unwrap();
+        let schema = table_schema(tsbs(), table, &GeneratorOptions::Default).unwrap();
         assert_eq!(
             arrow::record_batch::RecordBatchReader::schema(&reader),
             schema
@@ -290,7 +292,11 @@ fn generated_rows_equal_the_reported_counts_and_schemas() {
 
 #[test]
 fn hostnames_resolve_and_each_series_is_complete_and_ordered() {
-    assert!(key_ranges(tsbs(), 0.01).unwrap().is_empty());
+    assert!(
+        key_ranges(tsbs(), 0.01, &GeneratorOptions::Default)
+            .unwrap()
+            .is_empty()
+    );
     let tags = whole_table("tags", 0.01);
     let hosts = strings(&tags, "hostname");
     assert_eq!(
@@ -538,5 +544,466 @@ fn parquet_parts_hold_the_rows_of_the_single_file() {
             files.iter().map(|file| file.rows).sum::<u64>(),
             expected.num_rows() as u64
         );
+    }
+}
+
+fn tsbs_options(
+    num_hosts: Option<u64>,
+    duration_days: u64,
+    interval_seconds: u64,
+) -> GeneratorOptions {
+    GeneratorOptions::TsbsDevops(TsbsDevopsOptions {
+        num_hosts,
+        duration_days,
+        interval_seconds,
+    })
+}
+
+fn option_cases() -> [(&'static str, f64, GeneratorOptions); 2] {
+    [
+        ("small", 0.01, tsbs_options(Some(3), 1, 60)),
+        ("wide", 0.01, tsbs_options(None, 3, 1800)),
+    ]
+}
+
+fn option_request(
+    dir: &Path,
+    format: Format,
+    threads: Option<usize>,
+    parts: i32,
+    scale_factor: f64,
+    options: GeneratorOptions,
+) -> OutputRequest {
+    OutputRequest {
+        options,
+        ..request(dir, format, threads, parts, scale_factor, None)
+    }
+}
+
+const OPTION_GOLDENS: &[(&str, &str, &str, u64, &str)] = &[
+    (
+        "small",
+        "tbl",
+        "tags",
+        3,
+        "eb0fb08fe79cc99546593073a3e72ab04da7824573762534ca730deed257159b",
+    ),
+    (
+        "small",
+        "tbl",
+        "cpu",
+        4320,
+        "6964c0a9a52ae4c3aa6a861084705e21168c40cf480e7eb65d6e09d111bad2a6",
+    ),
+    (
+        "small",
+        "tbl",
+        "mem",
+        4320,
+        "da4b81332f2f4e6643ecf0bb0ccd6fe41995e7ae6593b67009f84878173520f6",
+    ),
+    (
+        "small",
+        "tbl",
+        "disk",
+        8640,
+        "74bd313f99f79d5e10322c71e04c816075f9b2982a0d87ba202abdd3b3f9aba7",
+    ),
+    (
+        "small",
+        "tbl",
+        "net",
+        8640,
+        "74e1e43d1bf960f8c5b3790f44888a3160d9a37abecc25782a46e0a8339ec258",
+    ),
+    (
+        "small",
+        "parquet",
+        "tags",
+        3,
+        "f1642a4d0bf94686bd3cc6fbfdc902d69b42e7ce89ae9f4b33c485162fdd5f10",
+    ),
+    (
+        "small",
+        "parquet",
+        "cpu",
+        4320,
+        "1800524f180ae39b1639327741c7ff917ba8e76e8bf65318f8726850af0585bd",
+    ),
+    (
+        "small",
+        "parquet",
+        "mem",
+        4320,
+        "7f92ffa3741d95f140cd218a15e2ef29a8368965869891f5d9beca2df085a9c7",
+    ),
+    (
+        "small",
+        "parquet",
+        "disk",
+        8640,
+        "946b8c4b998a454a7fb07bc5721c22f2d2c44a96ab99adfcd60ce707499807e7",
+    ),
+    (
+        "small",
+        "parquet",
+        "net",
+        8640,
+        "6ec97200f9843de1ba21ce293633250ab99bab3f5ce3e5dd5b4243abe8282114",
+    ),
+    (
+        "wide",
+        "tbl",
+        "tags",
+        10,
+        "6b675d4af7be8375adb3afd3fc6f57ca5924f2aa47f42b29feb2a8aa3387ece7",
+    ),
+    (
+        "wide",
+        "tbl",
+        "cpu",
+        1440,
+        "0d9afc9c770d5497f2bf00e21fc129ab233040727470ac68e03dbaf9bcd40bce",
+    ),
+    (
+        "wide",
+        "tbl",
+        "mem",
+        1440,
+        "ffe97d162b83e82504ffde4c77e5abae8f287a712e8df81dec0d415adf0590f7",
+    ),
+    (
+        "wide",
+        "tbl",
+        "disk",
+        2880,
+        "7165dc88486c61edf927f60f0937713c21f17dae48ce2f2b7c73de853eba0ebd",
+    ),
+    (
+        "wide",
+        "tbl",
+        "net",
+        2880,
+        "fe00628f2b56e230592c6bf3d3ef57d11e009d85aa1b095d79c1313e9e89cb86",
+    ),
+    (
+        "wide",
+        "parquet",
+        "tags",
+        10,
+        "eebf1a3386d18a618427d3d2f8226d559b84a7a71eb82620a4716ba03b6773d6",
+    ),
+    (
+        "wide",
+        "parquet",
+        "cpu",
+        1440,
+        "f2b499896eade8f7e8da2a83440cc05fb83b38bca324fbc880cb0da5264f88c2",
+    ),
+    (
+        "wide",
+        "parquet",
+        "mem",
+        1440,
+        "155bb773656762f692ec9764145205c97362b8c1d2643372a31df49415c259e4",
+    ),
+    (
+        "wide",
+        "parquet",
+        "disk",
+        2880,
+        "c1a70c0626a2e32651aafb685d0b84697f39a91b571ff9458ee62cfec731dcda",
+    ),
+    (
+        "wide",
+        "parquet",
+        "net",
+        2880,
+        "7e846c1e5acde33cd032c6d9487aa0b45dc31550ccc2eba32f9b92ad2fd6ebac",
+    ),
+];
+
+#[test]
+fn option_goldens_are_frozen() {
+    let mut mismatches = Vec::new();
+    for (name, scale, options) in option_cases() {
+        for format in [Format::Tbl, Format::Parquet] {
+            let dir = tempfile::tempdir().unwrap();
+            let stats = write_benchmark(&option_request(
+                dir.path(),
+                format,
+                Some(3),
+                1,
+                scale,
+                options.clone(),
+            ))
+            .unwrap();
+            assert_eq!(stats.len(), TABLES.len());
+            for stats in stats {
+                let hash = Sha256::digest(fs::read(&stats.path).unwrap())
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>();
+                let matches = OPTION_GOLDENS.iter().any(|(n, f, t, rows, sha)| {
+                    *n == name
+                        && *f == format.name()
+                        && *t == stats.table
+                        && *rows == stats.rows
+                        && *sha == hash
+                });
+                if !matches {
+                    mismatches.push(format!(
+                        "(\"{name}\", \"{}\", \"{}\", {}, \"{hash}\"),",
+                        format.name(),
+                        stats.table,
+                        stats.rows
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "golden mismatches:\n{}",
+        mismatches.join("\n")
+    );
+}
+
+#[test]
+fn option_files_are_identical_for_one_four_and_default_threads() {
+    for (name, scale, options) in option_cases() {
+        for format in [Format::Tbl, Format::Parquet] {
+            let runs: Vec<_> = [Some(1), Some(4), None]
+                .into_iter()
+                .map(|threads| {
+                    let dir = tempfile::tempdir().unwrap();
+                    digests(&option_request(
+                        dir.path(),
+                        format,
+                        threads,
+                        1,
+                        scale,
+                        options.clone(),
+                    ))
+                })
+                .collect();
+            assert_eq!(runs[0], runs[1], "{name} {format:?}");
+            assert_eq!(runs[0], runs[2], "{name} {format:?}");
+        }
+    }
+}
+
+#[test]
+fn the_legacy_defaults_given_explicitly_are_the_default_output() {
+    for format in [Format::Tbl, Format::Parquet] {
+        let default = tempfile::tempdir().unwrap();
+        let explicit = tempfile::tempdir().unwrap();
+        let ten = tempfile::tempdir().unwrap();
+        let expected = digests(&request(default.path(), format, Some(2), 1, 0.01, None));
+        for (dir, options) in [
+            (&explicit, tsbs_options(None, 2, 10)),
+            (&ten, tsbs_options(Some(10), 2, 10)),
+        ] {
+            assert_eq!(
+                digests(&option_request(
+                    dir.path(),
+                    format,
+                    Some(2),
+                    1,
+                    0.01,
+                    options
+                )),
+                expected,
+                "{format:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn option_row_counts_are_closed_forms_of_hosts_and_timestamps() {
+    let counts = |scale, options| {
+        row_counts(tsbs(), scale, &options)
+            .unwrap()
+            .into_iter()
+            .map(|(_, rows)| rows)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        counts(0.01, tsbs_options(Some(3), 1, 60)),
+        [3, 4_320, 4_320, 8_640, 8_640]
+    );
+    assert_eq!(
+        counts(0.01, tsbs_options(None, 3, 1800)),
+        [10, 1_440, 1_440, 2_880, 2_880]
+    );
+    assert_eq!(
+        counts(100.0, tsbs_options(Some(7), 2, 10)),
+        [7, 120_960, 120_960, 241_920, 241_920]
+    );
+    assert_eq!(
+        counts(1.0, tsbs_options(None, 1, 7)),
+        [100, 1_234_200, 1_234_200, 2_468_400, 2_468_400]
+    );
+    let rows: Vec<u64> = row_counts(tsbs(), 0.01, &tsbs_options(Some(3), 1, 60))
+        .unwrap()
+        .into_iter()
+        .map(|(_, rows)| rows)
+        .collect();
+    for (table, expected) in TABLES.iter().zip(rows) {
+        let generated: usize = record_batches(&TableRequest {
+            options: tsbs_options(Some(3), 1, 60),
+            ..table_request(table, 0.01, None)
+        })
+        .unwrap()
+        .map(|batch| batch.unwrap().num_rows())
+        .sum();
+        assert_eq!(generated as u64, expected, "{table}");
+    }
+}
+
+#[test]
+fn timestamps_follow_the_interval_and_series_follow_num_hosts() {
+    let table = |name: &str| {
+        let reader = record_batches(&TableRequest {
+            options: tsbs_options(Some(3), 1, 60),
+            ..table_request(name, 0.01, None)
+        })
+        .unwrap();
+        let schema = arrow::record_batch::RecordBatchReader::schema(&reader);
+        let batches: Vec<_> = reader.map(Result::unwrap).collect();
+        arrow::compute::concat_batches(&schema, &batches).unwrap()
+    };
+    let cpu = table("cpu");
+    let times = cpu
+        .column_by_name("time")
+        .unwrap()
+        .as_any()
+        .downcast_ref::<arrow::array::TimestampMicrosecondArray>()
+        .unwrap();
+    let hosts = cpu
+        .column_by_name("hostname")
+        .unwrap()
+        .as_any()
+        .downcast_ref::<StringArray>()
+        .unwrap();
+    for row in 0..cpu.num_rows() {
+        let (host, step) = (row / 1_440, row % 1_440);
+        assert_eq!(
+            times.value(row),
+            1_704_067_200_000_000 + step as i64 * 60_000_000
+        );
+        assert_eq!(hosts.value(row), format!("host_{host}"));
+    }
+    assert_eq!(table("tags").num_rows(), 3);
+}
+
+#[test]
+fn option_parts_concatenate_to_the_single_file() {
+    let options = tsbs_options(Some(3), 1, 60);
+    let (whole, split) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_benchmark(&option_request(
+        whole.path(),
+        Format::Tbl,
+        Some(2),
+        1,
+        0.01,
+        options.clone(),
+    ))
+    .unwrap();
+    let stats = write_benchmark(&option_request(
+        split.path(),
+        Format::Tbl,
+        Some(3),
+        3,
+        0.01,
+        options,
+    ))
+    .unwrap();
+    for table in TABLES {
+        let joined: Vec<u8> = stats
+            .iter()
+            .filter(|stats| stats.table == table)
+            .flat_map(|file| fs::read(&file.path).unwrap())
+            .collect();
+        assert_eq!(
+            joined,
+            fs::read(whole.path().join(format!("{table}.csv"))).unwrap(),
+            "{table}"
+        );
+    }
+}
+
+#[test]
+fn invalid_options_are_rejected_before_any_output() {
+    let dir = tempfile::tempdir().unwrap();
+    for (options, option) in [
+        (tsbs_options(Some(0), 2, 10), "num_hosts"),
+        (tsbs_options(None, 0, 10), "duration_days"),
+        (tsbs_options(None, 36_501, 10), "duration_days"),
+        (tsbs_options(None, 2, 0), "interval_seconds"),
+        (tsbs_options(None, 1, 86_401), "interval_seconds"),
+        (tsbs_options(Some(u64::MAX), 2, 10), "num_hosts"),
+    ] {
+        let invalid = |error: Option<Error>| {
+            matches!(
+                error,
+                Some(Error::InvalidOption { benchmark: "tsbs_devops", option: ref found, .. })
+                    if found == option
+            )
+        };
+        assert!(
+            invalid(row_counts(tsbs(), 0.01, &options).err()),
+            "{option}"
+        );
+        assert!(
+            invalid(key_ranges(tsbs(), 0.01, &options).err()),
+            "{option}"
+        );
+        assert!(
+            invalid(table_schema(tsbs(), "cpu", &options).err()),
+            "{option}"
+        );
+        assert!(
+            invalid(
+                record_batches(&TableRequest {
+                    options: options.clone(),
+                    ..table_request("cpu", 0.01, None)
+                })
+                .err()
+            ),
+            "{option}"
+        );
+        assert!(
+            invalid(
+                write_benchmark(&option_request(
+                    dir.path(),
+                    Format::Tbl,
+                    Some(1),
+                    1,
+                    0.01,
+                    options
+                ))
+                .err()
+            ),
+            "{option}"
+        );
+    }
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn options_for_another_benchmark_are_rejected() {
+    let vector = GeneratorOptions::VectorSearch(VectorSearchOptions { dimensions: 8 });
+    assert!(matches!(
+        row_counts(tsbs(), 0.01, &vector),
+        Err(Error::OptionsMismatch { .. })
+    ));
+    let shaped = tsbs_options(Some(3), 1, 60);
+    for benchmark in [Benchmark::Tpch, "vector_search".parse().unwrap()] {
+        assert!(matches!(
+            row_counts(benchmark, 0.01, &shaped),
+            Err(Error::OptionsMismatch { .. })
+        ));
     }
 }

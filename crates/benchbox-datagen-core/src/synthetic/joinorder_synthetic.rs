@@ -9,6 +9,7 @@ use arrow::record_batch::RecordBatch;
 use super::delimited::TextFormat;
 use super::rng::{Draw, Stream};
 use super::{BLOCK_ROWS, Generator, Table, block_len};
+use crate::GeneratorOptions;
 use crate::generate::{KeyRange, key};
 use crate::schema::{self, Column, Int, Text};
 
@@ -550,11 +551,11 @@ impl Generator for JoinorderSynthetic {
         &TABLES
     }
 
-    fn schema(&self, table: &str) -> Option<SchemaRef> {
+    fn schema(&self, table: &str, _options: &GeneratorOptions) -> Option<SchemaRef> {
         SCHEMAS.get(table).cloned()
     }
 
-    fn valid_scale(&self, scale_factor: f64) -> bool {
+    fn valid_scale(&self, scale_factor: f64, _options: &GeneratorOptions) -> bool {
         let largest = 7_000_000.0 * scale_factor;
         if !scale_factor.is_finite() || scale_factor < 0.01 || largest >= i64::MAX as f64 {
             return false;
@@ -566,11 +567,17 @@ impl Generator for JoinorderSynthetic {
             .is_some()
     }
 
-    fn row_count(&self, table: &str, scale_factor: f64) -> u64 {
+    fn row_count(&self, table: &str, scale_factor: f64, _options: &GeneratorOptions) -> u64 {
         row_count(table, scale_factor)
     }
 
-    fn open(&self, table: &str, scale_factor: f64, seed: u64) -> Arc<dyn Table> {
+    fn open(
+        &self,
+        table: &str,
+        scale_factor: f64,
+        seed: u64,
+        _options: &GeneratorOptions,
+    ) -> Arc<dyn Table> {
         let table = TABLES
             .iter()
             .find(|name| **name == table)
@@ -587,7 +594,7 @@ impl Generator for JoinorderSynthetic {
         TextFormat::csv(b',', false)
     }
 
-    fn key_ranges(&self, scale_factor: f64) -> Vec<KeyRange> {
+    fn key_ranges(&self, scale_factor: f64, _options: &GeneratorOptions) -> Vec<KeyRange> {
         let rows = |table| row_count(table, scale_factor);
         let sizes = Sizes::new(scale_factor);
         let mut ranges: Vec<KeyRange> = TABLES
@@ -1281,9 +1288,9 @@ mod tests {
     fn movie_link_ranges_cover_planted_and_random_rows() {
         for scale in [0.001, 0.01, 0.011] {
             let generator = JoinorderSynthetic;
-            let table = generator.open("movie_link", scale, 42);
+            let table = generator.open("movie_link", scale, 42, &GeneratorOptions::Default);
             let batch = table.block(0);
-            let ranges = generator.key_ranges(scale);
+            let ranges = generator.key_ranges(scale, &GeneratorOptions::Default);
             for column in ["movie_id", "linked_movie_id", "link_type_id"] {
                 let range = ranges
                     .iter()

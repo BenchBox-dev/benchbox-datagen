@@ -322,6 +322,21 @@ def test_mann_whitney_matches_known_values():
     assert acceptance.mann_whitney_p([1, 1, 2, 2, 3], [1, 2, 2, 3, 3]) == pytest.approx(0.50672871, abs=1e-7)
 
 
+def test_chi2_survival_matches_known_quantiles():
+    assert acceptance.chi2_sf(3.841458820694124, 1) == pytest.approx(0.05, abs=1e-9)
+    assert acceptance.chi2_sf(13.276704135987622, 4) == pytest.approx(0.01, abs=1e-9)
+    assert acceptance.chi2_sf(18.307038053275146, 10) == pytest.approx(0.05, abs=1e-9)
+    assert acceptance.chi2_sf(0.0, 3) == 1.0
+
+
+def test_homogeneity_merges_sparse_values_and_detects_shifted_frequencies():
+    same = acceptance.homogeneity({"a": 5000, "b": 3000, "rare": 2}, {"a": 5100, "b": 2900, "rare": 4})
+    assert same["df"] == 2 and same["p"] > 0.01
+    shifted = acceptance.homogeneity({"a": 5000, "b": 3000, "rare": 2}, {"a": 4000, "b": 4000, "rare": 2})
+    assert shifted["p"] < 1e-10
+    assert next(iter(shifted["most_divergent"])) in {"a", "b"}
+
+
 def rejudge_run(seed: int, value: float) -> dict:
     entry = {"text": False, "null_rate": 0.0, "distinct_ratio": 1.0, "distinct": 1, "mean": value}
     entry.update({metric: value for metric in ("p1", "p25", "p50", "p75", "p99")})
