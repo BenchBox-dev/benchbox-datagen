@@ -3,8 +3,10 @@ pub(crate) mod calendar;
 mod clickbench;
 mod coffeeshop;
 pub(crate) mod delimited;
+mod flightdata;
 mod h2odb;
 mod joinorder_synthetic;
+mod nyctaxi;
 pub(crate) mod rng;
 mod ssb;
 mod tpch_skew;
@@ -94,8 +96,10 @@ const REGISTRY: &[&dyn Generator] = &[
     &amplab::Amplab,
     &clickbench::Clickbench,
     &coffeeshop::Coffeeshop,
+    &flightdata::Flightdata,
     &h2odb::H2odb,
     &joinorder_synthetic::JoinorderSynthetic,
+    &nyctaxi::Nyctaxi,
     &ssb::Ssb,
     &tpch_skew::TpchSkew,
     &tsbs_devops::TsbsDevops,

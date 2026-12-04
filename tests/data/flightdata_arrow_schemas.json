@@ -1,0 +1,44 @@
+{
+ "airlines": [
+  ["code", "string", true],
+  ["name", "string", true]
+ ],
+ "airports": [
+  ["code", "string", true],
+  ["name", "string", true],
+  ["city", "string", true],
+  ["state", "string", true],
+  ["latitude", "double", true],
+  ["longitude", "double", true]
+ ],
+ "flights": [
+  ["flight_id", "int64", true],
+  ["flight_date", "date32[day]", true],
+  ["year", "int64", true],
+  ["month", "int64", true],
+  ["day_of_month", "int64", true],
+  ["day_of_week", "int64", true],
+  ["reporting_airline", "string", true],
+  ["flight_number", "int64", true],
+  ["origin", "string", true],
+  ["dest", "string", true],
+  ["crs_dep_time", "int64", true],
+  ["dep_time", "double", true],
+  ["dep_delay", "double", true],
+  ["crs_arr_time", "int64", true],
+  ["arr_time", "double", true],
+  ["arr_delay", "double", true],
+  ["cancelled", "int64", true],
+  ["cancellation_code", "string", true],
+  ["diverted", "int64", true],
+  ["crs_elapsed_time", "double", true],
+  ["actual_elapsed_time", "double", true],
+  ["air_time", "double", true],
+  ["distance", "double", true],
+  ["carrier_delay", "double", true],
+  ["weather_delay", "double", true],
+  ["nas_delay", "double", true],
+  ["security_delay", "double", true],
+  ["late_aircraft_delay", "double", true]
+ ]
+}
