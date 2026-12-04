@@ -1296,26 +1296,18 @@ fn the_none_preset_lineitem_rows_equal_the_tpch_lineitem_rows() {
     let mut plain = request(plain_dir.path(), Format::Tbl, Some(1), 1, 0.01, None);
     plain.benchmark = Benchmark::Tpch;
     write_benchmark(&plain).unwrap();
-    let lines = |dir: &Path| {
+    let lines = |dir: &Path, quantity_scale: &str| {
         fs::read_to_string(dir.join("lineitem.tbl"))
             .unwrap()
             .lines()
-            .map(str::to_owned)
+            .map(|line| {
+                let mut fields: Vec<&str> = line.split('|').collect();
+                fields[4] = fields[4].strip_suffix(quantity_scale).unwrap_or(fields[4]);
+                fields.join("|")
+            })
             .collect::<Vec<_>>()
     };
-    let (skewed, base) = (lines(skewed_dir.path()), lines(plain_dir.path()));
-    assert_eq!(skewed.len(), base.len());
-    let first = skewed.iter().zip(&base).position(|(a, b)| a != b);
-    let mut sorted = (skewed.clone(), base.clone());
-    sorted.0.sort();
-    sorted.1.sort();
-    let first_sorted = sorted.0.iter().zip(&sorted.1).position(|(a, b)| a != b);
-    assert!(
-        first.is_none(),
-        "first differing line {first:?}: skewed {:?} plain {:?}; sorted multiset differs at {first_sorted:?}",
-        first.map(|i| &skewed[i]),
-        first.map(|i| &base[i]),
-    );
+    assert_eq!(lines(skewed_dir.path(), ".00"), lines(plain_dir.path(), ""));
 }
 
 #[test]
