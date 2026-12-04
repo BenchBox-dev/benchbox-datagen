@@ -182,6 +182,19 @@ fn delimited_parts_concatenate_to_the_single_file() {
     for table in TABLES {
         let files: Vec<_> = stats.iter().filter(|stats| stats.table == table).collect();
         assert_eq!(files.len(), 3, "{table}");
+        let single = fs::read_to_string(whole.path().join(format!("{table}.csv"))).unwrap();
+        let header = single.lines().next().unwrap();
+        for (index, file) in files.iter().enumerate() {
+            let text = fs::read_to_string(&file.path).unwrap();
+            let first = text.lines().next().unwrap_or_default();
+            assert_eq!(first == header, index == 0, "{table} part {}", index + 1);
+            assert_eq!(
+                text.matches(header).count(),
+                usize::from(index == 0),
+                "{table} part {}",
+                index + 1
+            );
+        }
         let joined: Vec<u8> = files
             .iter()
             .flat_map(|file| fs::read(&file.path).unwrap())
