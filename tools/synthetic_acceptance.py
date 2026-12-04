@@ -524,6 +524,9 @@ def cmd_compare(args: argparse.Namespace) -> None:
     Path(args.out).write_text(json.dumps(summary, indent=1))
     for seed, data in summary["seeds"].items():
         print(f"sf={legacy['scale']} seed={seed} {data['counts']}")
+        for detail in data["details"]:
+            if detail["verdict"] == "FAIL":
+                print(f"  FAIL {json.dumps(detail, default=str)}")
     bad_queries = [q for q, v in summary["queries"].items() if not v["ok"]]
     print(f"sf={legacy['scale']} queries violating the empty-result rule: {bad_queries}")
     failed = bad_queries or any(d["counts"]["FAIL"] for d in summary["seeds"].values())
