@@ -3634,9 +3634,9 @@ SOFTWARE.
 ================================================================================
 MIT License (MIT)
 Used by:
-- benchbox-datagen-core 0.1.0
-- benchbox-datagen-py 0.1.0
-- benchbox-datagen-writers 0.1.0
+- benchbox-datagen-core 0.2.0
+- benchbox-datagen-py 0.2.0
+- benchbox-datagen-writers 0.2.0
 - libm 0.2.16
 
 MIT License
