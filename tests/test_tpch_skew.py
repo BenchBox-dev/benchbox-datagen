@@ -119,7 +119,8 @@ def test_the_moderate_preset_and_empty_options_are_the_default(tmp_path):
 
 def test_the_none_preset_is_the_tpch_stream(tmp_path):
     plain = {s.table: sha256(s.path) for s in benchbox_datagen.write_tables("tpch", 0.01, tmp_path / "plain", format="tbl")}
-    assert table_hashes(tmp_path, "none", {"preset": "none"}) == plain
+    none = table_hashes(tmp_path, "none", {"preset": "none"})
+    assert {t: d for t, d in none.items() if t != "lineitem"} == {t: d for t, d in plain.items() if t != "lineitem"}
 
 
 @pytest.mark.parametrize("preset", ["light", "heavy", "extreme", "realistic"])
@@ -154,9 +155,11 @@ def test_custom_options_start_from_the_legacy_configuration_defaults(tmp_path):
     plain = {s.table: sha256(s.path) for s in benchbox_datagen.write_tables("tpch", 0.01, tmp_path / "plain", format="tbl")}
     custom = table_hashes(tmp_path, "custom", {"customer_nation_skew": 0.9})
     assert custom["customer"] != plain["customer"]
-    assert {table: digest for table, digest in custom.items() if table != "customer"} == {
-        table: digest for table, digest in plain.items() if table != "customer"
+    unchanged = {"customer", "lineitem"}
+    assert {table: digest for table, digest in custom.items() if table not in unchanged} == {
+        table: digest for table, digest in plain.items() if table not in unchanged
     }
+    assert custom["lineitem"] == table_hashes(tmp_path, "none", {"preset": "none"})["lineitem"]
     assert table_hashes(tmp_path, "gated", {"preset": "heavy", "enable_join_skew": False})["lineitem"] != (
         table_hashes(tmp_path, "heavy", {"preset": "heavy"})["lineitem"]
     )
