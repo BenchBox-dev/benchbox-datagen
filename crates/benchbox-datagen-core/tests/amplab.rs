@@ -57,37 +57,37 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.01",
         "rankings",
-        "c12941526910e01dfdcc405b7d71ec08860d3858e5fb5e7a147d5e48917cf229",
+        "96e59c87c8ca7aa743dbc8276d3d5e2549f4442e695980f5f51fb70044725f47",
     ),
     (
         "parquet",
         "0.01",
         "documents",
-        "df7a89cf4c1b129f697d9565ed494a5cb4a413807c809ee06c20282fcd57ec9f",
+        "aebdc90641a5849b58d5313bfb6b64b5d7e61e35acb6f9c125276024075ad2b7",
     ),
     (
         "parquet",
         "0.01",
         "uservisits",
-        "ceacccd6c77b9f0336c30add79ccc73e0c7e11c84460a9a0b6b7a897aeb62f47",
+        "f051f7fe2af92e4ec294cd603dd7288db3ede169f98e4fc97d30bbd234067674",
     ),
     (
         "parquet",
         "0.1",
         "rankings",
-        "95ba789bd643207af5cd9557075381ad1e4c27a3ae882836ebfd3bd2590522c3",
+        "54987b929a7614644ae820e20230f55562907d53d1e4c39b5a99dc4cee068810",
     ),
     (
         "parquet",
         "0.1",
         "documents",
-        "69e3e834948d63630192cfb87ae43a6c68637f2118a7a2628735d87088a0d8da",
+        "fdb0564bb49120ef14faeeb8111337914865711b2a50f1f23b1944df5d51c43f",
     ),
     (
         "parquet",
         "0.1",
         "uservisits",
-        "7174ab10e30760cc9a62664b4522bd984b38f0e5301dbcd8eeb7621e7ef64aca",
+        "31d103ab90be8453dded2c4a2b8f55b26500840bf0f92055cedf5272e689982f",
     ),
 ];
 
