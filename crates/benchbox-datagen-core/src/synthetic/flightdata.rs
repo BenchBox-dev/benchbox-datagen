@@ -297,9 +297,8 @@ fn tenths(value: f64) -> f64 {
 }
 
 fn clock(minutes: f64) -> f64 {
-    let whole = (minutes / 60.0).floor() as i64;
-    let rest = minutes.rem_euclid(60.0).round_ties_even() as i64;
-    (whole.rem_euclid(24) * 100 + rest) as f64
+    let total = minutes.round_ties_even() as i64;
+    (total.div_euclid(60).rem_euclid(24) * 100 + total.rem_euclid(60)) as f64
 }
 
 fn route_distance(origin: usize, dest: usize) -> Option<i64> {
@@ -480,7 +479,7 @@ impl Table for Flights {
             let recovery = draw.uniform_f64(0.0, (delay.abs() * 0.3).min(15.0));
             let arrival_delay = tenths(delay - recovery);
             let arrival = arr_total as f64 + arrival_delay;
-            let actual = crs_minutes as f64 + arrival_delay - delay + recovery;
+            let actual = crs_minutes as f64 + arrival_delay - delay;
             diverted.push(i64::from(draw.unit_f64() < 0.003));
             dep_time.push(Some(clock(departure)));
             dep_delay.push(Some(delay));

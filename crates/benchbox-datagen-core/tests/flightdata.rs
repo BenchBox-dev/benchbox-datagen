@@ -596,6 +596,55 @@ fn flights_are_internally_consistent_and_follow_the_legacy_rules() {
 }
 
 #[test]
+fn clock_times_are_valid_and_elapsed_time_follows_the_row_delays() {
+    let data = whole_table("flights", SECOND_SCALE);
+    let crs_dep = column::<Int64Array>(&data, "crs_dep_time");
+    let crs_arr = column::<Int64Array>(&data, "crs_arr_time");
+    let dep_time = column::<Float64Array>(&data, "dep_time");
+    let arr_time = column::<Float64Array>(&data, "arr_time");
+    let dep_delay = column::<Float64Array>(&data, "dep_delay");
+    let arr_delay = column::<Float64Array>(&data, "arr_delay");
+    let crs_elapsed = column::<Float64Array>(&data, "crs_elapsed_time");
+    let actual = column::<Float64Array>(&data, "actual_elapsed_time");
+    let minutes = |hhmm: i64| hhmm / 100 * 60 + hhmm % 100;
+    let wrapped = |total: f64| (total.round_ties_even() as i64).rem_euclid(1_440);
+    let mut checked = 0;
+    for row in 0..data.num_rows() {
+        if dep_time.is_null(row) {
+            continue;
+        }
+        checked += 1;
+        for time in [dep_time.value(row), arr_time.value(row)] {
+            assert!(
+                (0.0..2_400.0).contains(&time) && time % 100.0 < 60.0,
+                "row {row}: {time}"
+            );
+            assert_eq!(time.fract(), 0.0, "row {row}");
+        }
+        assert_eq!(
+            minutes(dep_time.value(row) as i64),
+            wrapped((minutes(crs_dep.value(row)) as f64) + dep_delay.value(row)),
+            "row {row}"
+        );
+        assert_eq!(
+            minutes(arr_time.value(row) as i64),
+            wrapped((minutes(crs_arr.value(row)) as f64) + arr_delay.value(row)),
+            "row {row}"
+        );
+        let expected = ((crs_elapsed.value(row) + arr_delay.value(row) - dep_delay.value(row))
+            * 10.0)
+            .round_ties_even()
+            / 10.0;
+        assert!(
+            (actual.value(row) - expected).abs() < 1e-9,
+            "row {row}: {} != {expected}",
+            actual.value(row)
+        );
+    }
+    assert!(checked > 100_000);
+}
+
+#[test]
 fn months_run_from_the_newest_backwards_and_flight_ids_continue() {
     let data = whole_table("flights", 0.05);
     let ids = column::<Int64Array>(&data, "flight_id");
