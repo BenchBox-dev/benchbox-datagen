@@ -5,13 +5,13 @@
 //! pairs of a cross product of customers and securities that grows with each update, then
 //! shuffles that numbering so no pair is used twice.
 
-use std::path::PathBuf;
-
 use super::generate::World;
 use super::model::Props;
 use super::rng::{PROJECT_SEED, PdgfDefaultRandom, table_seed};
 use super::update::{Action, GrowingOffsetPermutation, Upd, UpdateBlackBox};
-use super::{AUDIT_HEADER, Counters, TpcdiError, WrittenFile, encode, run_chunks, write_file};
+use super::{
+    AUDIT_HEADER, Counters, Dir, TpcdiError, Workers, WrittenFile, encode, run_chunks, write_file,
+};
 
 /// PDGF's `GrowingCrossProductLong`: the pairs of `left` and `right` ids that exist after each
 /// generation, numbered so that a generation's new pairs follow the earlier ones. Long
@@ -191,8 +191,8 @@ impl WatchPairs {
 pub(super) fn write_watch_history(
     world: &World,
     props: &Props,
-    batch_dir: &dyn Fn(usize) -> Result<PathBuf, TpcdiError>,
-    threads: usize,
+    batch_dir: &dyn Fn(usize) -> Result<Dir, TpcdiError>,
+    workers: Workers<'_>,
     written: &mut Vec<WrittenFile>,
 ) -> Result<(), TpcdiError> {
     let table = world
@@ -250,7 +250,7 @@ pub(super) fn write_watch_history(
                 });
             }
         }
-        let (chunks, counters) = run_chunks(plan.len(), threads, |range, bytes| {
+        let (chunks, counters) = run_chunks(plan.len(), workers, |range, bytes| {
             let mut values = Vec::with_capacity(fields);
             let mut counters = Counters::default();
             for &(update, row, action, id) in &plan[range] {

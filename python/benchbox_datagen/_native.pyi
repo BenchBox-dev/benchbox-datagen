@@ -42,6 +42,12 @@ def write_refresh(
     sets: int = 1,
     rng_seed: int | None = None,
 ) -> list[FileStat]: ...
+def write_source_files(
+    benchmark: Literal["tpcdi"],
+    scale_factor: float,
+    output_dir: str | PathLike[str],
+    threads: int | None = None,
+) -> list[FileStat]: ...
 @overload
 def generate_query(
     benchmark: Literal["tpch"],

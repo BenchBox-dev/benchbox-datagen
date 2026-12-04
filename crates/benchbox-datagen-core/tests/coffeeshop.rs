@@ -57,37 +57,37 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.01",
         "dim_locations",
-        "ba4cf2fe27f566a69f79d45724d0b7fde463f75c1682cd0a34e4f64aa1449b72",
+        "345d746dd5ae2f5a960ad5e745dfb5bde91fb3f477bd4b3299ca6c15b10825b8",
     ),
     (
         "parquet",
         "0.01",
         "dim_products",
-        "c84f018b13816e39eb5a776e21666c715653ea358b803eec04c0f7f24c414641",
+        "d50dcbbb27fdd6b0927ecf7f9e23330088321faac5ceb21e988047af20ea625d",
     ),
     (
         "parquet",
         "0.01",
         "order_lines",
-        "25289b0bcdeed542c126bc5b25ad102942b8fced5b57621e1ef9a7c02a8e17c6",
+        "6e9518ab8bfdb26a4a73f752d06e658a36821a901fcb10d063b68046cd5b434a",
     ),
     (
         "parquet",
         "0.1",
         "dim_locations",
-        "ba4cf2fe27f566a69f79d45724d0b7fde463f75c1682cd0a34e4f64aa1449b72",
+        "345d746dd5ae2f5a960ad5e745dfb5bde91fb3f477bd4b3299ca6c15b10825b8",
     ),
     (
         "parquet",
         "0.1",
         "dim_products",
-        "c84f018b13816e39eb5a776e21666c715653ea358b803eec04c0f7f24c414641",
+        "d50dcbbb27fdd6b0927ecf7f9e23330088321faac5ceb21e988047af20ea625d",
     ),
     (
         "parquet",
         "0.1",
         "order_lines",
-        "18c7acab97914055408e2e10925b45285a74ab63f91b7642eeb3e662915da854",
+        "3df313f507cbc5f1b04e4d8e4637605990ac8cf05aed0df79a72c07cbbf775cd",
     ),
 ];
 
@@ -397,6 +397,7 @@ fn the_seed_does_not_change_the_data_because_the_legacy_generator_is_unseeded() 
 
 #[test]
 fn golden_hashes_are_frozen() {
+    let mut mismatches: Vec<String> = Vec::new();
     for (format, scale, name) in [
         (Format::Tbl, 0.01, "csv"),
         (Format::Tbl, 0.1, "csv"),
@@ -409,11 +410,19 @@ fn golden_hashes_are_frozen() {
             let table = file.split('.').next().unwrap();
             let expected = GOLDENS
                 .iter()
-                .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table)
-                .unwrap_or_else(|| panic!("missing golden {name} {scale} {table}: {hash}"));
-            assert_eq!(expected.3, hash, "{name} sf={scale} {table}");
+                .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table);
+            if expected.map(|e| e.3) != Some(hash.as_str()) {
+                mismatches.push(format!(
+                    "    (\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"),"
+                ));
+            }
         }
     }
+    assert!(
+        mismatches.is_empty(),
+        "golden mismatches, replace or add these rows:\n{}",
+        mismatches.join("\n")
+    );
 }
 
 #[test]

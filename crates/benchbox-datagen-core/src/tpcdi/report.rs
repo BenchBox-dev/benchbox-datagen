@@ -95,11 +95,7 @@ fn settings(props: &Props) -> Vec<Setting> {
     let ts_update_count = (props.t_hist_end_date as i64 - props.t_hist_begin_date as i64)
         / props.one_day_in_milliseconds as i64
         + 1;
-    let ts_per_day_raw = props.t_hist_scaling * sf / ts_update_count as f64;
-    let mut ts_per_day = ts_per_day_raw as i64;
-    if ts_per_day_raw > ts_per_day as f64 {
-        ts_per_day += 1;
-    }
+    let ts_per_day = props.ts_trades_per_day as i64;
     let ten = 10.0;
     let p_deleted = (1.0 * ten - props.p_new_pct * ten - props.p_updated_pct * ten) / ten;
     let t_ms =

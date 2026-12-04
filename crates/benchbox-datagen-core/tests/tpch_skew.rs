@@ -241,97 +241,97 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.01",
         "nation",
-        "739a385c28b1319bbc5755ac916262287b34c358da283038016bc72adba067c1",
+        "7b2320510de73577a23225c20cca37cf5196ea0a301513369b996fdcee3efc8c",
     ),
     (
         "parquet",
         "0.01",
         "region",
-        "d036288ac3aa4072261ddccba328b16a5e9d9f3f948a6185b342d04f9f1a72a4",
+        "054d8481d27c5428a1ee9c05b81e36802390b79d9b5b6789148c29f67c18ee0b",
     ),
     (
         "parquet",
         "0.01",
         "part",
-        "a518dfb02d9f1c6360c44797983a671d50723a105b69b60eb629959cf6b4d9c2",
+        "839dd9797d7290a9f95708d9ebc690073f6a86bef298b2325532ca6810b1fd05",
     ),
     (
         "parquet",
         "0.01",
         "supplier",
-        "0672a9cb5e2b4025d8253dfad66dee8234944448142cd87738987f7d7f895b86",
+        "5fa3b2439ec655531dfa4b30cc3a2da8017605614c99e3eaa841df349b7140fd",
     ),
     (
         "parquet",
         "0.01",
         "partsupp",
-        "769899621960201b05dc56806144a107c08decd24fff2dc9b8ed806ab5357caf",
+        "831d0fdeb7e72a690b856e9bd87a4fc87b9c45ec3d4122c18723a846d368e021",
     ),
     (
         "parquet",
         "0.01",
         "customer",
-        "146e8d3d6916674347bccbbbf68de5adaa14ad90f489b5ee4b95466920f1aa9f",
+        "82315f23a8e8a9facef221a99412558842c8a3eb645c63333e82eb1407a4251d",
     ),
     (
         "parquet",
         "0.01",
         "orders",
-        "7de621e8099ed97ee515b6fcc7cbdeffee78e1a7a37adde9a5a6504a17e6f1f8",
+        "bd38bdb80ab52a63a909f18bf2be647be78ee673831c23553559fc2ccbd0b2a0",
     ),
     (
         "parquet",
         "0.01",
         "lineitem",
-        "10229b595650c4ffd1799f5afee55bf9ab9265a8b9dcb2983627b569572ebf31",
+        "6249c252f2bc945fe0f8f32e591efc6cb9ccdfef740d5612bce44da1bda9d70b",
     ),
     (
         "parquet",
         "0.1",
         "nation",
-        "739a385c28b1319bbc5755ac916262287b34c358da283038016bc72adba067c1",
+        "7b2320510de73577a23225c20cca37cf5196ea0a301513369b996fdcee3efc8c",
     ),
     (
         "parquet",
         "0.1",
         "region",
-        "d036288ac3aa4072261ddccba328b16a5e9d9f3f948a6185b342d04f9f1a72a4",
+        "054d8481d27c5428a1ee9c05b81e36802390b79d9b5b6789148c29f67c18ee0b",
     ),
     (
         "parquet",
         "0.1",
         "part",
-        "3a9d70cbd6e702a09c4def3343a70eb39f1d6853e93d270e237b5dce8476455b",
+        "c5dff9e8b1abed361e2ea0c55fb688e91ca7910e4d0f5095904590dde208810a",
     ),
     (
         "parquet",
         "0.1",
         "supplier",
-        "f50ba73baba3dd45e12dcdc9421164d406389e75d3e0950de04c3715acd72499",
+        "e0aa1dad39bffe542964ae884c881b507072d425087f9999233b5ee044a9dd8d",
     ),
     (
         "parquet",
         "0.1",
         "partsupp",
-        "0df7f7c2f005f3170065089770666d6e39c9db2fc369bb0fe3bc1f14988d6de0",
+        "5e37061c286ac1b9c50baca56f0737985ab4be82fe7b51515415b631e9143fca",
     ),
     (
         "parquet",
         "0.1",
         "customer",
-        "d0ae8a7e17495b49f5042b31aebfb48e2ae22ec102eb6443a6f47d2fbff7575a",
+        "e5f23f2eeb198d9b413b0388f43d78539d678b100b90d07f914edecdb16bc4e4",
     ),
     (
         "parquet",
         "0.1",
         "orders",
-        "2b99963db7572362745483176b22f8e2bc8f5a7c19b20f9c29cbc916b4a4cf81",
+        "e66654e0b8d72f1af3c2a56e1a4506377804e7cf85f24b8d719209d0961b71e8",
     ),
     (
         "parquet",
         "0.1",
         "lineitem",
-        "5cafd78d151c009fb057e6526fd471a910b34901354809fd40f63b96849c545f",
+        "871866affb6bc5495519969aa1adf4c1d23b051081db484923c25eee7afc3c90",
     ),
 ];
 
@@ -650,6 +650,7 @@ fn unseeded_benchmarks_reject_a_seed() {
 
 #[test]
 fn golden_hashes_are_frozen() {
+    let mut mismatches: Vec<String> = Vec::new();
     for (format, scale, name) in [
         (Format::Tbl, 0.01, "tbl"),
         (Format::Tbl, 0.1, "tbl"),
@@ -662,11 +663,19 @@ fn golden_hashes_are_frozen() {
             let table = file.split('.').next().unwrap();
             let expected = GOLDENS
                 .iter()
-                .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table)
-                .unwrap_or_else(|| panic!("missing golden {name} {scale} {table}: {hash}"));
-            assert_eq!(expected.3, hash, "{name} sf={scale} {table}");
+                .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table);
+            if expected.map(|e| e.3) != Some(hash.as_str()) {
+                mismatches.push(format!(
+                    "    (\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"),"
+                ));
+            }
         }
     }
+    assert!(
+        mismatches.is_empty(),
+        "golden mismatches, replace or add these rows:\n{}",
+        mismatches.join("\n")
+    );
 }
 
 fn whole_table(table: &str, scale_factor: f64) -> arrow::record_batch::RecordBatch {

@@ -81,61 +81,61 @@ const GOLDENS: &[(&str, &str, &str, &str)] = &[
         "parquet",
         "0.01",
         "tags",
-        "4280989eb2737996a9fc267102f01c4e358506b8f902936936502d4969fd7529",
+        "eebf1a3386d18a618427d3d2f8226d559b84a7a71eb82620a4716ba03b6773d6",
     ),
     (
         "parquet",
         "0.01",
         "cpu",
-        "07ed3307c6ed999fc563fc794d41c11f3b8f72ccde797b8ff311ace356bd27c1",
+        "f83186ca27928b3d6b15f247b95a62ea9249b8ecec28d40fe8389633419fcd48",
     ),
     (
         "parquet",
         "0.01",
         "mem",
-        "41881d259f8ed631755426089f8909bc88a34a2a7c8465dd8bb5a4d357bc1ec5",
+        "0e98654fd9d6bfc1db630f7168bb6f8f598944ccabc6dd8db3b09fca29c8ba03",
     ),
     (
         "parquet",
         "0.01",
         "disk",
-        "d0fe69f4086ceeed20c520474eb3aa0eba0385c25133bfc9af635764b7b52917",
+        "4b0422166844d541ec3e6b8c2d56d034c7e2f5c56727810684e845ef27e31507",
     ),
     (
         "parquet",
         "0.01",
         "net",
-        "a2f9a70b6dc721c757c6c8613881f1ed87331ca3150f5117c81091f775ddb922",
+        "8dbcf3fe8b1e4642803a1db504c8e2bd3ba0546876808c7789b6155ebeea4ca5",
     ),
     (
         "parquet",
         "0.2",
         "tags",
-        "f8673544f5b71833df4905fdc916cd956e1e970c672db180afdd644dd7d39550",
+        "4dba54c5c815c0e493059d37627a09346b66e6f86747a48542b4343e010c0bbf",
     ),
     (
         "parquet",
         "0.2",
         "cpu",
-        "8f9cd064e5e0f2d59aef09312e809fbcbb3ff08ced1bc1a93578946075806079",
+        "951149ae02c97204ec222cbe39ce319916e8a1db2c806be3dca5efd66b11c638",
     ),
     (
         "parquet",
         "0.2",
         "mem",
-        "b5e0b7c91f89ec2cc51f65a781b13b5bee0dd83541f91f451e586b7384869df3",
+        "4dcb39f68cef827879ff277bc1833daca5f1623947ae302b3e88a0aee5c765fe",
     ),
     (
         "parquet",
         "0.2",
         "disk",
-        "5296fedf4dbe29955a0e891c59736d6d97ce0237526f6f9b4b8181cf26257aae",
+        "b89fbc323f6d3feb5cc4c80cd08c81fb4d3756fb53091b49d37661e7158f2fde",
     ),
     (
         "parquet",
         "0.2",
         "net",
-        "ab6455587f915d814c1d03f3a312ea283c49093a88aff47b87ab899b8763bd97",
+        "601372626fe452918b9e1c7277cb1d1b784a3121b61814e1253d99f6f06e18fb",
     ),
 ];
 
@@ -429,6 +429,7 @@ fn delimited_text_matches_the_legacy_csv_layout() {
 
 #[test]
 fn golden_hashes_are_frozen() {
+    let mut mismatches: Vec<String> = Vec::new();
     for (format, scale, name) in [
         (Format::Tbl, 0.01, "tbl"),
         (Format::Tbl, 0.2, "tbl"),
@@ -441,11 +442,19 @@ fn golden_hashes_are_frozen() {
             let table = file.split('.').next().unwrap();
             let expected = GOLDENS
                 .iter()
-                .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table)
-                .unwrap_or_else(|| panic!("missing golden {name} {scale} {table}: {hash}"));
-            assert_eq!(expected.3, hash, "{name} sf={scale} {table}");
+                .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table);
+            if expected.map(|e| e.3) != Some(hash.as_str()) {
+                mismatches.push(format!(
+                    "    (\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"),"
+                ));
+            }
         }
     }
+    assert!(
+        mismatches.is_empty(),
+        "golden mismatches, replace or add these rows:\n{}",
+        mismatches.join("\n")
+    );
 }
 
 fn part_table(
