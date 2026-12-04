@@ -247,60 +247,80 @@ def run_command(args: argparse.Namespace) -> int:
         },
         "runs": [],
     }
+    result["runs_requested"] = args.runs
     out_path = Path(args.json)
+    failed = False
     for scale in args.scales:
         for index in range(1, args.runs + 1):
             for tool in ("digen", "native"):
                 print(f"SF {scale} run {index}: {tool}", file=sys.stderr, flush=True)
-                if tool == "native":
-                    measured = native_run(scale, workdir)
-                else:
-                    measured = digen_run(
-                        scale,
-                        workdir,
-                        Path(args.digen_zip),
-                        java,
-                        args.workers,
-                        args.heap,
-                    )
+                try:
+                    if tool == "native":
+                        measured = native_run(scale, workdir)
+                    else:
+                        measured = digen_run(
+                            scale,
+                            workdir,
+                            Path(args.digen_zip),
+                            java,
+                            args.workers,
+                            args.heap,
+                        )
+                except Exception as error:  # noqa: BLE001 - a failed run is a result, kept for the report
+                    measured = {"failed": str(error)}
+                    failed = True
                 measured.update(
                     tool=tool, scale=scale, run=index, loadavg_after=os.getloadavg()
                 )
                 result["runs"].append(measured)
                 out_path.write_text(json.dumps(result, indent=2))
-                print(
-                    f"  wall {measured['wall_s']:.2f}s, max RSS {measured['max_rss_bytes'] / MIB:.0f} MiB",
-                    file=sys.stderr,
-                    flush=True,
-                )
-    return 0
+                if "failed" in measured:
+                    print(
+                        f"  FAILED: {measured['failed']}", file=sys.stderr, flush=True
+                    )
+                else:
+                    print(
+                        f"  wall {measured['wall_s']:.2f}s, max RSS {measured['max_rss_bytes'] / MIB:.0f} MiB",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+    return 1 if failed else 0
 
 
-def median_of(runs: list[dict[str, Any]], scale: int, tool: str, key: str) -> float:
-    return statistics.median(
-        r[key] for r in runs if r["scale"] == scale and r["tool"] == tool
-    )
+def median_of(runs: list[dict[str, Any]], tool: str, key: str) -> float | None:
+    values = [r[key] for r in runs if r["tool"] == tool and "failed" not in r]
+    return statistics.median(values) if values else None
+
+
+def verdict(ok: bool | None, complete: bool) -> str:
+    """A budget row is only judged on a full set of successful runs."""
+    if not complete or ok is None:
+        return "INCOMPLETE"
+    return "PASS" if ok else "FAIL"
+
+
+def host_lines(data: dict[str, Any]) -> list[str]:
+    host, native, digen = data["host"], data["native"], data["digen"]
+    scales = ", ".join(str(s) for s in sorted({r["scale"] for r in data["runs"]}))
+    return [
+        (
+            f"- SF {scales} host: {host['platform']} ({host['machine']}), {host['cpu_model']}, "
+            f"{host['available_cpus']} available CPUs of {host['cpu_count']}, {host['memory_bytes'] / (1 << 30):.1f} GiB RAM"
+        ),
+        f"  - native: benchbox-datagen {native['version']}, threads: {native['threads']} = {host['available_cpus']}",
+        f"  - DIGen: {digen['workers']} workers (`-XX:ActiveProcessorCount`), `-Xmx{digen['heap']}`; "
+        + digen["jvm"].replace("\n", "; "),
+    ]
 
 
 def report_command(args: argparse.Namespace) -> int:
-    runs: list[dict[str, Any]] = []
-    meta: dict[str, Any] = {}
-    for path in args.json:
-        data = json.loads(Path(path).read_text())
-        runs.extend(data["runs"])
-        meta = data
-    host, native, digen = meta["host"], meta["native"], meta["digen"]
-    time_flag = "-l" if "macOS" in host["platform"] else "-v"
-    lines = [
-        "## TPC-DI generation: native vs DIGen 1.1.0",
-        "",
-        (
-            f"- Host: {host['platform']} ({host['machine']}), {host['cpu_model']}, "
-            f"{host['available_cpus']} available CPUs of {host['cpu_count']}, {host['memory_bytes'] / (1 << 30):.1f} GiB RAM"
-        ),
-        f"- Native: benchbox-datagen {native['version']}, threads: {native['threads']} = {host['available_cpus']}",
-        f"- DIGen: {digen['workers']} workers (`-XX:ActiveProcessorCount`), `-Xmx{digen['heap']}`",
-        "- JVM: " + digen["jvm"].replace("\n", "; "),
+    files = [json.loads(Path(path).read_text()) for path in args.json]
+    runs = [run for data in files for run in data["runs"]]
+    time_flag = "-l" if "macOS" in files[0]["host"]["platform"] else "-v"
+    lines = ["## TPC-DI generation: native vs DIGen 1.1.0", ""]
+    for data in files:
+        lines += host_lines(data)
+    lines += [
         f"- Wall time and max RSS are from `/usr/bin/time {time_flag}`; native also reports its own `getrusage` peak.",
         "",
         "### Every run",
@@ -309,6 +329,12 @@ def report_command(args: argparse.Namespace) -> int:
         "|---|---|---|---|---|---|---|---|",
     ]
     for run in sorted(runs, key=lambda r: (r["scale"], r["tool"], r["run"])):
+        if "failed" in run:
+            reason = run["failed"].replace("\n", " ").replace("|", "/")[:200]
+            lines.append(
+                f"| {run['scale']} | {run['tool']} | {run['run']} | FAILED: {reason} | | | | |"
+            )
+            continue
         rusage = (
             f"{run['rusage_peak_rss_mib']:.0f}" if "rusage_peak_rss_mib" in run else ""
         )
@@ -323,16 +349,36 @@ def report_command(args: argparse.Namespace) -> int:
         "| SF | Native wall s | DIGen wall s | Wall budget | Native max RSS MiB | DIGen max RSS MiB | Memory limit MiB | Memory budget |",
         "|---|---|---|---|---|---|---|---|",
     ]
-    for scale in sorted({r["scale"] for r in runs}):
-        native_wall = median_of(runs, scale, "native", "wall_s")
-        digen_wall = median_of(runs, scale, "digen", "wall_s")
-        native_rss = median_of(runs, scale, "native", "max_rss_bytes") / MIB
-        digen_rss = median_of(runs, scale, "digen", "max_rss_bytes") / MIB
-        limit = MEMORY_BUDGET_MIB[scale]
-        lines.append(
-            f"| {scale} | {native_wall:.2f} | {digen_wall:.2f} | {'PASS' if native_wall <= digen_wall else 'FAIL'} | "
-            f"{native_rss:.0f} | {digen_rss:.0f} | {limit} | {'PASS' if native_rss <= limit else 'FAIL'} |"
-        )
+
+    def cell(value: float | None, digits: int = 0) -> str:
+        return "n/a" if value is None else f"{value:.{digits}f}"
+
+    for data in files:
+        requested = data.get("runs_requested", 3)
+        for scale in sorted({r["scale"] for r in data["runs"]}):
+            scoped = [r for r in data["runs"] if r["scale"] == scale]
+            complete = all(
+                sum(1 for r in scoped if r["tool"] == tool and "failed" not in r)
+                == requested
+                for tool in ("native", "digen")
+            )
+            native_wall = median_of(scoped, "native", "wall_s")
+            digen_wall = median_of(scoped, "digen", "wall_s")
+            native_rss = median_of(scoped, "native", "max_rss_bytes")
+            digen_rss = median_of(scoped, "digen", "max_rss_bytes")
+            native_rss = None if native_rss is None else native_rss / MIB
+            digen_rss = None if digen_rss is None else digen_rss / MIB
+            limit = MEMORY_BUDGET_MIB[scale]
+            wall_ok = (
+                None
+                if native_wall is None or digen_wall is None
+                else native_wall <= digen_wall
+            )
+            memory_ok = None if native_rss is None else native_rss <= limit
+            lines.append(
+                f"| {scale} | {cell(native_wall, 2)} | {cell(digen_wall, 2)} | {verdict(wall_ok, complete)} | "
+                f"{cell(native_rss)} | {cell(digen_rss)} | {limit} | {verdict(memory_ok, complete)} |"
+            )
     text = "\n".join(lines) + "\n"
     Path(args.markdown).write_text(text)
     print(text)
