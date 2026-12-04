@@ -387,7 +387,92 @@ fn option_table(table: &str, scale_factor: f64, options: GeneratorOptions) -> Re
 
 const OPTION_SCALE: f64 = 0.001;
 const OPTION_DIMENSIONS: [usize; 3] = [1, 128, 1536];
-const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[];
+const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
+    (
+        1,
+        "tbl",
+        "vectors",
+        1000,
+        "314c6901753a8e22b9408d37541f6e687c682498857c006a7d66b0e38b291ad2",
+    ),
+    (
+        1,
+        "tbl",
+        "vector_queries",
+        100,
+        "3c84faeffe586f4d743dc51557babda9f1489dd9449dabb9189dbce7d6eff530",
+    ),
+    (
+        1,
+        "parquet",
+        "vectors",
+        1000,
+        "409a74907b15ecdec51a955554feafab117986cb289c549a1618c9f816d0292b",
+    ),
+    (
+        1,
+        "parquet",
+        "vector_queries",
+        100,
+        "d1a26fff15b7de86c166b920c9929d110d7ab4b8253c934073dbd7ea8da0580d",
+    ),
+    (
+        128,
+        "tbl",
+        "vectors",
+        1000,
+        "327fa8a6304baad5775689add1101b4d2a5cf7850f70a6b35afa21fede6a88eb",
+    ),
+    (
+        128,
+        "tbl",
+        "vector_queries",
+        100,
+        "19e7f8e71bad82c199225f5e29ba80b72a11190c0c1b82fa446aba9636a8a5ec",
+    ),
+    (
+        128,
+        "parquet",
+        "vectors",
+        1000,
+        "e5d4872ce4f462c3abf6bebc4338148797f6ff32f005645ece1fa2520308b930",
+    ),
+    (
+        128,
+        "parquet",
+        "vector_queries",
+        100,
+        "c858e0c3099f168eebf869a4e2af6baa773bcd0d2e4fce88abfddb662592a37e",
+    ),
+    (
+        1536,
+        "tbl",
+        "vectors",
+        1000,
+        "b99e10765d222d021594565136d96d92967a6bfaa7e68eb12f245942d849ed64",
+    ),
+    (
+        1536,
+        "tbl",
+        "vector_queries",
+        100,
+        "b54d36ed140031274901193f7f68248e587a5e3c374e6104a56a005f6af197fe",
+    ),
+    (
+        1536,
+        "parquet",
+        "vectors",
+        1000,
+        "9902537965d70fa5cf59207766f7da696b704c27d6f460c10a1e7994c95928ce",
+    ),
+    (
+        1536,
+        "parquet",
+        "vector_queries",
+        100,
+        "6ce060d34539ab486d714324e1bfe9993a4ec32f5660163d5f91a7d10ad7294b",
+    ),
+];
 
 #[test]
 fn option_goldens_are_frozen() {
