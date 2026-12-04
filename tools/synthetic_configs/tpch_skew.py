@@ -48,6 +48,34 @@ def legacy_generate(scale_factor: float, seed: int, out: Path, options: dict | N
     generator.generate()
 
 
+SKEWED_WORDS = {
+    "customer_segment_skew": ("customer", "c_mktsegment"),
+    "part_brand_skew": ("part", "p_brand"),
+    "part_type_skew": ("part", "p_type"),
+    "part_container_skew": ("part", "p_container"),
+    "order_priority_skew": ("orders", "o_orderpriority"),
+    "shipmode_skew": ("lineitem", "l_shipmode"),
+    "returnflag_skew": ("lineitem", "l_returnflag"),
+}
+TAIL_REASON = (
+    "a skewed word column draws rare tail values whose presence varies by seed in both generators; "
+    "the distribution metrics judge it"
+)
+
+
+def conditional_metric_exclusions(legacy: dict, library_run: dict) -> dict[tuple[str, str, str], str]:
+    if legacy.get("options") is None:
+        return {}
+    config = legacy_config(legacy["options"], 0)
+    if not config.enable_attribute_skew:
+        return {}
+    return {
+        (*SKEWED_WORDS[name], "value_set"): TAIL_REASON
+        for name in SKEWED_WORDS
+        if getattr(config.attribute_skew, name) > 0
+    }
+
+
 def queries(scale_factor: float = 1.0) -> dict[str, str]:
     from benchbox.core.tpch_skew.benchmark import TPCHSkewBenchmark
 
@@ -90,6 +118,7 @@ CONFIG = SyntheticConfig(
     scale_queries=queries,
     legacy_generate=legacy_generate,
     legacy_generate_options=legacy_generate,
+    conditional_metric_exclusions=conditional_metric_exclusions,
     benchbox_schema=benchbox_schema,
     budget_class="tpch",
 )

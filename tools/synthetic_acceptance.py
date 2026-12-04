@@ -221,7 +221,7 @@ def cmd_legacy(args: argparse.Namespace) -> None:
             continue
         runs.append(run_legacy(args.scale, seed, workdir, args.queries_only, parse_options(args.options)))
         partial.write_text(json.dumps({"scale": args.scale, "runs": runs}))
-    Path(args.out).write_text(json.dumps({"scale": args.scale, "runs": runs}))
+    Path(args.out).write_text(json.dumps({"scale": args.scale, "options": parse_options(args.options), "runs": runs}))
     partial.unlink()
     print(f"legacy sf={args.scale} seeds={args.seeds} -> {args.out}")
 
