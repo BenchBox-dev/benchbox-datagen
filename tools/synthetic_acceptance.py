@@ -221,7 +221,7 @@ def cmd_legacy(args: argparse.Namespace) -> None:
             continue
         runs.append(run_legacy(args.scale, seed, workdir, args.queries_only, parse_options(args.options)))
         partial.write_text(json.dumps({"scale": args.scale, "runs": runs}))
-    Path(args.out).write_text(json.dumps({"scale": args.scale, "options": parse_options(args.options), "runs": runs}))
+    Path(args.out).write_text(json.dumps({"scale": args.scale, "runs": runs}))
     partial.unlink()
     print(f"legacy sf={args.scale} seeds={args.seeds} -> {args.out}")
 
@@ -434,7 +434,12 @@ def compare_stats(legacy: dict, library_run: dict, rejudge: Rejudge | None = Non
                 )
             if "values" in entry:
                 reason = excluded_metrics.get((table, name, "value_set"))
-                same = all(e.get("values") == entry["values"] for e in legacy_entries)
+                if CONFIG.value_set_union and rejudge is not None:
+                    same = value_union(rejudge.values(rejudge.legacy_runs, "legacy"), table, name) == value_union(
+                        rejudge.values(rejudge.library_runs, "library"), table, name
+                    )
+                else:
+                    same = all(e.get("values") == entry["values"] for e in legacy_entries)
                 findings.append(
                     {
                         "table": table,
@@ -446,6 +451,41 @@ def compare_stats(legacy: dict, library_run: dict, rejudge: Rejudge | None = Non
                     }
                 )
     return findings
+
+
+def value_union(runs: list[dict], table: str, column: str) -> list:
+    return sorted({value for run in runs for value in run["tables"][table]["columns"][column].get("values", [])})
+
+
+def cmd_selfcheck(args: argparse.Namespace) -> None:
+    runs = json.loads(Path(args.legacy).read_text())["runs"] + json.loads(Path(args.legacy_extended).read_text())["runs"]
+    by_seed = {run["seed"]: run for run in runs}
+    missing = [seed for seed in EXTENDED_SEEDS if seed not in by_seed]
+    if missing:
+        raise SystemExit(f"legacy: no statistics for extended seeds {missing}")
+    first, second = [by_seed[seed] for seed in EXTENDED_SEEDS[:15]], [by_seed[seed] for seed in EXTENDED_SEEDS[15:]]
+    reference = by_seed[EXTENDED_SEEDS[0]]
+    old_rule, union_rule = {}, {}
+    for table in tables():
+        for column, entry in reference["tables"][table]["columns"].items():
+            if "values" not in entry:
+                continue
+            differing = [
+                seed
+                for seed in EXTENDED_SEEDS[1:]
+                if by_seed[seed]["tables"][table]["columns"][column].get("values") != entry["values"]
+            ]
+            if differing:
+                old_rule[f"{table}.{column}"] = differing
+            if value_union(first, table, column) != value_union(second, table, column):
+                union_rule[f"{table}.{column}"] = {
+                    "only_42_56": sorted(set(value_union(first, table, column)) - set(value_union(second, table, column))),
+                    "only_57_71": sorted(set(value_union(second, table, column)) - set(value_union(first, table, column))),
+                }
+    Path(args.out).write_text(json.dumps({"old_rule_seed_42_vs_others": old_rule, "union_rule_42_56_vs_57_71": union_rule}, indent=1))
+    print(f"old value_set rule, legacy seed 42 against legacy seeds 43-71, columns that fail: {json.dumps(old_rule)}")
+    print(f"union value_set rule, legacy 42-56 against legacy 57-71, columns that fail: {json.dumps(union_rule)}")
+    sys.exit(1 if union_rule else 0)
 
 
 def fisher_upper_tail(empty_a: int, runs_a: int, empty_b: int, runs_b: int) -> float:
@@ -784,6 +824,11 @@ def main() -> None:
     command.add_argument("--library-extended")
     command.add_argument("--out", required=True)
     command.set_defaults(handler=cmd_compare)
+    command = sub.add_parser("selfcheck")
+    command.add_argument("--legacy", required=True)
+    command.add_argument("--legacy-extended", required=True)
+    command.add_argument("--out", required=True)
+    command.set_defaults(handler=cmd_selfcheck)
     command = sub.add_parser("verify")
     command.add_argument("--scale", type=float, required=True)
     command.add_argument("--seed", type=int, default=None)

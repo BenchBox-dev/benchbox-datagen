@@ -88,6 +88,8 @@ jobs:
         env:
           OPTIONS: ${{ matrix.options }}
         run: uv run --no-project python tools/synthetic_acceptance.py tpch_skew library --scale 0.1 --seeds $(seq 47 71) --workdir "$RUNNER_TEMP/library" --out "$RUNNER_TEMP/library-extended.json" --options "$OPTIONS"
+      - name: Legacy against itself
+        run: uv run --no-project python tools/synthetic_acceptance.py tpch_skew selfcheck --legacy "$RUNNER_TEMP/legacy.json" --legacy-extended "$RUNNER_TEMP/legacy-extended.json" --out "$RUNNER_TEMP/selfcheck.json"
       - name: Compare
         run: uv run --no-project python tools/synthetic_acceptance.py tpch_skew compare --legacy "$RUNNER_TEMP/legacy.json" --library "$RUNNER_TEMP/library.json" --legacy-extended "$RUNNER_TEMP/legacy-extended.json" --library-extended "$RUNNER_TEMP/library-extended.json" --legacy-queries "$RUNNER_TEMP/legacy-extended.json" --library-queries "$RUNNER_TEMP/library-extended.json" --out "$RUNNER_TEMP/summary.json"
       - if: always()

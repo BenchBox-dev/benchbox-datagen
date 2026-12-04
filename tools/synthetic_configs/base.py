@@ -37,6 +37,7 @@ class SyntheticConfig:
     shared_domains: dict[str, SharedDomain] = field(default_factory=dict)
     row_digests: dict[str, str] = field(default_factory=dict)
     expected_query_rows: Callable[[float], dict[str, object]] | None = None
+    value_set_union: bool = False
     legacy_suffix: str = "tbl"
     legacy_delimiter: str = "|"
     legacy_header: bool = False
