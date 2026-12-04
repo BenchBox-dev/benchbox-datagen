@@ -1,7 +1,8 @@
 name: tpcdi-oracle
 
 # Regenerates the TPC-DI DIGen 1.1.0 goldens (tests/data/tpcdi_digen_sha256.json) with Java 8.
-# With `budgets` set it instead measures the released benchbox-datagen wheel against DIGen
+# With `budgets` set it instead measures a benchbox-datagen wheel (the released one from PyPI, or
+# one built from the dispatched ref) against DIGen
 # (tools/bench_tpcdi_budgets.py): three runs of each at every scale factor, one runner per scale
 # factor, medians in the job summary and in the `tpcdi-budgets` artifact.
 # Manual only: pull-request CI compares the committed goldens and never runs Java or DIGen.
@@ -16,11 +17,11 @@ on:
         required: true
         default: "3 5 10"
       budgets:
-        description: Measure the PyPI wheel against DIGen (peak memory and wall time) instead of regenerating goldens
+        description: Measure the wheel against DIGen (peak memory and wall time) instead of regenerating goldens
         type: boolean
         default: false
       wheel_version:
-        description: benchbox-datagen version measured when budgets is set
+        description: benchbox-datagen version measured when budgets is set, or `source` to build the wheel from the dispatched ref
         default: "0.2.0"
 
 permissions:
@@ -94,12 +95,19 @@ jobs:
           df -h / "$RUNNER_TEMP"
           nproc
           free -m
-      - name: Install the wheel from PyPI
+      - name: Install the wheel
         env:
           WHEEL_VERSION: ${{ inputs.wheel_version }}
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --only-binary :all: "benchbox-datagen==$WHEEL_VERSION"
+          if [ "$WHEEL_VERSION" = source ]; then
+            rustup toolchain install stable --profile minimal && rustup default stable
+            "$RUNNER_TEMP/venv/bin/pip" install "maturin>=1.16,<2"
+            "$RUNNER_TEMP/venv/bin/maturin" build --release --locked --out "$RUNNER_TEMP/wheels"
+            "$RUNNER_TEMP/venv/bin/pip" install --no-deps "$RUNNER_TEMP"/wheels/*.whl
+          else
+            "$RUNNER_TEMP/venv/bin/pip" install --only-binary :all: "benchbox-datagen==$WHEEL_VERSION"
+          fi
           "$RUNNER_TEMP/venv/bin/pip" show benchbox-datagen
       - name: Measure native and DIGen
         env:
