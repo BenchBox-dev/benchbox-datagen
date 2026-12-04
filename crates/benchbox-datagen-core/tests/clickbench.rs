@@ -29,12 +29,12 @@ const GOLDENS: &[(&str, &str, &str)] = &[
     (
         "parquet",
         "0.01",
-        "7e6cde7f26c6517d333c08bb0f56e1f584ba610b6780ccdf7bebcea401440002",
+        "f1539303d70458fae2280a6c7ac243ad193b89ec48bc557b3b7f70a8b5a07c71",
     ),
     (
         "parquet",
         "0.1",
-        "bcdbd6aca999a02c282a41aa3cb5ad580b4f8ef76808641beba0d34f4eefb219",
+        "6a6708dd44760eb243a5ec67b69b18de765fa1079eeb5f2ca92e2a8681fe75c1",
     ),
 ];
 
