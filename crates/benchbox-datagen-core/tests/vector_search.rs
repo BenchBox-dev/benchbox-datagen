@@ -416,14 +416,14 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         "parquet",
         "vectors",
         1000,
-        "409a74907b15ecdec51a955554feafab117986cb289c549a1618c9f816d0292b",
+        "597802ac094b10390f46cbc3e5df576c21d4ad922eb29bf827dae2909b0c4909",
     ),
     (
         1,
         "parquet",
         "vector_queries",
         100,
-        "d1a26fff15b7de86c166b920c9929d110d7ab4b8253c934073dbd7ea8da0580d",
+        "a4cdfb09c312120dedee19e73a86d82e8f08c9c0d0243ab0440c185d52a20fd2",
     ),
     (
         128,
@@ -444,14 +444,14 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         "parquet",
         "vectors",
         1000,
-        "e5d4872ce4f462c3abf6bebc4338148797f6ff32f005645ece1fa2520308b930",
+        "7168d0c8a7b3f221a1ccae6de5b996df121bbffcf7df7a8a8378e2539a7e4829",
     ),
     (
         128,
         "parquet",
         "vector_queries",
         100,
-        "c858e0c3099f168eebf869a4e2af6baa773bcd0d2e4fce88abfddb662592a37e",
+        "a574b8ec2878777985c6f8e0b82960511b668da1ce169bad427ff899f400fc3f",
     ),
     (
         1536,
@@ -472,14 +472,14 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         "parquet",
         "vectors",
         1000,
-        "9902537965d70fa5cf59207766f7da696b704c27d6f460c10a1e7994c95928ce",
+        "d4557457fc7c34f63d0020d9ae0dc1a99fd21bcecbb8fc84541652fe730cca06",
     ),
     (
         1536,
         "parquet",
         "vector_queries",
         100,
-        "6ce060d34539ab486d714324e1bfe9993a4ec32f5660163d5f91a7d10ad7294b",
+        "04a3c99ccd3171cc8fde7806659267b9e8dc67fbc73c0a49e468ba11bbdbaf33",
     ),
 ];
 
