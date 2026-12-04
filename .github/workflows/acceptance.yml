@@ -48,7 +48,7 @@ jobs:
           - name: realistic
             options: '{"preset":"realistic"}'
           - name: custom-normal
-            options: '{"distribution_type":"normal","skew_factor":0.9,"customer_nation_skew":0.9,"customer_segment_skew":0.9,"supplier_nation_skew":0.9,"part_brand_skew":0.9,"part_type_skew":0.9,"part_container_skew":0.9,"order_priority_skew":0.9,"shipmode_skew":0.9,"returnflag_skew":0.9,"customer_order_skew":0.9,"part_popularity_skew":0.9,"supplier_volume_skew":0.9,"enable_temporal_skew":0.9,"order_date_skew":0.9,"ship_date_seasonality":0.5}'
+            options: '{"distribution_type":"normal","skew_factor":0.9,"customer_nation_skew":0.9,"customer_segment_skew":0.9,"supplier_nation_skew":0.9,"part_brand_skew":0.9,"part_type_skew":0.9,"part_container_skew":0.9,"order_priority_skew":0.9,"shipmode_skew":0.9,"returnflag_skew":0.9,"customer_order_skew":0.9,"part_popularity_skew":0.9,"supplier_volume_skew":0.9,"enable_temporal_skew":true,"order_date_skew":0.9,"ship_date_seasonality":0.5}'
           - name: custom-exponential
             options: '{"distribution_type":"exponential","skew_factor":0.7,"customer_nation_skew":0.8,"customer_segment_skew":0.6,"supplier_nation_skew":0.7,"part_brand_skew":0.6,"part_type_skew":0.5,"part_container_skew":0.5,"order_priority_skew":0.7,"shipmode_skew":0.6,"returnflag_skew":0.5,"customer_order_skew":0.7,"part_popularity_skew":0.8,"supplier_volume_skew":0.6,"enable_temporal_skew":true,"order_date_skew":0.6,"ship_date_seasonality":0.5}'
           - name: custom-uniform
