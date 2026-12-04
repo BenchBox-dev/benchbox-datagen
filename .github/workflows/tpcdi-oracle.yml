@@ -1,6 +1,9 @@
 name: tpcdi-oracle
 
 # Regenerates the TPC-DI DIGen 1.1.0 goldens (tests/data/tpcdi_digen_sha256.json) with Java 8.
+# With `budgets` set it instead measures the released benchbox-datagen wheel against DIGen
+# (tools/bench_tpcdi_budgets.py): three runs of each at every scale factor, one runner per scale
+# factor, medians in the job summary and in the `tpcdi-budgets` artifact.
 # Manual only: pull-request CI compares the committed goldens and never runs Java or DIGen.
 # The DIGen zip comes from the BenchBox repository at a pinned commit; nothing is downloaded
 # from the TPC.
@@ -12,6 +15,13 @@ on:
         description: Space-separated TPC-DI scale factors (each at least 3)
         required: true
         default: "3 5 10"
+      budgets:
+        description: Measure the PyPI wheel against DIGen (peak memory and wall time) instead of regenerating goldens
+        type: boolean
+        default: false
+      wheel_version:
+        description: benchbox-datagen version measured when budgets is set
+        default: "0.2.0"
 
 permissions:
   contents: read
@@ -22,6 +32,7 @@ env:
 
 jobs:
   goldens:
+    if: ${{ !inputs.budgets }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -53,3 +64,76 @@ jobs:
         with:
           name: tpcdi-digen-goldens
           path: ${{ runner.temp }}/tpcdi_digen_sha256.json
+
+  budgets:
+    if: ${{ inputs.budgets }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: [3, 10, 100]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: BenchBox-dev/benchbox
+          ref: ${{ env.BENCHBOX_DIGEN_REF }}
+          path: benchbox-src
+          sparse-checkout: ${{ env.DIGEN_ZIP }}
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: zulu
+          java-version: "8"
+      - name: Free disk space and check tools
+        run: |
+          # SF 100 writes about 10 GB per run; drop preinstalled toolchains we do not use.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          test -x /usr/bin/time || sudo apt-get install -y time
+          df -h / "$RUNNER_TEMP"
+          nproc
+          free -m
+      - name: Install the wheel from PyPI
+        env:
+          WHEEL_VERSION: ${{ inputs.wheel_version }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --only-binary :all: "benchbox-datagen==$WHEEL_VERSION"
+          "$RUNNER_TEMP/venv/bin/pip" show benchbox-datagen
+      - name: Measure native and DIGen
+        env:
+          SCALE: ${{ matrix.scale }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/budgets-work" "$RUNNER_TEMP/budgets"
+          "$RUNNER_TEMP/venv/bin/python" tools/bench_tpcdi_budgets.py run \
+            --digen-zip "benchbox-src/$DIGEN_ZIP" \
+            --java-home "$JAVA_HOME" \
+            --workdir "$RUNNER_TEMP/budgets-work" \
+            --json "$RUNNER_TEMP/budgets/sf$SCALE.json" \
+            --scales "$SCALE"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ always() }}
+        with:
+          name: tpcdi-budgets-sf${{ matrix.scale }}
+          path: ${{ runner.temp }}/budgets/sf${{ matrix.scale }}.json
+
+  budgets-summary:
+    needs: budgets
+    if: ${{ always() && inputs.budgets }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: tpcdi-budgets-sf*
+          merge-multiple: true
+          path: budgets
+      - name: Write the table
+        run: |
+          python3 tools/bench_tpcdi_budgets.py report --json budgets/sf*.json --markdown budgets/tpcdi-budgets.md >/dev/null
+          cat budgets/tpcdi-budgets.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: tpcdi-budgets
+          path: budgets/
