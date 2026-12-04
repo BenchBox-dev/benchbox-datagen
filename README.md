@@ -752,7 +752,8 @@ factors 3, 5, 10 and 100 have the SHA-256 digests and row counts in
 there). Scale factors 3, 5 and 10 are checked by `cargo test -p benchbox-datagen-core tpcdi`
 (5 and 10 with `--release -- --ignored sf5_sf10`); scale factor 100 by
 `cargo test -p benchbox-datagen-core --release tpcdi::tests::sf100 -- --ignored`, which writes the
-tree under `TMPDIR`. SIZES_PLACEHOLDER
+tree under `TMPDIR`. The tree takes about 270 MiB at scale factor 3, 960 MiB at 10 and 9.6 GiB
+at 100.
 
 ## TPC-H query generation
 
