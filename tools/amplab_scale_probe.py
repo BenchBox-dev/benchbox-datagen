@@ -48,33 +48,39 @@ def run_once(scale: float, fmt: str, workdir: Path) -> dict:
         process = subprocess.Popen([sys.executable, "-c", CHILD, str(scale), str(out), fmt])
         pid = process.pid
         seen: list[str] = []
-        per_table: dict[str, dict[str, float]] = {}
-        last = (0.0, 0.0)
+        peaks: dict[str, float] = {}
+        ends: dict[str, float] = {}
+        last_rss = 0.0
         while True:
             done, status, usage = os.wait4(pid, os.WNOHANG)
             if done:
                 break
             try:
-                last = status_mib(pid)
+                rss, hwm = status_mib(pid)
+                if rss > 0:
+                    last_rss = rss
+                    if seen:
+                        peaks[seen[-1]] = max(peaks.get(seen[-1], 0.0), rss, hwm)
                 present = [t for t in TABLES if any(p.name.startswith(t + ".") for p in out.iterdir())]
                 for table in present:
                     if table not in seen:
                         if seen:
-                            per_table[seen[-1]] = {"hwm_mib": round(last[1], 1), "rss_at_end_mib": round(last[0], 1)}
+                            ends[seen[-1]] = last_rss
                         seen.append(table)
                         reset_hwm(pid)
             except (FileNotFoundError, ProcessLookupError):
                 pass
             time.sleep(POLL_S)
+        if seen:
+            ends[seen[-1]] = last_rss
+        per_table = {t: {"hwm_mib": round(peaks.get(t, 0.0), 1), "rss_at_end_mib": round(ends.get(t, 0.0), 1)} for t in seen}
         wall = time.monotonic() - started
         if status != 0:
             raise RuntimeError(f"child exited with status {status}")
-        if seen:
-            per_table[seen[-1]] = {"hwm_mib": round(last[1], 1), "rss_at_end_mib": round(last[0], 1)}
         size = sum(p.stat().st_size for p in out.iterdir())
         return {
             "wall_s": round(wall, 3),
-            "peak_rss_mib": round(usage.ru_maxrss / 1024, 1),
+            "peak_rss_mib": max((t["hwm_mib"] for t in per_table.values()), default=0.0),
             "bytes": size,
             "per_table": per_table,
         }
