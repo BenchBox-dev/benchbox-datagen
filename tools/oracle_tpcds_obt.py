@@ -420,6 +420,8 @@ def large_main(args, benchbox_datagen, transformer_class, source_dir, results):
     for mode in args.modes.split(","):
         ref_dir = args.work / "reference"
         shutil.rmtree(ref_dir, ignore_errors=True)
+        if not source_dir.exists():
+            benchbox_datagen.write_tables("tpcds", args.scale, source_dir, format="tbl")
         start = time.monotonic()
         subprocess.run(
             [
@@ -431,6 +433,10 @@ def large_main(args, benchbox_datagen, transformer_class, source_dir, results):
         )
         ref_seconds = time.monotonic() - start
         reference_manifest = json.loads((ref_dir / f"{TABLE}_manifest.json").read_text())
+        if not args.source_dir:
+            # Only the reference reads the source files; they are regenerated for the next mode, so they do not
+            # take disk beside the reference and native outputs during the comparison.
+            shutil.rmtree(source_dir, ignore_errors=True)
         ref_parquet = ref_dir / f"{TABLE}.parquet"
         ref_zst = ref_dir / f"{TABLE}.dat.zst"
         con = connect(args.work)
