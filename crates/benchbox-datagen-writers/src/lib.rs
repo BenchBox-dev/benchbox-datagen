@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::fmt::{self, Display};
 use std::io::{self, Write};
 use std::str::FromStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
@@ -357,6 +358,161 @@ impl<W: Write + Send> ParquetTableWriter<W> {
     }
 }
 
+/// Parquet writer for very wide tables that keeps one open row group in memory instead of whole row groups
+/// of Arrow data.
+///
+/// The file has the row groups of [`ROW_GROUP_ROWS`] rows, the writer properties, the schema, the values and the
+/// provenance that [`ParquetTableWriter`] gives it. Only the memory differs: each batch is split at the row-group
+/// boundary with zero-copy slices and streamed into the per-column writers of the open row group (columns encoded in
+/// parallel on `threads` threads), and a row group closes the moment it is full, so resident memory is the compressed
+/// pages of one group plus the batches the caller holds. Page boundaries follow the batch sequence the caller writes;
+/// they do not depend on `threads`, so the same batches give the same bytes at any thread count.
+pub struct BoundedParquetWriter<W: Write + Send> {
+    file: SerializedFileWriter<W>,
+    factory: ArrowRowGroupWriterFactory,
+    schema: SchemaRef,
+    threads: usize,
+    open: Vec<Mutex<ArrowColumnWriter>>,
+    open_rows: usize,
+    groups: usize,
+    rows: u64,
+}
+
+impl<W: Write + Send> BoundedParquetWriter<W> {
+    pub fn new(
+        sink: W,
+        schema: SchemaRef,
+        compression: Compression,
+        threads: usize,
+    ) -> Result<Self, Error> {
+        let (file, factory) =
+            ArrowWriter::try_new(sink, schema.clone(), Some(properties(compression)))?
+                .into_serialized_writer()?;
+        Ok(Self {
+            file,
+            factory,
+            schema,
+            threads: threads.max(1),
+            open: Vec::new(),
+            open_rows: 0,
+            groups: 0,
+            rows: 0,
+        })
+    }
+
+    /// Feeds rows to the open row group, closing it whenever it reaches [`ROW_GROUP_ROWS`].
+    pub fn write(&mut self, batch: &RecordBatch) -> Result<(), Error> {
+        let mut offset = 0;
+        while offset < batch.num_rows() {
+            let take = (ROW_GROUP_ROWS - self.open_rows).min(batch.num_rows() - offset);
+            self.encode(&batch.slice(offset, take))?;
+            offset += take;
+            self.rows += take as u64;
+            self.open_rows += take;
+            if self.open_rows == ROW_GROUP_ROWS {
+                self.close_group()?;
+            }
+        }
+        Ok(())
+    }
+
+    fn encode(&mut self, batch: &RecordBatch) -> Result<(), Error> {
+        if self.open.is_empty() {
+            self.open = self
+                .factory
+                .create_column_writers(self.groups)?
+                .into_iter()
+                .map(Mutex::new)
+                .collect();
+        }
+        let mut leaves = Vec::with_capacity(self.open.len());
+        for (field, array) in self.schema.fields().iter().zip(batch.columns()) {
+            leaves.extend(compute_leaves(field, array)?);
+        }
+        let writers = &self.open;
+        for_each_parallel(self.threads, leaves.len(), |index| {
+            let mut writer = writers[index].lock().unwrap_or_else(|p| p.into_inner());
+            Ok(writer.write(&leaves[index])?)
+        })
+    }
+
+    fn close_group(&mut self) -> Result<(), Error> {
+        let writers: Vec<Mutex<Option<ArrowColumnWriter>>> = std::mem::take(&mut self.open)
+            .into_iter()
+            .map(|writer| Mutex::new(Some(writer.into_inner().unwrap_or_else(|p| p.into_inner()))))
+            .collect();
+        let chunks: Vec<Mutex<Option<ArrowColumnChunk>>> =
+            writers.iter().map(|_| Mutex::new(None)).collect();
+        for_each_parallel(self.threads, writers.len(), |index| {
+            let writer = writers[index]
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .take()
+                .expect("each column writer closes once");
+            *chunks[index].lock().unwrap_or_else(|p| p.into_inner()) = Some(writer.close()?);
+            Ok(())
+        })?;
+        let mut group = self.file.next_row_group()?;
+        for chunk in chunks {
+            chunk
+                .into_inner()
+                .unwrap_or_else(|p| p.into_inner())
+                .expect("every column closed")
+                .append_to_row_group(&mut group)?;
+        }
+        group.close()?;
+        self.groups += 1;
+        self.open_rows = 0;
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> Result<(W, u64), Error> {
+        if self.open_rows > 0 {
+            self.close_group()?;
+        }
+        let rows = self.rows;
+        Ok((self.file.into_inner()?, rows))
+    }
+}
+
+/// Runs `task(0..count)` on up to `threads` scoped threads, each claiming the next index, and returns the first
+/// error. With one thread it runs on the caller's.
+fn for_each_parallel(
+    threads: usize,
+    count: usize,
+    task: impl Fn(usize) -> Result<(), Error> + Sync,
+) -> Result<(), Error> {
+    if threads <= 1 || count <= 1 {
+        return (0..count).try_for_each(task);
+    }
+    let next = AtomicUsize::new(0);
+    let failure: Mutex<Option<Error>> = Mutex::new(None);
+    thread::scope(|scope| {
+        for _ in 0..threads.min(count) {
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    if index >= count {
+                        return;
+                    }
+                    if let Err(error) = task(index) {
+                        failure
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .get_or_insert(error);
+                        next.store(count, Ordering::Relaxed);
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    match failure.into_inner().unwrap_or_else(|p| p.into_inner()) {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -523,5 +679,71 @@ mod tests {
                 .sum();
             assert_eq!(rows, 1000, "{compression}");
         }
+    }
+
+    fn read_back(bytes: Vec<u8>) -> (Vec<RecordBatch>, Vec<usize>) {
+        let builder = ParquetRecordBatchReaderBuilder::try_new(Bytes::from(bytes)).unwrap();
+        let groups = builder
+            .metadata()
+            .row_groups()
+            .iter()
+            .map(|group| group.num_rows() as usize)
+            .collect();
+        let batches = builder
+            .build()
+            .unwrap()
+            .map(|batch| batch.unwrap())
+            .collect();
+        (batches, groups)
+    }
+
+    #[test]
+    fn bounded_writer_keeps_the_table_writers_layout_values_and_provenance() {
+        let total = (ROW_GROUP_ROWS * 2 + 3_333) as i64;
+        for compression in [Compression::Snappy, Compression::Zstd] {
+            let expected = write_all(std::iter::once(0..total), compression, 1);
+            let (expected_batches, expected_groups) = read_back(expected.clone());
+            let expected_rows = concat_batches(&schema(), &expected_batches).unwrap();
+            let mut outputs = Vec::new();
+            for threads in [1, 3, 8] {
+                let mut writer =
+                    BoundedParquetWriter::new(Vec::new(), schema(), compression, threads).unwrap();
+                for start in (0..total).step_by(6_001) {
+                    writer
+                        .write(&batch(start..(start + 6_001).min(total)))
+                        .unwrap();
+                }
+                let (bytes, rows) = writer.finish().unwrap();
+                assert_eq!(rows, total as u64);
+                outputs.push(bytes);
+            }
+            assert!(
+                outputs.windows(2).all(|pair| pair[0] == pair[1]),
+                "thread count changed the bytes"
+            );
+            let (batches, groups) = read_back(outputs.remove(0));
+            assert_eq!(groups, expected_groups);
+            assert_eq!(groups, [ROW_GROUP_ROWS, ROW_GROUP_ROWS, 3_333]);
+            assert_eq!(concat_batches(&schema(), &batches).unwrap(), expected_rows);
+        }
+    }
+
+    #[test]
+    fn bounded_writer_records_the_writer_provenance_and_the_schema() {
+        let mut writer =
+            BoundedParquetWriter::new(Vec::new(), schema(), Compression::Snappy, 2).unwrap();
+        writer.write(&batch(0..10)).unwrap();
+        let (bytes, _) = writer.finish().unwrap();
+        let builder = ParquetRecordBatchReaderBuilder::try_new(Bytes::from(bytes)).unwrap();
+        assert_eq!(builder.schema().fields(), schema().fields());
+        let provenance = builder
+            .metadata()
+            .file_metadata()
+            .key_value_metadata()
+            .unwrap()
+            .iter()
+            .find(|entry| entry.key == PARQUET_WRITER_KEY)
+            .and_then(|entry| entry.value.clone());
+        assert_eq!(provenance, Some(parquet_writer_identity()));
     }
 }
