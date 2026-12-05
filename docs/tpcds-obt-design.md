@@ -205,8 +205,9 @@ tables.
 
 ## 5. Parallelism and determinism
 
-**Jobs.** A job is `(channel, source-row chunk)`. The chunk length is a compile-time constant (proposed: 500 source
-rows, about 6,000 output rows, about 28 MiB of Arrow at the measured 4.6-5.0 KB per output row), independent of the
+**Jobs.** A job is `(channel, source-row chunk)`. The chunk length is a compile-time constant (250 source rows, about
+3,000 output rows, about 14 MiB of Arrow at the measured 4.6-5.0 KB per output row; 500 was proposed and cost 400-500 MiB
+more at 10 threads), independent of the
 thread count, in the style of `generate::plan` (`generate.rs:215-233`) and `tpcds::chunk_source_rows`
 (`tpcds.rs:235`). The chunk length is sized to the output row, not to the sales row: an OBT row is about 200 times wider
 than a `store_sales` row.
@@ -215,7 +216,7 @@ than a `store_sales` row.
 one `RecordBatch` of the OBT schema, plus the chunk's counters (rows, rows with returns) and its coverage bitsets.
 Starting a reader at the chunk costs a stream seek (`random/stream.rs:60-78`) and, per reader, building the item
 permutation (`store_sales_row_generator.rs:265-271`): `item_count` draws, up to about 100,000 at SF 100. That is paid
-twice per job (sales and returns readers) and is small next to 6,000 rows of 715 columns. `catalog_sales` re-derives its
+twice per job (sales and returns readers) and is small next to 3,000 rows of 715 columns. `catalog_sales` re-derives its
 date position by iterating forward from the start date (`catalog_sales_row_generator.rs:256-260`), at most about 2,200
 steps.
 
@@ -265,13 +266,13 @@ Peak resident memory is independent of the scale factor except through the dimen
 ```
 peak = 1.3 x D(SF) + W + G + B
 D(SF) = 147 / 257 / 603 MiB                      (section 4.2)
-W     = window x chunk_rows x bytes_per_row      window = 2 x workers
+W     = window x chunk_rows x bytes_per_row      window = workers + 2
 G     = open row group's compressed column state, ~30 MiB per group (1,235 MB of compressed column data / 41 groups at SF 1)
 B     = process and allocator baseline, ~50 MiB [INFERENCE]
 ```
 
 The measured Arrow size of an OBT row is 4,638 B (store), 4,910 B (web), 5,013 B (catalog) over the first 122,880 rows
-of the SF 1 reference file. With 6,000-row chunks, `W` is about 560 MiB at 10 workers and 225 MiB at 4. *Derived*
+of the SF 1 reference file. With 3,000-row chunks, `W` is about 170 MiB at 10 workers and 70 MiB at 4. *Derived*
 totals on the maintainer host: about 0.8 GiB at SF 1, 0.95 GiB at SF 10 and 1.4 GiB at SF 100; on a 4-worker host about
 0.5 GiB at SF 1.
 
@@ -330,23 +331,27 @@ The output file and manifest keep the reference names: `tpcds_sales_returns_obt.
 
 The owner's oracle: two-way `EXCEPT ALL` against today's BenchBox build returns 0 rows and column types match, at SF
 0.01, 1 and 10, in both dimension modes, for every channel subset. The library test of this change guards only the
-column list and types; the content oracle belongs to the generator task and runs under the heavy-work lock.
+column list and types; the content oracle is `tools/oracle_tpcds_obt.py` and runs under the heavy-work lock. §11 has
+its results.
 
-Known points the generator task must settle, none of which changes generator output:
+Known points, settled by the implementation (none changes the output of an existing TPC-DS table):
 
 - **`call_center` literal NULL.** The `.dat` writer prints the literal `NULL` for a nulled non-key, non-date,
   non-zip `call_center` field (`row/tables/call_center_row.rs:173-203`); the reference reads it as the string `NULL`,
   and fails the `CAST` in a numeric column. The Arrow path the native build uses emits a real NULL. They differ only when
   a `call_center` null bitmap fires (1% of rows, `table.rs:171-203`). The `.dat` files at SF 0.01, 1 and 10 contain no such
-  field, so the oracle cannot see it. The proposal is to keep the real NULL.
-- **Inferred CSV types** (§1). Lossless for TPC-DS values; confirmed by the oracle.
+  field, so the oracle cannot see it. The native build keeps the real NULL, which is TPC-DS-correct; this is the one
+  documented difference from the old build.
+- **Inferred CSV types** (§1). Lossless for TPC-DS values; the oracle confirms it at every scale it ran.
 - **32-bit `INTEGER`.** `sale_id` (ticket or order number) exceeds 2^31 at about SF 9,000 or higher; the reference cast
   fails there too. The native build fails with a clear error.
 
-## 9. Proposed budget rows (for owner approval)
+## 9. Budget rows
 
-Approval is required before the generator task measures anything. These rows come from the arithmetic below and the
-figures already recorded in the ADR and the reference; they are not set from an OBT measurement.
+The owner approved the rows below, with the hosted SF 100 row replaced by a diagnostic measured on both hosts with the
+output streamed to a discarding sink, before anything was measured. They come from the arithmetic below and the figures
+already recorded in the ADR and the reference; they are not set from an OBT measurement, and a miss is reported, never
+adjusted. §11 has the measurements.
 
 **Basis.**
 
@@ -368,7 +373,7 @@ figures already recorded in the ADR and the reference; they are not set from an 
 | macOS arm64 | 100 | 122 GiB | <= 3,000 s | <= 2,560 MiB | 1,720 s x 1.75; model peak 1.4 GiB x 1.8 |
 | hosted `ubuntu-latest` (4 vCPUs) | 1 | 1.2 GiB | <= 75 s | <= 1,536 MiB | 43 s model (17 s x 2.5) x 1.75; model peak 0.5 GiB |
 | hosted `ubuntu-latest` | 10 | 12 GiB | <= 750 s | <= 1,536 MiB | 430 s x 1.75 |
-| hosted `ubuntu-latest` | 100 | 122 GiB | not measured (decision 3 below) | n/a | output exceeds the runner's documented 14 GB free disk |
+| hosted `ubuntu-latest` | 100 | 122 GiB | no row: diagnostic only, output streamed to a discarding sink | n/a | output exceeds the runner's documented 14 GB free disk |
 
 Under the ADR's host rules memory budgets are strict on both hosts; a Linux miss on wall time alone is recorded and
 blocks the default switch, not an opt-in backend. The SF 1 wall budget is 6.4x below the interim reference (193 s) and
@@ -377,14 +382,15 @@ its memory budget is 3.1x below the reference's 4.72 GiB.
 The memory rows hold only for the bounded writer of §7.3; with the existing writer the model gives about 6.5 GiB at 10
 threads.
 
-**Decisions the owner needs to make with the budget rows.**
+**Decisions made with the budget rows (the owner approved the rows as written; decisions 2 and 3 became the discarding-sink
+diagnostic at SF 100 on both hosts, and decision 4 was accepted).**
 
 1. Approve, change or reject each row above.
 2. The SF 100 macOS row writes about 122 GiB; confirm the maintainer host has the free disk, or approve measuring SF 100
    with output streamed to a discarding sink under a documented diagnostic.
 3. Hosted `ubuntu-latest` cannot hold SF 100 output: choose a larger or self-hosted runner, the same discarding-sink
    diagnostic, or no Linux SF 100 row.
-4. Accept the `call_center` literal-NULL divergence (§8) and the optional-versus-required flag difference (§7.4).
+4. Accept the `call_center` literal-NULL divergence (§8) and write `item_i_item_sk` and `item_i_item_id` as required, as the reference does (§7.4).
 
 ## 10. ADR amendment text
 

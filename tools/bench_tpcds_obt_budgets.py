@@ -109,9 +109,10 @@ def run_command(args: argparse.Namespace) -> int:
     out_path = Path(args.json)
     failed = False
     for scale in args.scales:
-        if args.max_load5 is not None:
-            wait_for_quiet_host(args.max_load5, args.wait_minutes)
         for index in range(1, args.runs + 1):
+            # Every run starts on a quiet host: a run raises the 5-minute load, so the next one waits for it to fall.
+            if args.max_load5 is not None:
+                wait_for_quiet_host(args.max_load5, args.wait_minutes)
             print(f"SF {scale} run {index}", file=sys.stderr, flush=True)
             load_before = os.getloadavg()
             try:
@@ -228,7 +229,7 @@ def main() -> int:
     run.add_argument("--scales", type=int, nargs="+", default=[1, 10])
     run.add_argument("--runs", type=int, default=3)
     run.add_argument("--run-offset", type=int, default=0, help="added to the run number, for runs split over several jobs")
-    run.add_argument("--max-load5", type=float, help="wait for the 5-minute load average to fall below this first")
+    run.add_argument("--max-load5", type=float, help="before every run, wait for the 5-minute load average to fall below this")
     run.add_argument("--wait-minutes", type=int, default=30)
     run.set_defaults(handler=run_command)
     report = sub.add_parser("report")

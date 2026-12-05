@@ -13,7 +13,7 @@ commit, unmodified) over them, runs the native generator, and compares:
 At scale factor 10 (`--large`) the output is too big to keep or to compare row by row, so the reference is built once per
 mode for all channels and every subset is compared with the reference rows of its channels: the Parquet files by a
 two-way `EXCEPT ALL` of (channel, sale_id, item_sk, hash of the whole row) -- the key is unique, so two different rows
-can only pass by a 64-bit hash collision -- and the delimited output by the MD5 of every line, with the reference
+can only pass by a 64-bit hash collision -- and the delimited output by the upper 64 bits of the MD5 of every line, with the reference
 exported zstd-compressed and the native output streamed through a pipe, so neither is ever stored uncompressed.
 
 The reference exports both formats from one build: the transformer's `_export_table` is extended to also write the other
@@ -268,27 +268,42 @@ def channel_filter(channels):
     return "channel IN (" + ", ".join(f"'{c}'" for c in channels) + ")"
 
 
+KEYED = "SELECT channel, sale_id, item_sk, hash(t) AS h FROM read_parquet('%s') t"
+
+
+def prepare_reference_tables(con, ref_parquet, ref_zst, formats):
+    """Scans the reference once: the keyed row hashes of the Parquet file, the MD5 of every line of the export."""
+    if "parquet" in formats:
+        con.execute(f"CREATE OR REPLACE TABLE ref_keys AS {KEYED % ref_parquet}")
+    if "dat" in formats:
+        con.execute(
+            "CREATE OR REPLACE TABLE ref_lines AS SELECT split_part(line, '|', 1) AS channel, md5_number_upper(line) AS h "
+            f"FROM read_csv('{ref_zst}', columns={{'line': 'VARCHAR'}}, delim='{chr(1)}', quote='', escape='', "
+            "header=false, strict_mode=false, max_line_size=16777216)"
+        )
+
+
 def compare_parquet_hashed(con, ref, nat, channels):
     """Two-way EXCEPT ALL of (channel, sale_id, item_sk, hash of the row); the key is unique per row."""
     describe = "DESCRIBE SELECT * FROM read_parquet('%s')"
     ref_types = [(r[0], r[1]) for r in con.execute(describe % ref).fetchall()]
     nat_types = [(r[0], r[1]) for r in con.execute(describe % nat).fetchall()]
-    keyed = "SELECT channel, sale_id, item_sk, hash(t) AS h FROM read_parquet('%s') t WHERE " + channel_filter(channels)
-    for name, path in (("ref_keys", ref), ("nat_keys", nat)):
-        con.execute(f"CREATE OR REPLACE TEMP TABLE {name} AS {keyed % path}")
+    wanted = channel_filter(channels)
+    con.execute(f"CREATE OR REPLACE TEMP TABLE nat_keys AS {KEYED % nat}")
     count = lambda sql: con.execute(f"SELECT count(*) FROM ({sql})").fetchone()[0]
+    ref_keys = f"SELECT * FROM ref_keys WHERE {wanted}"
     out = {
         "types_equal": ref_types == nat_types,
         "column_count": len(nat_types),
-        "reference_rows": count("SELECT * FROM ref_keys"),
+        "reference_rows": count(ref_keys),
         "native_rows": count("SELECT * FROM nat_keys"),
-        "forward": count("SELECT * FROM ref_keys EXCEPT ALL SELECT * FROM nat_keys"),
-        "backward": count("SELECT * FROM nat_keys EXCEPT ALL SELECT * FROM ref_keys"),
+        "forward": count(f"{ref_keys} EXCEPT ALL SELECT * FROM nat_keys"),
+        "backward": count(f"SELECT * FROM nat_keys EXCEPT ALL {ref_keys}"),
         "with_returns": con.execute(
             f"SELECT count(*) FROM read_parquet('{nat}') WHERE has_return = 'Y'"
         ).fetchone()[0],
         "reference_with_returns": con.execute(
-            f"SELECT count(*) FROM read_parquet('{ref}') WHERE has_return = 'Y' AND {channel_filter(channels)}"
+            f"SELECT count(*) FROM read_parquet('{ref}') WHERE has_return = 'Y' AND {wanted}"
         ).fetchone()[0],
     }
     if out["forward"] or out["backward"]:
@@ -306,7 +321,6 @@ def compare_parquet_hashed(con, ref, nat, channels):
                 b = con.execute(one % nat).fetchall()
                 if a != b:
                     out["first_difference"]["columns"].append({"column": name, "reference": str(a), "native": str(b)})
-    con.execute("DROP TABLE ref_keys")
     con.execute("DROP TABLE nat_keys")
     return out
 
@@ -326,7 +340,7 @@ def stream_native_dat(benchbox_datagen, scale, out_dir, mode, channels, digest_f
             for line in source:
                 counts["lines"] += 1
                 counts["bytes"] += len(line)
-                sink.write(f"{line[: line.index(b'|')].decode()},{hashlib.md5(line[:-1]).hexdigest()}\n")
+                sink.write(f"{line[: line.index(b'|')].decode()},{int(hashlib.md5(line[:-1]).hexdigest()[:16], 16)}\n")
 
     reader = threading.Thread(target=drain)
     reader.start()
@@ -341,26 +355,20 @@ def stream_native_dat(benchbox_datagen, scale, out_dir, mode, channels, digest_f
     return manifest, time.monotonic() - start, counts
 
 
-def compare_dat_streamed(con, ref_zst, native_digests, channels):
+def compare_dat_streamed(con, native_digests, channels):
     """Two-way EXCEPT ALL of the MD5 of every line, per channel, against the compressed reference export."""
-    ref_lines = (
-        f"SELECT split_part(line, '|', 1) AS channel, md5(line) AS h FROM read_csv('{ref_zst}', "
-        f"columns={{'line': 'VARCHAR'}}, delim='{chr(1)}', quote='', escape='', header=false, strict_mode=false, "
-        "max_line_size=16777216) WHERE split_part(line, '|', 1) IN (" + ", ".join(f"'{c}'" for c in channels) + ")"
-    )
-    con.execute(f"CREATE OR REPLACE TEMP TABLE ref_lines AS {ref_lines}")
     con.execute(
         "CREATE OR REPLACE TEMP TABLE nat_lines AS SELECT * FROM read_csv("
-        f"'{native_digests}', columns={{'channel': 'VARCHAR', 'h': 'VARCHAR'}}, header=false)"
+        f"'{native_digests}', columns={{'channel': 'VARCHAR', 'h': 'UBIGINT'}}, header=false)"
     )
     count = lambda sql: con.execute(f"SELECT count(*) FROM ({sql})").fetchone()[0]
+    ref_lines = f"SELECT * FROM ref_lines WHERE {channel_filter(channels)}"
     out = {
-        "reference_rows": count("SELECT * FROM ref_lines"),
+        "reference_rows": count(ref_lines),
         "native_rows": count("SELECT * FROM nat_lines"),
-        "forward": count("SELECT * FROM ref_lines EXCEPT ALL SELECT * FROM nat_lines"),
-        "backward": count("SELECT * FROM nat_lines EXCEPT ALL SELECT * FROM ref_lines"),
+        "forward": count(f"{ref_lines} EXCEPT ALL SELECT * FROM nat_lines"),
+        "backward": count(f"SELECT * FROM nat_lines EXCEPT ALL {ref_lines}"),
     }
-    con.execute("DROP TABLE ref_lines")
     con.execute("DROP TABLE nat_lines")
     return out
 
@@ -375,6 +383,7 @@ def large_main(args, benchbox_datagen, transformer_class, source_dir, results):
         ref_parquet = ref_dir / f"{TABLE}.parquet"
         ref_zst = ref_dir / f"{TABLE}.dat.zst"
         con = connect(args.work)
+        prepare_reference_tables(con, ref_parquet, ref_zst, args.formats.split(","))
         for channels in subsets(args.subsets):
             label = f"{mode}:{'+'.join(channels)}"
             record = {"mode": mode, "channels": channels, "reference_seconds": ref_seconds, "formats": {}}
@@ -405,7 +414,7 @@ def large_main(args, benchbox_datagen, transformer_class, source_dir, results):
                 shutil.rmtree(nat_dir, ignore_errors=True)
                 digests = args.work / "native-dat.digests"
                 manifest, seconds, counts = stream_native_dat(benchbox_datagen, args.scale, nat_dir, mode, channels, digests)
-                outcome = compare_dat_streamed(con, ref_zst, digests, channels)
+                outcome = compare_dat_streamed(con, digests, channels)
                 ok = (
                     outcome["forward"] == 0
                     and outcome["backward"] == 0
