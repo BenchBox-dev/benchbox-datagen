@@ -475,6 +475,106 @@ impl<W: Write + Send> BoundedParquetWriter<W> {
     }
 }
 
+/// Writes one table as a sequence of Parquet part files of at most `part_row_groups` row groups each, so the
+/// footer metadata a file holds until it is closed stays the same size however large the table is.
+///
+/// Each part is a [`BoundedParquetWriter`] file: its row groups, writer properties, schema, values and provenance are
+/// those of a single-file write; only the file count differs. Parts break on row-group boundaries (a part holds
+/// `part_row_groups * ROW_GROUP_ROWS` rows, the last one the rest), so they depend only on the rows written, never on
+/// `threads` or on how the caller splits its batches. A part is opened by `open` (given its 1-based index) when its
+/// first row arrives, and handed to `close` with its row count the moment it is full or the table ends, so no
+/// finished part stays open. A table with no rows still produces one empty part.
+pub struct PartedParquetWriter<W, R, O, C>
+where
+    W: Write + Send,
+    O: FnMut(usize) -> Result<W, Error>,
+    C: FnMut(W, u64) -> Result<R, Error>,
+{
+    open: O,
+    close: C,
+    schema: SchemaRef,
+    compression: Compression,
+    threads: usize,
+    part_rows: usize,
+    current: Option<BoundedParquetWriter<W>>,
+    current_rows: usize,
+    closed: Vec<R>,
+}
+
+impl<W, R, O, C> PartedParquetWriter<W, R, O, C>
+where
+    W: Write + Send,
+    O: FnMut(usize) -> Result<W, Error>,
+    C: FnMut(W, u64) -> Result<R, Error>,
+{
+    /// `part_row_groups` is the row-group cap of a part and must be at least 1.
+    pub fn new(
+        schema: SchemaRef,
+        compression: Compression,
+        threads: usize,
+        part_row_groups: usize,
+        open: O,
+        close: C,
+    ) -> Self {
+        Self {
+            open,
+            close,
+            schema,
+            compression,
+            threads,
+            part_rows: part_row_groups.max(1) * ROW_GROUP_ROWS,
+            current: None,
+            current_rows: 0,
+            closed: Vec::new(),
+        }
+    }
+
+    pub fn write(&mut self, batch: &RecordBatch) -> Result<(), Error> {
+        let mut offset = 0;
+        while offset < batch.num_rows() {
+            let take = (self.part_rows - self.current_rows).min(batch.num_rows() - offset);
+            self.part()?.write(&batch.slice(offset, take))?;
+            offset += take;
+            self.current_rows += take;
+            if self.current_rows == self.part_rows {
+                self.close_part()?;
+            }
+        }
+        Ok(())
+    }
+
+    fn part(&mut self) -> Result<&mut BoundedParquetWriter<W>, Error> {
+        if self.current.is_none() {
+            let sink = (self.open)(self.closed.len() + 1)?;
+            self.current = Some(BoundedParquetWriter::new(
+                sink,
+                self.schema.clone(),
+                self.compression,
+                self.threads,
+            )?);
+        }
+        Ok(self.current.as_mut().expect("the part was just opened"))
+    }
+
+    fn close_part(&mut self) -> Result<(), Error> {
+        if let Some(writer) = self.current.take() {
+            let (sink, rows) = writer.finish()?;
+            self.closed.push((self.close)(sink, rows)?);
+            self.current_rows = 0;
+        }
+        Ok(())
+    }
+
+    /// Closes the last part and returns what `close` returned for every part, in order.
+    pub fn finish(mut self) -> Result<Vec<R>, Error> {
+        if self.closed.is_empty() && self.current.is_none() {
+            self.part()?;
+        }
+        self.close_part()?;
+        Ok(self.closed)
+    }
+}
+
 /// Runs `task(0..count)` on up to `threads` scoped threads, each claiming the next index, and returns the first
 /// error. With one thread it runs on the caller's.
 fn for_each_parallel(
@@ -745,5 +845,90 @@ mod tests {
             .find(|entry| entry.key == PARQUET_WRITER_KEY)
             .and_then(|entry| entry.value.clone());
         assert_eq!(provenance, Some(parquet_writer_identity()));
+    }
+
+    fn write_parts(
+        total: i64,
+        step: usize,
+        cap: usize,
+        threads: usize,
+    ) -> Vec<(Vec<u8>, u64, Vec<usize>)> {
+        let mut indexes = Vec::new();
+        let mut writer = PartedParquetWriter::new(
+            schema(),
+            Compression::Snappy,
+            threads,
+            cap,
+            |index| {
+                indexes.push(index);
+                Ok(Vec::new())
+            },
+            |bytes, rows| {
+                let groups = read_back(bytes.clone()).1;
+                Ok((bytes, rows, groups))
+            },
+        );
+        for start in (0..total).step_by(step) {
+            writer
+                .write(&batch(start..(start + step as i64).min(total)))
+                .unwrap();
+        }
+        let parts = writer.finish().unwrap();
+        assert_eq!(indexes, (1..=parts.len()).collect::<Vec<_>>());
+        parts
+    }
+
+    #[test]
+    fn parted_writer_breaks_on_row_group_boundaries_whatever_the_threads_and_batches() {
+        let total = (ROW_GROUP_ROWS * 5 + 100) as i64;
+        let parts = write_parts(total, 70_001, 2, 1);
+        let groups: Vec<_> = parts.iter().map(|part| part.2.clone()).collect();
+        assert_eq!(
+            groups,
+            [
+                vec![ROW_GROUP_ROWS; 2],
+                vec![ROW_GROUP_ROWS; 2],
+                vec![ROW_GROUP_ROWS, 100]
+            ]
+        );
+        assert_eq!(
+            parts.iter().map(|part| part.1).collect::<Vec<_>>(),
+            [
+                2 * ROW_GROUP_ROWS as u64,
+                2 * ROW_GROUP_ROWS as u64,
+                ROW_GROUP_ROWS as u64 + 100
+            ]
+        );
+        // The bytes depend on the batches written, as for one file, and not on the threads.
+        for threads in [3, 8] {
+            let other = write_parts(total, 70_001, 2, threads);
+            assert!(other.iter().map(|p| &p.0).eq(parts.iter().map(|p| &p.0)));
+        }
+        // Other batch sizes move no part boundary.
+        for step in [12_345, 400_000] {
+            let other = write_parts(total, step, 2, 2);
+            assert_eq!(
+                other.iter().map(|p| (&p.1, &p.2)).collect::<Vec<_>>(),
+                parts.iter().map(|p| (&p.1, &p.2)).collect::<Vec<_>>()
+            );
+        }
+        let rows: Vec<_> = parts
+            .into_iter()
+            .flat_map(|part| read_back(part.0).0)
+            .collect();
+        let single = write_all(std::iter::once(0..total), Compression::Snappy, 1);
+        assert_eq!(
+            concat_batches(&schema(), &rows).unwrap(),
+            concat_batches(&schema(), &read_back(single).0).unwrap()
+        );
+    }
+
+    #[test]
+    fn parted_writer_opens_no_part_after_an_exact_multiple_and_one_for_an_empty_table() {
+        let exact = write_parts((ROW_GROUP_ROWS * 2) as i64, 50_000, 1, 2);
+        assert_eq!(exact.len(), 2);
+        let empty = write_parts(0, 1, 1, 2);
+        assert_eq!(empty.len(), 1);
+        assert_eq!(empty[0].1, 0);
     }
 }

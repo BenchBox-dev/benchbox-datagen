@@ -13,7 +13,7 @@ commit, unmodified) over them, runs the native generator, and compares:
 At scale factor 10 (`--large`) the output is too big to keep or to compare row by row, so the reference is built once per
 mode for all channels and every subset is compared with the reference rows of its channels: the Parquet files by a
 two-way `EXCEPT ALL` of (channel, sale_id, item_sk, hash of the whole row) -- the key is unique, so two different rows
-can only pass by a 64-bit hash collision -- and the delimited output by the upper 64 bits of the MD5 of every line, with the reference
+can only pass by a 64-bit hash collision -- and the delimited output by the first 64 bits of the MD5 of every line, with the reference
 exported zstd-compressed and the native output streamed through a pipe, so neither is ever stored uncompressed.
 
 The reference exports both formats from one build: the transformer's `_export_table` is extended to also write the other
@@ -107,6 +107,47 @@ def run_native(benchbox_datagen, scale, out_dir, mode, channels, fmt, threads=No
     )
     manifest = json.loads((out_dir / f"{TABLE}_manifest.json").read_text())
     return manifest, time.monotonic() - start
+
+
+ROW_GROUP_ROWS = 122_880
+PART_ROW_GROUPS = 400
+
+
+def check_parts(con, out_dir, manifest):
+    """Each Parquet part on its own: the files on disk are exactly the manifest's, in the library's `.N` naming (or the
+    plain name for one part), each part's rows and row groups are as listed, every part but the last holds exactly
+    PART_ROW_GROUPS full row groups, and the parts add up to the manifest's rows."""
+    listed = manifest["output_files"]
+    names = [entry["file"] for entry in listed]
+    base = manifest["output_file"]
+    expected_names = [base] if len(names) == 1 else [f"{base}.{i}" for i in range(1, len(names) + 1)]
+    on_disk = sorted(p.name for p in out_dir.glob(f"{TABLE}.parquet*"))
+    out = {"files": names, "names_ok": names == expected_names and on_disk == sorted(names), "parts": []}
+    ok = out["names_ok"]
+    for position, entry in enumerate(listed):
+        path = out_dir / entry["file"]
+        rows = con.execute(f"SELECT count(*) FROM read_parquet('{path}')").fetchone()[0]
+        sizes = [
+            r[1]
+            for r in con.execute(
+                f"SELECT DISTINCT row_group_id, row_group_num_rows FROM parquet_metadata('{path}') ORDER BY 1"
+            ).fetchall()
+        ]
+        last = position == len(listed) - 1
+        part_ok = (
+            rows == entry["rows"]
+            and path.stat().st_size == entry["bytes"]
+            and sum(sizes) == rows
+            and all(size == ROW_GROUP_ROWS for size in sizes[:-1])
+            and 0 < sizes[-1] <= ROW_GROUP_ROWS
+            and (len(sizes) <= PART_ROW_GROUPS if last else len(sizes) == PART_ROW_GROUPS)
+        )
+        out["parts"].append({"file": entry["file"], "rows": rows, "row_groups": len(sizes), "pass": bool(part_ok)})
+        ok &= part_ok
+    out["union_rows_ok"] = sum(p["rows"] for p in out["parts"]) == manifest["rows_total"]
+    out["file_size_ok"] = sum(e["bytes"] for e in listed) == manifest["file_size_bytes"]
+    out["pass"] = bool(ok and out["union_rows_ok"] and out["file_size_ok"])
+    return out
 
 
 def connect(work):
@@ -277,7 +318,7 @@ def prepare_reference_tables(con, ref_parquet, ref_zst, formats):
         con.execute(f"CREATE OR REPLACE TABLE ref_keys AS {KEYED % ref_parquet}")
     if "dat" in formats:
         con.execute(
-            "CREATE OR REPLACE TABLE ref_lines AS SELECT split_part(line, '|', 1) AS channel, md5_number_upper(line) AS h "
+            "CREATE OR REPLACE TABLE ref_lines AS SELECT split_part(line, '|', 1) AS channel, left(md5(line), 16) AS h "
             f"FROM read_csv('{ref_zst}', columns={{'line': 'VARCHAR'}}, delim='{chr(1)}', quote='', escape='', "
             "header=false, strict_mode=false, max_line_size=16777216)"
         )
@@ -340,7 +381,7 @@ def stream_native_dat(benchbox_datagen, scale, out_dir, mode, channels, digest_f
             for line in source:
                 counts["lines"] += 1
                 counts["bytes"] += len(line)
-                sink.write(f"{line[: line.index(b'|')].decode()},{int(hashlib.md5(line[:-1]).hexdigest()[:16], 16)}\n")
+                sink.write(f"{line[: line.index(b'|')].decode()},{hashlib.md5(line[:-1]).hexdigest()[:16]}\n")
 
     reader = threading.Thread(target=drain)
     reader.start()
@@ -359,7 +400,7 @@ def compare_dat_streamed(con, native_digests, channels):
     """Two-way EXCEPT ALL of the MD5 of every line, per channel, against the compressed reference export."""
     con.execute(
         "CREATE OR REPLACE TEMP TABLE nat_lines AS SELECT * FROM read_csv("
-        f"'{native_digests}', columns={{'channel': 'VARCHAR', 'h': 'UBIGINT'}}, header=false)"
+        f"'{native_digests}', columns={{'channel': 'VARCHAR', 'h': 'VARCHAR'}}, header=false)"
     )
     count = lambda sql: con.execute(f"SELECT count(*) FROM ({sql})").fetchone()[0]
     ref_lines = f"SELECT * FROM ref_lines WHERE {channel_filter(channels)}"
@@ -392,7 +433,9 @@ def large_main(args, benchbox_datagen, transformer_class, source_dir, results):
                 nat_dir = args.work / "native"
                 shutil.rmtree(nat_dir, ignore_errors=True)
                 manifest, seconds = run_native(benchbox_datagen, args.scale, nat_dir, mode, channels, "parquet")
-                outcome = compare_parquet_hashed(con, ref_parquet, nat_dir / f"{TABLE}.parquet", channels)
+                # The union of the parts: the glob matches the plain name of one part or every `.N` part.
+                outcome = compare_parquet_hashed(con, ref_parquet, nat_dir / f"{TABLE}.parquet*", channels)
+                outcome["parts"] = check_parts(con, nat_dir, manifest)
                 ok = (
                     outcome["types_equal"]
                     and outcome["forward"] == 0
@@ -402,6 +445,7 @@ def large_main(args, benchbox_datagen, transformer_class, source_dir, results):
                     and manifest["rows_total"] == sum(expected_by_channel.values())
                     and manifest["rows_with_returns"] == outcome["reference_with_returns"] == outcome["with_returns"]
                     and manifest["column_count"] == reference_manifest["column_count"]
+                    and outcome["parts"]["pass"]
                 )
                 outcome.update(native_seconds=seconds)
                 outcome["pass"] = bool(ok)
@@ -550,6 +594,9 @@ def main():
                     if not (fmt == "dat" and k == "output_format")
                 }
                 ok &= not outcome["manifest_differences"]
+                if fmt == "parquet":
+                    outcome["parts"] = check_parts(con, native_dir, manifest)
+                    ok &= outcome["parts"]["pass"]
                 outcome["pass"] = ok
                 record["formats"][fmt] = outcome
                 failed |= not ok

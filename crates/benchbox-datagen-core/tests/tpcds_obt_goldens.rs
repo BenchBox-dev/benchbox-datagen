@@ -131,5 +131,10 @@ fn the_native_delimited_output_is_the_reference_export_in_both_modes() {
             manifest["rows_with_returns"], golden["rows_with_returns"],
             "{mode}"
         );
+        assert_eq!(
+            manifest["output_files"][0]["rows"], golden["rows_total"],
+            "{mode}"
+        );
+        assert_eq!(manifest["output_files"][0]["bytes"], native.len(), "{mode}");
     }
 }

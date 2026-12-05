@@ -14,11 +14,11 @@ mod text;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::num::NonZeroUsize;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::str::FromStr;
 use std::sync::atomic::AtomicBool;
 
-use benchbox_datagen_writers::{BoundedParquetWriter, Compression, Error as WriterError};
+use benchbox_datagen_writers::{Compression, Error as WriterError, PartedParquetWriter};
 
 use self::dims::Dimensions;
 use self::job::{Chunk, Context, Data};
@@ -34,6 +34,10 @@ pub const OBT_TABLE_NAME: &str = "tpcds_sales_returns_obt";
 const DEFAULT_MODE: &str = "full";
 /// Source rows (tickets or orders) per job; independent of the thread count so output is too.
 const CHUNK_SOURCE_ROWS: u64 = 250;
+/// Row groups per Parquet part file. A file holds its per-row-group column metadata (about 1.1 MB for the 715
+/// columns) until its footer is written, so capping the groups per file keeps that, and the peak memory, flat at every
+/// scale factor. Parts break at this many whole row groups, never by thread count.
+const PART_ROW_GROUPS: usize = 400;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -120,6 +124,17 @@ struct Sink {
     bytes: u64,
 }
 
+impl Sink {
+    fn create(path: &Path, discard: bool) -> io::Result<Self> {
+        let file = if discard {
+            None
+        } else {
+            Some(BufWriter::with_capacity(1 << 20, File::create(path)?))
+        };
+        Ok(Self { file, bytes: 0 })
+    }
+}
+
 impl Write for Sink {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.bytes += buf.len() as u64;
@@ -137,8 +152,17 @@ impl Write for Sink {
     }
 }
 
+/// What a finished data file holds.
+struct Part {
+    rows: u64,
+    bytes: u64,
+}
+
+type OpenPart = Box<dyn FnMut(usize) -> Result<Sink, WriterError>>;
+type ClosePart = Box<dyn FnMut(Sink, u64) -> Result<Part, WriterError>>;
+
 enum Output {
-    Parquet(Box<BoundedParquetWriter<Sink>>),
+    Parquet(Box<PartedParquetWriter<Sink, Part, OpenPart, ClosePart>>),
     Delimited(Sink),
 }
 
@@ -148,8 +172,10 @@ struct ChannelTotals {
     with_returns: u64,
 }
 
-/// Generates the OBT under `output_dir`: the data file `tpcds_sales_returns_obt.parquet` (or `.dat`) and
-/// `tpcds_sales_returns_obt_manifest.json`. The content does not depend on `threads`.
+/// Generates the OBT under `output_dir`: `tpcds_sales_returns_obt.dat`, or the Parquet file
+/// `tpcds_sales_returns_obt.parquet` (written as `.parquet.1`, `.parquet.2`, ... of [`PART_ROW_GROUPS`] row groups
+/// each when it needs more than one file), and `tpcds_sales_returns_obt_manifest.json`. The content and the part
+/// boundaries do not depend on `threads`.
 pub(crate) fn write(
     scale_factor: f64,
     output_dir: &Path,
@@ -214,21 +240,12 @@ pub(crate) fn write(
     }
 
     let data_name = format!("{OBT_TABLE_NAME}.{}", options.format.name());
-    let data_path: PathBuf = output_dir.join(&data_name);
     let manifest_path = output_dir.join(format!("{OBT_TABLE_NAME}_manifest.json"));
-    let sink = if options.discard_output {
-        Sink {
-            file: None,
-            bytes: 0,
-        }
-    } else {
+    if !options.discard_output {
         fs::create_dir_all(output_dir).map_err(|error| io_error(output_dir, error))?;
-        let file = File::create(&data_path).map_err(|error| io_error(&data_path, error))?;
-        Sink {
-            file: Some(BufWriter::with_capacity(1 << 20, file)),
-            bytes: 0,
-        }
-    };
+        // A run writes the whole table, so the parts of an earlier, larger run must not survive beside it.
+        remove_outputs(output_dir, &data_name);
+    }
     let result = generate(
         &plan,
         &dims,
@@ -236,26 +253,48 @@ pub(crate) fn write(
         options,
         &requested,
         &chunks,
-        sink,
+        output_dir,
+        &data_name,
         threads,
         cancel,
-        &data_path,
     );
-    let (rows, totals, bytes, coverage) = match result {
+    let (parts, totals, coverage) = match result {
         Ok(done) => done,
         Err(error) => {
             if !options.discard_output {
-                let _ = fs::remove_file(&data_path);
+                remove_outputs(output_dir, &data_name);
             }
             return Err(error);
         }
     };
 
-    let mut files = vec![SourceFile {
-        path: data_name.clone().into(),
-        rows,
-        bytes,
-    }];
+    // One part keeps the plain name; several are `<name>.1`, `<name>.2`, ... as the library names the parts of
+    // every other split table.
+    let single = parts.len() == 1;
+    if single && options.format == ObtFormat::Parquet && !options.discard_output {
+        let (first, plain) = (
+            output_dir.join(part_name(&data_name, 1)),
+            output_dir.join(&data_name),
+        );
+        if let Err(error) = fs::rename(&first, &plain) {
+            remove_outputs(output_dir, &data_name);
+            return Err(io_error(&plain, error));
+        }
+    }
+    let mut files: Vec<SourceFile> = parts
+        .iter()
+        .enumerate()
+        .map(|(index, part)| SourceFile {
+            path: if single {
+                data_name.clone()
+            } else {
+                part_name(&data_name, index + 1)
+            }
+            .into(),
+            rows: part.rows,
+            bytes: part.bytes,
+        })
+        .collect();
     if !options.discard_output {
         let manifest = manifest(
             &plan,
@@ -264,7 +303,7 @@ pub(crate) fn write(
             scale_factor,
             options,
             &data_name,
-            bytes,
+            &files,
             &totals,
             &coverage,
         );
@@ -276,6 +315,21 @@ pub(crate) fn write(
         });
     }
     Ok(files)
+}
+
+/// The name of part `index` (1-based) of a table written as several files.
+fn part_name(data_name: &str, index: usize) -> String {
+    format!("{data_name}.{index}")
+}
+
+/// Removes the data file of a table and every numbered part of it.
+fn remove_outputs(dir: &Path, data_name: &str) {
+    let _ = fs::remove_file(dir.join(data_name));
+    for index in 1.. {
+        if fs::remove_file(dir.join(part_name(data_name, index))).is_err() {
+            break;
+        }
+    }
 }
 
 struct CoverageReport {
@@ -292,11 +346,11 @@ fn generate(
     options: &TpcdsObtOptions,
     requested: &[usize],
     chunks: &[Chunk],
-    sink: Sink,
+    output_dir: &Path,
+    data_name: &str,
     threads: usize,
     cancel: &AtomicBool,
-    data_path: &Path,
-) -> Result<(u64, [ChannelTotals; 3], u64, CoverageReport), Error> {
+) -> Result<(Vec<Part>, [ChannelTotals; 3], CoverageReport), Error> {
     let schema = plan.schema(dims);
     let context = Context {
         plan,
@@ -305,12 +359,33 @@ fn generate(
         scale_factor,
         delimited: options.format == ObtFormat::Delimited,
     };
+    let data_path = output_dir.join(data_name);
+    let discard = options.discard_output;
     let mut output = match options.format {
-        ObtFormat::Parquet => Output::Parquet(Box::new(
-            BoundedParquetWriter::new(sink, schema, options.compression, threads)
-                .map_err(|error| writer_error(data_path, error))?,
-        )),
-        ObtFormat::Delimited => Output::Delimited(sink),
+        ObtFormat::Parquet => {
+            let (dir, name) = (output_dir.to_owned(), data_name.to_owned());
+            let open: OpenPart = Box::new(move |index| {
+                Sink::create(&dir.join(part_name(&name, index)), discard).map_err(WriterError::Io)
+            });
+            let close: ClosePart = Box::new(|mut sink, rows| {
+                sink.flush()?;
+                Ok(Part {
+                    rows,
+                    bytes: sink.bytes,
+                })
+            });
+            Output::Parquet(Box::new(PartedParquetWriter::new(
+                schema,
+                options.compression,
+                threads,
+                PART_ROW_GROUPS,
+                open,
+                close,
+            )))
+        }
+        ObtFormat::Delimited => Output::Delimited(
+            Sink::create(&data_path, discard).map_err(|error| io_error(&data_path, error))?,
+        ),
     };
     let mut totals = [ChannelTotals::default(); 3];
     let dates = dims.table(plan.coverage.date_dim);
@@ -339,21 +414,26 @@ fn generate(
             match (&mut output, done.data) {
                 (Output::Parquet(writer), Data::Batch(batch)) => writer
                     .write(&batch)
-                    .map_err(|error| writer_error(data_path, error)),
+                    .map_err(|error| writer_error(&data_path, error)),
                 (Output::Delimited(sink), Data::Text(bytes)) => sink
                     .write_all(&bytes)
-                    .map_err(|error| io_error(data_path, error)),
+                    .map_err(|error| io_error(&data_path, error)),
                 _ => unreachable!("jobs build the data of the output format"),
             }
         },
     )?;
-    let (mut sink, rows) = match output {
+    let parts = match output {
         Output::Parquet(writer) => writer
             .finish()
-            .map_err(|error| writer_error(data_path, error))?,
-        Output::Delimited(sink) => (sink, totals.iter().map(|channel| channel.rows).sum()),
+            .map_err(|error| writer_error(&data_path, error))?,
+        Output::Delimited(mut sink) => {
+            sink.flush().map_err(|error| io_error(&data_path, error))?;
+            vec![Part {
+                rows: totals.iter().map(|channel| channel.rows).sum(),
+                bytes: sink.bytes,
+            }]
+        }
     };
-    sink.flush().map_err(|error| io_error(data_path, error))?;
     let coverage = check_coverage(
         plan,
         dims,
@@ -363,7 +443,7 @@ fn generate(
         &options.dimension_mode,
         scale_factor,
     )?;
-    Ok((rows, totals, sink.bytes, coverage))
+    Ok((parts, totals, coverage))
 }
 
 /// Days of the sold-date window with no sale and items that never sell, which break the coverage the TPC-DS OBT
@@ -438,7 +518,7 @@ fn manifest(
     scale_factor: f64,
     options: &TpcdsObtOptions,
     data_name: &str,
-    bytes: u64,
+    files: &[SourceFile],
     totals: &[ChannelTotals; 3],
     coverage: &CoverageReport,
 ) -> String {
@@ -476,8 +556,23 @@ fn manifest(
     );
     let rows_total: u64 = requested.iter().map(|&c| totals[c].rows).sum();
     let with_returns: u64 = requested.iter().map(|&c| totals[c].with_returns).sum();
+    let bytes: u64 = files.iter().map(|file| file.bytes).sum();
+    let output_files = list(
+        files
+            .iter()
+            .map(|file| {
+                format!(
+                    "{{\n      \"file\": \"{}\",\n      \"rows\": {},\n      \"bytes\": {}\n    }}",
+                    file.path.display(),
+                    file.rows,
+                    file.bytes
+                )
+            })
+            .collect(),
+        "  ",
+    );
     format!(
-        "{{\n  \"table\": \"{OBT_TABLE_NAME}\",\n  \"mode\": \"{mode}\",\n  \"channels\": {channels},\n  \"column_count\": {},\n  \"rows_total\": {rows_total},\n  \"rows_by_channel\": {by_channel},\n  \"rows_with_returns\": {with_returns},\n  \"output_file\": \"{data_name}\",\n  \"output_format\": \"{}\",\n  \"file_size_bytes\": {bytes},\n  \"scale_factor\": {scale_factor:?},\n  \"coverage\": {{\n    \"sold_date_range\": {range},\n    \"missing_sold_dates\": {},\n    \"missing_items\": {},\n    \"enforced\": {}\n  }}\n}}",
+        "{{\n  \"table\": \"{OBT_TABLE_NAME}\",\n  \"mode\": \"{mode}\",\n  \"channels\": {channels},\n  \"column_count\": {},\n  \"rows_total\": {rows_total},\n  \"rows_by_channel\": {by_channel},\n  \"rows_with_returns\": {with_returns},\n  \"output_file\": \"{data_name}\",\n  \"output_format\": \"{}\",\n  \"output_files\": {output_files},\n  \"file_size_bytes\": {bytes},\n  \"scale_factor\": {scale_factor:?},\n  \"coverage\": {{\n    \"sold_date_range\": {range},\n    \"missing_sold_dates\": {},\n    \"missing_items\": {},\n    \"enforced\": {}\n  }}\n}}",
         plan.columns.len(),
         options.format.name(),
         coverage.missing_dates,

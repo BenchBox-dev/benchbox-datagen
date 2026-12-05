@@ -35,6 +35,9 @@ def test_parquet_has_the_columns_types_and_row_counts_of_the_reference(tmp_path,
     assert manifest["column_count"] == columns
     assert manifest["rows_by_channel"] == expected["rows_by_channel"]
     assert manifest["output_file"] == f"{TABLE}.parquet"
+    assert manifest["output_files"] == [{"file": f"{TABLE}.parquet", "rows": stats[0].rows, "bytes": stats[0].bytes}]
+    assert manifest["file_size_bytes"] == stats[0].bytes
+    assert not list(tmp_path.glob(f"{TABLE}.parquet.*"))
 
 
 def test_channels_select_and_order_the_rows(tmp_path):

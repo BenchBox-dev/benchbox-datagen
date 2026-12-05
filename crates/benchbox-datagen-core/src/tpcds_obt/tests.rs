@@ -92,3 +92,57 @@ fn item_columns_are_required_where_the_item_table_has_no_null_as_in_the_referenc
     assert!(!required("item_i_rec_end_date"));
     assert!(!required("store_s_store_sk"));
 }
+
+#[test]
+fn a_table_that_fits_one_part_keeps_the_plain_name_and_the_manifest_lists_it() {
+    for format in [ObtFormat::Parquet, ObtFormat::Delimited] {
+        let options = TpcdsObtOptions {
+            dimension_mode: "minimal".to_owned(),
+            format,
+            ..TpcdsObtOptions::default()
+        };
+        let (dir, files) = generate(0.01, &options, 2);
+        let name = format!("{OBT_TABLE_NAME}.{}", format.name());
+        assert_eq!(
+            files
+                .iter()
+                .map(|file| file.path.to_str().unwrap())
+                .collect::<Vec<_>>(),
+            [name.as_str(), "tpcds_sales_returns_obt_manifest.json"]
+        );
+        assert_eq!(
+            files[0].bytes,
+            fs::metadata(dir.path().join(&name)).unwrap().len()
+        );
+        assert!(!dir.path().join(part_name(&name, 1)).exists());
+        let manifest: serde_json::Value = serde_json::from_slice(
+            &fs::read(dir.path().join(format!("{OBT_TABLE_NAME}_manifest.json"))).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(manifest["output_file"], name);
+        assert_eq!(manifest["file_size_bytes"], files[0].bytes);
+        assert_eq!(
+            manifest["output_files"],
+            serde_json::json!([{"file": name, "rows": files[0].rows, "bytes": files[0].bytes}])
+        );
+    }
+}
+
+#[test]
+fn parts_of_an_earlier_run_do_not_survive_a_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = format!("{OBT_TABLE_NAME}.parquet");
+    for index in 1..=3 {
+        fs::write(dir.path().join(part_name(&name, index)), b"stale").unwrap();
+    }
+    let options = TpcdsObtOptions {
+        dimension_mode: "minimal".to_owned(),
+        channels: vec!["web".to_owned()],
+        ..TpcdsObtOptions::default()
+    };
+    write(0.01, dir.path(), &options, 2, &AtomicBool::new(false)).unwrap();
+    assert!(dir.path().join(&name).exists());
+    for index in 1..=3 {
+        assert!(!dir.path().join(part_name(&name, index)).exists());
+    }
+}

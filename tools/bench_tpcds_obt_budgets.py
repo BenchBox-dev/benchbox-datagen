@@ -46,7 +46,11 @@ wall = time.monotonic() - start
 peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 if sys.platform != "darwin":
     peak *= 1024
-print(json.dumps({"api_wall_s": wall, "rusage_peak_rss_mib": peak / (1 << 20), "rows": stats[0].rows, "bytes": stats[0].bytes}))
+parts = [{"file": str(s.path), "rows": s.rows, "bytes": s.bytes} for s in stats if not str(s.path).endswith(".json")]
+print(json.dumps({
+    "api_wall_s": wall, "rusage_peak_rss_mib": peak / (1 << 20), "parts": parts,
+    "rows": sum(p["rows"] for p in parts), "bytes": sum(p["bytes"] for p in parts),
+}))
 """
 
 
@@ -170,19 +174,19 @@ def report_command(args: argparse.Namespace) -> int:
         "",
         "### Every run",
         "",
-        "| Host | SF | Run | Wall s | Max RSS MiB | Load5 before / after | Rows | Output GiB |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Host | SF | Run | Wall s | Max RSS MiB | Load5 before / after | Rows | Parts | Output GiB |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for data in files:
         for run in sorted(data["runs"], key=lambda r: (r["scale"], r["run"])):
             if "failed" in run:
                 reason = run["failed"].replace("\n", " ").replace("|", "/")[:200]
-                lines.append(f"| {data['host']['class']} | {run['scale']} | {run['run']} | FAILED: {reason} | | | | |")
+                lines.append(f"| {data['host']['class']} | {run['scale']} | {run['run']} | FAILED: {reason} | | | | | |")
                 continue
             lines.append(
                 f"| {data['host']['class']} | {run['scale']} | {run['run']} | {run['wall_s']:.2f} | "
                 f"{run['max_rss_bytes'] / MIB:.0f} | {run['loadavg_before'][1]:.2f} / {run['loadavg_after'][1]:.2f} | "
-                f"{run['rows']} | {run['bytes'] / (1 << 30):.2f} |"
+                f"{run['rows']} | {len(run['parts'])} | {run['bytes'] / (1 << 30):.2f} |"
             )
     lines += [
         "",

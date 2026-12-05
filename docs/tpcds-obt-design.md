@@ -249,7 +249,8 @@ fixed row count, §7).
 
 The reference writes `tpcds_sales_returns_obt_manifest.json` beside the data (`transformer.py:294-327`) with `table`,
 `mode`, `channels`, `column_count`, `rows_total`, `rows_by_channel`, `rows_with_returns`, `output_file`,
-`output_format`, `file_size_bytes`, `scale_factor` and `coverage`. The native build writes the same fields.
+`output_format`, `file_size_bytes`, `scale_factor` and `coverage`. The native build writes the same fields and adds
+`output_files`, the data files with their rows and bytes (one entry unless the Parquet output has several parts, §7.3).
 
 Coverage (`transformer.py:132-170`) counts days in 1998-01-01..2002-12-31 with no sale and `item` rows (every revision)
 that never appear as `item_sk`; it raises when all three channels, `full` mode and scale factor >= 1 (or unspecified)
@@ -264,10 +265,11 @@ with the same message, before the manifest is written.
 Peak resident memory is independent of the scale factor except through the dimension tables:
 
 ```
-peak = 1.3 x D(SF) + W + G + B
+peak = 1.3 x D(SF) + W + G + M + B
 D(SF) = 147 / 257 / 603 MiB                      (section 4.2)
 W     = window x chunk_rows x bytes_per_row      window = workers + 2
 G     = open row group's compressed column state, ~30 MiB per group (1,235 MB of compressed column data / 41 groups at SF 1)
+M     = column metadata of the closed row groups of the open part file, ~1.1 MB per group, at most 400 groups (§7.3)
 B     = process and allocator baseline, ~50 MiB [INFERENCE]
 ```
 
@@ -300,6 +302,18 @@ the jobs' outputs, whose boundaries are fixed by the chunk constant and the data
 every thread count; the bytes would change with the chunk constant. A test asserts that the values, row groups, schema and
 provenance equal those of `ParquetTableWriter` for the same rows and that the bytes do not depend on the thread count.
 
+**Part files.** A Parquet file keeps the column metadata of every row group (about 1.1 MB per group for 715 columns)
+until its footer is written, so a single file at SF 100 (about 4,100 row groups) holds several GiB of metadata. The
+OBT is therefore written as part files of at most 400 row groups (49,152,000 rows, about 440 MB of metadata) each:
+`PartedParquetWriter` opens a `BoundedParquetWriter` per part, breaks the part after exactly 400 whole row groups and
+writes the footer and releases the metadata before the next part opens. The row groups (122,880 rows), column
+statistics, writer properties, schema, values and provenance are unchanged; only the file count differs, so resident
+memory no longer grows with the scale factor. A part holds a fixed number of row groups of a row sequence that does not
+depend on the thread count, so the parts and their bytes are identical at every thread count. A table that fits one
+part (SF 1 and below) keeps the plain name `tpcds_sales_returns_obt.parquet`. The delimited output stays one file. The
+manifest lists every file in `output_files` (name, rows, bytes); `output_file` names the table and `file_size_bytes` is
+the sum.
+
 ### 7.4 Types and formatting
 
 | OBT type | Arrow | Parquet | Delimited |
@@ -326,6 +340,8 @@ library's existing writer properties (Snappy default, `benchbox-datagen-<major>`
 
 The output file and manifest keep the reference names: `tpcds_sales_returns_obt.parquet` (or `.dat`) and
 `tpcds_sales_returns_obt_manifest.json`.
+A table that needs more than one Parquet part (above 49,152,000 rows, so SF 10 and up) names the parts
+`tpcds_sales_returns_obt.parquet.1`, `.2`, ... as the library names the parts of every other split table (§7.3).
 
 ## 8. Verification plan
 
