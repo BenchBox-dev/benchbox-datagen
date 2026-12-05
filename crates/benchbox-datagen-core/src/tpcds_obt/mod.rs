@@ -243,8 +243,9 @@ pub(crate) fn write(
     let manifest_path = output_dir.join(format!("{OBT_TABLE_NAME}_manifest.json"));
     if !options.discard_output {
         fs::create_dir_all(output_dir).map_err(|error| io_error(output_dir, error))?;
-        // A run writes the whole table, so the parts of an earlier, larger run must not survive beside it.
-        remove_outputs(output_dir, &data_name);
+        // The numbered parts of an earlier, larger run must not survive beside this one. The plain file is left
+        // alone: creating it truncates it, and it may be a named pipe a caller reads the delimited output from.
+        remove_parts(output_dir, &data_name);
     }
     let result = generate(
         &plan,
@@ -271,14 +272,16 @@ pub(crate) fn write(
     // One part keeps the plain name; several are `<name>.1`, `<name>.2`, ... as the library names the parts of
     // every other split table.
     let single = parts.len() == 1;
-    if single && options.format == ObtFormat::Parquet && !options.discard_output {
-        let (first, plain) = (
-            output_dir.join(part_name(&data_name, 1)),
-            output_dir.join(&data_name),
-        );
-        if let Err(error) = fs::rename(&first, &plain) {
-            remove_outputs(output_dir, &data_name);
-            return Err(io_error(&plain, error));
+    if options.format == ObtFormat::Parquet && !options.discard_output {
+        let plain = output_dir.join(&data_name);
+        if single {
+            if let Err(error) = fs::rename(output_dir.join(part_name(&data_name, 1)), &plain) {
+                remove_outputs(output_dir, &data_name);
+                return Err(io_error(&plain, error));
+            }
+        } else {
+            // The plain name of an earlier single-part run must not survive beside the parts.
+            let _ = fs::remove_file(&plain);
         }
     }
     let mut files: Vec<SourceFile> = parts
@@ -322,14 +325,19 @@ fn part_name(data_name: &str, index: usize) -> String {
     format!("{data_name}.{index}")
 }
 
-/// Removes the data file of a table and every numbered part of it.
-fn remove_outputs(dir: &Path, data_name: &str) {
-    let _ = fs::remove_file(dir.join(data_name));
+/// Removes every numbered part of a table.
+fn remove_parts(dir: &Path, data_name: &str) {
     for index in 1.. {
         if fs::remove_file(dir.join(part_name(data_name, index))).is_err() {
             break;
         }
     }
+}
+
+/// Removes the data file of a table and every numbered part of it.
+fn remove_outputs(dir: &Path, data_name: &str) {
+    let _ = fs::remove_file(dir.join(data_name));
+    remove_parts(dir, data_name);
 }
 
 struct CoverageReport {
