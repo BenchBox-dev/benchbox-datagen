@@ -1,14 +1,15 @@
 # TPC-DS OBT: generating `tpcds_sales_returns_obt` directly
 
 This note specifies how `benchbox-datagen` produces BenchBox's TPC-DS one-big-table (OBT) without a join engine, and
-records the budget rows and ADR text proposed for owner approval. The column-level specification is
+records the budget rows and ADR text. The generator in `crates/benchbox-datagen-core/src/tpcds_obt` implements it. The
+column-level specification is
 `crates/benchbox-datagen-core/src/tpcds_obt/spec.json`; the column and type snapshot it is tested against is
 `crates/benchbox-datagen-core/src/tpcds_obt/schema_snapshot.txt`; `crates/benchbox-datagen-core/tests/tpcds_obt_spec.rs`
 asserts that the two agree in both dimension modes and that every source the spec names exists in the library's TPC-DS
 schema.
 
-Nothing here is implemented yet. Figures marked *derived* come from arithmetic on recorded numbers, not from a
-measurement of an OBT generator; `[INFERENCE]` marks a claim that no run has confirmed.
+Figures marked *derived* come from arithmetic on recorded numbers, not from a measurement of an OBT generator;
+`[INFERENCE]` marks a claim that no run has confirmed. Section 11 records what the implementation measured.
 
 ## 1. Reference
 
@@ -284,17 +285,19 @@ is about 543 MiB of Arrow, so the writer alone would hold roughly `(threads + 2)
 ### 7.3 Bounded OBT writer
 
 The ADR already approves a bounded-memory writer provided it does not change values, schema, the 122,880-row row-group
-layout or the writer provenance. The OBT writer keeps all of those and bounds memory differently: it opens one row group
-at a time through `ArrowRowGroupWriterFactory::create_column_writers`, feeds each arriving job batch to the per-column
-writers (leaf arrays from `compute_leaves`, columns spread across the thread pool), splits a batch at the 122,880-row
-boundary with a zero-copy slice, and closes the group when it is full. Only the compressed pages of the open group
-(about 30 MiB) and the in-flight job batches are resident. This is the multi-batch use of `ArrowColumnWriter` that the
-`parquet` crate documents for parallel writing. Compression and encoding stay parallel across columns instead of
-across row groups. Parquet bytes depend only on the per-column value sequence and the fixed batch sizes, so they are
-the same at every thread count.
+layout or the writer provenance. `BoundedParquetWriter` (`benchbox-datagen-writers`) keeps all of those and bounds memory
+differently: it opens one row group at a time through `ArrowRowGroupWriterFactory::create_column_writers`, feeds each
+arriving job batch to the per-column writers (leaf arrays from `compute_leaves`, columns spread across scoped threads),
+splits a batch at the 122,880-row boundary with a zero-copy slice, and closes the group when it is full. Only the
+compressed pages of the open group (about 30 MiB) and the in-flight job batches are resident. This is the multi-batch use
+of `ArrowColumnWriter` that the `parquet` crate documents for parallel writing. Compression and encoding stay parallel
+across columns instead of across row groups.
 
-The generator task must confirm that page layout is stable when the feed granularity is the fixed chunk size; if it is
-not, a fixed re-chunking (a constant, thread-independent feed size) restores it.
+Page boundaries follow the sequence of batches fed to a column writer: the `parquet` crate checks the page limits after
+each mini-batch of a `write` call, and the mini-batch length depends on the column's level representation. The batches are
+the jobs' outputs, whose boundaries are fixed by the chunk constant and the data, so the same rows give the same bytes at
+every thread count; the bytes would change with the chunk constant. A test asserts that the values, row groups, schema and
+provenance equal those of `ParquetTableWriter` for the same rows and that the bytes do not depend on the thread count.
 
 ### 7.4 Types and formatting
 
@@ -306,14 +309,18 @@ not, a fixed re-chunking (a constant, thread-independent feed size) restores it.
 | `DATE` | `Date32` | `INT32 DATE` | `YYYY-MM-DD` |
 
 Counts in full mode: 304 `INTEGER`, 247 `CHAR`, 98 `VARCHAR`, 45 `DECIMAL`, 21 `DATE` (715); in minimal mode 176, 144,
-54, 37 and 13 (424). Field nullability follows the snapshot: four columns are `NOT NULL` (`channel`, `sale_id`,
-`item_sk`, `has_return`), all others are nullable. The reference Parquet file written by DuckDB also marks
-`item_i_item_sk` and `item_i_item_id` as required (a join-elimination artefact); the native file writes them as
-optional, as `schema.py` declares. This differs in a repetition flag only, not in a value or a type.
+54, 37 and 13 (424). Four columns are `NOT NULL` (`channel`, `sale_id`, `item_sk`, `has_return`), as the snapshot says.
+The reference Parquet file written by DuckDB also marks a column of the item role as required when the `item` table has
+no NULL in it [INFERENCE: DuckDB keeps the column statistics through a join it proves always matches]. `item_i_item_sk` and
+`item_i_item_id` never have one, so they are required at every scale; at a small scale a column such as `item_i_brand`
+may have none too (at scale factor 0.01 the reference marks 19 more item columns required). The native build writes the
+same flags: it marks an item-role column required exactly when its item table has no NULL there. DuckDB also annotates
+`INT32` columns with the legacy `INT_32` converted type, which the Arrow writer omits; it is the same logical type.
 
 The delimited output matches the reference's `COPY ... (DELIMITER '|', HEADER FALSE, NULL '')`: no header, no trailing
-delimiter, empty field for NULL. No TPC-DS text field is known to contain `|`, a double quote or a line break; the
-generator task asserts this at SF 1 and, if a field needed quoting, applies DuckDB's quoting rule. Parquet uses the
+delimiter, empty field for NULL. DuckDB (2.0.1, the version BenchBox pins) quotes a text value that contains the
+delimiter, a double quote, a line break or `#`, and writes an empty string as `""`; the native writer does the same
+(`#` occurs in item brands such as `amalgedu pack #2`). Parquet uses the
 library's existing writer properties (Snappy default, `benchbox-datagen-<major>` provenance).
 
 The output file and manifest keep the reference names: `tpcds_sales_returns_obt.parquet` (or `.dat`) and
