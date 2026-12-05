@@ -3,6 +3,7 @@ from os import PathLike
 from typing import Literal, final, overload
 
 Options = dict[str, bool | float | int | str]
+ObtOptions = dict[str, bool | str | Sequence[str]]
 
 __version__: str
 
@@ -55,11 +56,20 @@ def write_refresh(
     sets: int = 1,
     rng_seed: int | None = None,
 ) -> list[FileStat]: ...
+@overload
 def write_source_files(
     benchmark: Literal["tpcdi"],
     scale_factor: float,
     output_dir: str | PathLike[str],
     threads: int | None = None,
+) -> list[FileStat]: ...
+@overload
+def write_source_files(
+    benchmark: Literal["tpcds_obt"],
+    scale_factor: float,
+    output_dir: str | PathLike[str],
+    threads: int | None = None,
+    options: ObtOptions | None = None,
 ) -> list[FileStat]: ...
 @overload
 def generate_query(
