@@ -10,6 +10,12 @@ commit, unmodified) over them, runs the native generator, and compares:
 * Delimited: a two-way `EXCEPT ALL` of the MD5 of every line (a line is a row, so equal multisets of line digests are
   equal multisets of rows, byte for byte), and at small scale also the field-by-field `EXCEPT ALL` of the parsed rows.
 
+At scale factor 10 (`--large`) the output is too big to keep or to compare row by row, so the reference is built once per
+mode for all channels and every subset is compared with the reference rows of its channels: the Parquet files by a
+two-way `EXCEPT ALL` of (channel, sale_id, item_sk, hash of the whole row) -- the key is unique, so two different rows
+can only pass by a 64-bit hash collision -- and the delimited output by the MD5 of every line, with the reference
+exported zstd-compressed and the native output streamed through a pipe, so neither is ever stored uncompressed.
+
 The reference exports both formats from one build: the transformer's `_export_table` is extended to also write the other
 format, everything else runs as shipped. A difference stops the run after naming the column, channel and first row.
 
@@ -54,7 +60,7 @@ def snapshot_columns(mode):
     return columns
 
 
-def load_reference(benchbox):
+def load_reference(benchbox, large=False):
     sys.path.insert(0, str(benchbox))
     import benchbox.core.tpcds_obt.etl.transformer as transformer
 
@@ -70,6 +76,14 @@ def load_reference(benchbox):
 
         def _export_table(self, conn, output_path, output_format):
             super()._export_table(conn, output_path, output_format)
+            if large:
+                # The reference's own COPY, with its output compressed.
+                target = output_path.with_suffix(".dat.zst")
+                conn.execute(
+                    f"COPY {transformer.OBT_TABLE_NAME} TO '{target}' "
+                    "(DELIMITER '|', HEADER FALSE, NULL '', COMPRESSION zstd)"
+                )
+                return
             other = "dat" if output_format == "parquet" else "parquet"
             super()._export_table(conn, output_path.with_suffix(f".{other}"), other)
 
@@ -250,6 +264,171 @@ def first_line_difference(con, ref, nat, columns):
     return result
 
 
+def channel_filter(channels):
+    return "channel IN (" + ", ".join(f"'{c}'" for c in channels) + ")"
+
+
+def compare_parquet_hashed(con, ref, nat, channels):
+    """Two-way EXCEPT ALL of (channel, sale_id, item_sk, hash of the row); the key is unique per row."""
+    describe = "DESCRIBE SELECT * FROM read_parquet('%s')"
+    ref_types = [(r[0], r[1]) for r in con.execute(describe % ref).fetchall()]
+    nat_types = [(r[0], r[1]) for r in con.execute(describe % nat).fetchall()]
+    keyed = "SELECT channel, sale_id, item_sk, hash(t) AS h FROM read_parquet('%s') t WHERE " + channel_filter(channels)
+    for name, path in (("ref_keys", ref), ("nat_keys", nat)):
+        con.execute(f"CREATE OR REPLACE TEMP TABLE {name} AS {keyed % path}")
+    count = lambda sql: con.execute(f"SELECT count(*) FROM ({sql})").fetchone()[0]
+    out = {
+        "types_equal": ref_types == nat_types,
+        "column_count": len(nat_types),
+        "reference_rows": count("SELECT * FROM ref_keys"),
+        "native_rows": count("SELECT * FROM nat_keys"),
+        "forward": count("SELECT * FROM ref_keys EXCEPT ALL SELECT * FROM nat_keys"),
+        "backward": count("SELECT * FROM nat_keys EXCEPT ALL SELECT * FROM ref_keys"),
+        "with_returns": con.execute(
+            f"SELECT count(*) FROM read_parquet('{nat}') WHERE has_return = 'Y'"
+        ).fetchone()[0],
+        "reference_with_returns": con.execute(
+            f"SELECT count(*) FROM read_parquet('{ref}') WHERE has_return = 'Y' AND {channel_filter(channels)}"
+        ).fetchone()[0],
+    }
+    if out["forward"] or out["backward"]:
+        names = [r[0] for r in con.execute(describe % nat).fetchall()]
+        mismatched = con.execute(
+            "SELECT r.channel, r.sale_id, r.item_sk FROM ref_keys r JOIN nat_keys n USING (channel, sale_id, item_sk) "
+            "WHERE r.h <> n.h ORDER BY 1, 2, 3 LIMIT 1"
+        ).fetchone()
+        out["first_difference"] = {"key": mismatched, "columns": []}
+        if mismatched:
+            key = f"channel='{mismatched[0]}' AND sale_id={mismatched[1]} AND item_sk={mismatched[2]}"
+            for name in names:
+                one = "SELECT \"%s\" FROM read_parquet('%s') WHERE " % (name, "%s") + key
+                a = con.execute(one % ref).fetchall()
+                b = con.execute(one % nat).fetchall()
+                if a != b:
+                    out["first_difference"]["columns"].append({"column": name, "reference": str(a), "native": str(b)})
+    con.execute("DROP TABLE ref_keys")
+    con.execute("DROP TABLE nat_keys")
+    return out
+
+
+def stream_native_dat(benchbox_datagen, scale, out_dir, mode, channels, digest_file, threads=None):
+    """Runs the native delimited writer into a pipe and writes (channel, md5) of every line to `digest_file`."""
+    import os
+    import threading
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pipe = out_dir / f"{TABLE}.dat"
+    os.mkfifo(pipe)
+    counts = {"lines": 0, "bytes": 0}
+
+    def drain():
+        with open(pipe, "rb", buffering=1 << 20) as source, open(digest_file, "w") as sink:
+            for line in source:
+                counts["lines"] += 1
+                counts["bytes"] += len(line)
+                sink.write(f"{line[: line.index(b'|')].decode()},{hashlib.md5(line[:-1]).hexdigest()}\n")
+
+    reader = threading.Thread(target=drain)
+    reader.start()
+    start = time.monotonic()
+    try:
+        benchbox_datagen.write_source_files(
+            "tpcds_obt", scale, out_dir, threads, {"dimension_mode": mode, "channels": channels, "format": "dat"}
+        )
+    finally:
+        reader.join()
+    manifest = json.loads((out_dir / f"{TABLE}_manifest.json").read_text())
+    return manifest, time.monotonic() - start, counts
+
+
+def compare_dat_streamed(con, ref_zst, native_digests, channels):
+    """Two-way EXCEPT ALL of the MD5 of every line, per channel, against the compressed reference export."""
+    ref_lines = (
+        f"SELECT split_part(line, '|', 1) AS channel, md5(line) AS h FROM read_csv('{ref_zst}', "
+        f"columns={{'line': 'VARCHAR'}}, delim='{chr(1)}', quote='', escape='', header=false, strict_mode=false, "
+        "max_line_size=16777216) WHERE split_part(line, '|', 1) IN (" + ", ".join(f"'{c}'" for c in channels) + ")"
+    )
+    con.execute(f"CREATE OR REPLACE TEMP TABLE ref_lines AS {ref_lines}")
+    con.execute(
+        "CREATE OR REPLACE TEMP TABLE nat_lines AS SELECT * FROM read_csv("
+        f"'{native_digests}', columns={{'channel': 'VARCHAR', 'h': 'VARCHAR'}}, header=false)"
+    )
+    count = lambda sql: con.execute(f"SELECT count(*) FROM ({sql})").fetchone()[0]
+    out = {
+        "reference_rows": count("SELECT * FROM ref_lines"),
+        "native_rows": count("SELECT * FROM nat_lines"),
+        "forward": count("SELECT * FROM ref_lines EXCEPT ALL SELECT * FROM nat_lines"),
+        "backward": count("SELECT * FROM nat_lines EXCEPT ALL SELECT * FROM ref_lines"),
+    }
+    con.execute("DROP TABLE ref_lines")
+    con.execute("DROP TABLE nat_lines")
+    return out
+
+
+def large_main(args, benchbox_datagen, transformer_class, source_dir, results):
+    """One reference build per mode; every channel subset's native output is compared with its channels' rows."""
+    failed = False
+    for mode in args.modes.split(","):
+        ref_dir = args.work / "reference"
+        shutil.rmtree(ref_dir, ignore_errors=True)
+        reference_manifest, ref_seconds = run_reference(transformer_class, source_dir, ref_dir, mode, list(CHANNELS), args.scale)
+        ref_parquet = ref_dir / f"{TABLE}.parquet"
+        ref_zst = ref_dir / f"{TABLE}.dat.zst"
+        con = connect(args.work)
+        for channels in subsets(args.subsets):
+            label = f"{mode}:{'+'.join(channels)}"
+            record = {"mode": mode, "channels": channels, "reference_seconds": ref_seconds, "formats": {}}
+            expected_by_channel = {c: reference_manifest["rows_by_channel"][c] for c in channels}
+            if "parquet" in args.formats.split(","):
+                nat_dir = args.work / "native"
+                shutil.rmtree(nat_dir, ignore_errors=True)
+                manifest, seconds = run_native(benchbox_datagen, args.scale, nat_dir, mode, channels, "parquet")
+                outcome = compare_parquet_hashed(con, ref_parquet, nat_dir / f"{TABLE}.parquet", channels)
+                ok = (
+                    outcome["types_equal"]
+                    and outcome["forward"] == 0
+                    and outcome["backward"] == 0
+                    and outcome["reference_rows"] == outcome["native_rows"] == sum(expected_by_channel.values())
+                    and manifest["rows_by_channel"] == expected_by_channel
+                    and manifest["rows_total"] == sum(expected_by_channel.values())
+                    and manifest["rows_with_returns"] == outcome["reference_with_returns"] == outcome["with_returns"]
+                    and manifest["column_count"] == reference_manifest["column_count"]
+                )
+                outcome.update(native_seconds=seconds)
+                outcome["pass"] = bool(ok)
+                record["formats"]["parquet"] = outcome
+                failed |= not ok
+                print(f"{label} parquet: {'PASS' if ok else 'FAIL'}", flush=True)
+                shutil.rmtree(nat_dir, ignore_errors=True)
+            if "dat" in args.formats.split(","):
+                nat_dir = args.work / "native-dat"
+                shutil.rmtree(nat_dir, ignore_errors=True)
+                digests = args.work / "native-dat.digests"
+                manifest, seconds, counts = stream_native_dat(benchbox_datagen, args.scale, nat_dir, mode, channels, digests)
+                outcome = compare_dat_streamed(con, ref_zst, digests, channels)
+                ok = (
+                    outcome["forward"] == 0
+                    and outcome["backward"] == 0
+                    and outcome["reference_rows"] == outcome["native_rows"] == counts["lines"] == sum(expected_by_channel.values())
+                    and manifest["rows_by_channel"] == expected_by_channel
+                )
+                outcome.update(native_seconds=seconds, native_bytes=counts["bytes"])
+                outcome["pass"] = bool(ok)
+                record["formats"]["dat"] = outcome
+                failed |= not ok
+                print(f"{label} dat: {'PASS' if ok else 'FAIL'}", flush=True)
+                shutil.rmtree(nat_dir, ignore_errors=True)
+                digests.unlink(missing_ok=True)
+            results["runs"].append(record)
+            args.json.write_text(json.dumps(results, indent=2))
+            if failed and not args.keep_going:
+                print(json.dumps(record, indent=2))
+                return 1
+        con.close()
+        shutil.rmtree(ref_dir, ignore_errors=True)
+    return 1 if failed else 0
+
+
 def passed(parquet, dat):
     ok = True
     if parquet:
@@ -302,13 +481,14 @@ def main():
     parser.add_argument("--fields", action="store_true", help="also compare delimited rows field by field")
     parser.add_argument("--golden-dir", type=Path)
     parser.add_argument("--source-dir", type=Path, help="reuse generated TPC-DS source files")
+    parser.add_argument("--large", action="store_true", help="hash-based comparison with one reference build per mode")
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--keep-going", action="store_true", help="run every combination even after a failure")
     args = parser.parse_args()
 
     import benchbox_datagen
 
-    transformer_class = load_reference(args.benchbox)
+    transformer_class = load_reference(args.benchbox, args.large)
     args.work.mkdir(parents=True, exist_ok=True)
     source_dir = args.source_dir or args.work / "source"
     if not args.source_dir:
@@ -324,6 +504,10 @@ def main():
         "transformer_blob": BLOB,
         "runs": [],
     }
+    if args.large:
+        status = large_main(args, benchbox_datagen, transformer_class, source_dir, results)
+        args.json.write_text(json.dumps(results, indent=2))
+        return status
     goldens = {}
     failed = False
     formats = args.formats.split(",")

@@ -157,7 +157,7 @@ jobs:
     if: ${{ inputs.tpcds_obt_budgets }}
     runs-on: ubuntu-latest
     outputs:
-      scales: ${{ steps.scales.outputs.scales }}
+      jobs: ${{ steps.scales.outputs.jobs }}
     steps:
       - id: scales
         env:
@@ -165,7 +165,14 @@ jobs:
         run: |
           python3 - <<'EOF' >> "$GITHUB_OUTPUT"
           import json, os
-          print("scales=" + json.dumps([int(s) for s in os.environ["SCALE_FACTORS"].split()]))
+          # Three runs per scale factor; at scale factor 100 each run gets its own runner, as one run takes hours.
+          jobs = []
+          for scale in (int(s) for s in os.environ["SCALE_FACTORS"].split()):
+              if scale >= 100:
+                  jobs += [{"scale": scale, "runs": 1, "offset": offset} for offset in range(3)]
+              else:
+                  jobs.append({"scale": scale, "runs": 3, "offset": 0})
+          print("jobs=" + json.dumps(jobs))
           EOF
 
   obt-budgets:
@@ -175,7 +182,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scale: ${{ fromJSON(needs.obt-scales.outputs.scales) }}
+        include: ${{ fromJSON(needs.obt-scales.outputs.jobs) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - name: Free disk space and record the runner
@@ -204,17 +211,19 @@ jobs:
       - name: Measure the OBT generator
         env:
           SCALE: ${{ matrix.scale }}
+          RUNS: ${{ matrix.runs }}
+          OFFSET: ${{ matrix.offset }}
         run: |
           mkdir -p "$RUNNER_TEMP/obt-work" "$RUNNER_TEMP/obt"
           "$RUNNER_TEMP/venv/bin/python" tools/bench_tpcds_obt_budgets.py run \
             --workdir "$RUNNER_TEMP/obt-work" \
-            --json "$RUNNER_TEMP/obt/sf$SCALE.json" \
-            --scales "$SCALE"
+            --json "$RUNNER_TEMP/obt/sf$SCALE-$OFFSET.json" \
+            --scales "$SCALE" --runs "$RUNS" --run-offset "$OFFSET"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: ${{ always() }}
         with:
-          name: tpcds-obt-budgets-sf${{ matrix.scale }}
-          path: ${{ runner.temp }}/obt/sf${{ matrix.scale }}.json
+          name: tpcds-obt-budgets-sf${{ matrix.scale }}-${{ matrix.offset }}
+          path: ${{ runner.temp }}/obt/sf${{ matrix.scale }}-${{ matrix.offset }}.json
 
   obt-budgets-summary:
     needs: obt-budgets

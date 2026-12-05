@@ -119,7 +119,9 @@ def run_command(args: argparse.Namespace) -> int:
             except Exception as error:  # noqa: BLE001 - a failed run is a result, kept for the report
                 measured = {"failed": str(error)}
                 failed = True
-            measured.update(scale=scale, run=index, loadavg_before=load_before, loadavg_after=os.getloadavg())
+            measured.update(
+                scale=scale, run=index + args.run_offset, loadavg_before=load_before, loadavg_after=os.getloadavg()
+            )
             result["runs"].append(measured)
             out_path.write_text(json.dumps(result, indent=2))
             if "failed" in measured:
@@ -139,8 +141,21 @@ def verdict(ok: bool | None, complete: bool) -> str:
     return "PASS" if ok else "FAIL"
 
 
+def merge_by_host(files: list[dict]) -> list[dict]:
+    """Joins the runs of files measured on the same host class (one job per run at the largest scale)."""
+    merged: dict[str, dict] = {}
+    for data in files:
+        klass = data["host"]["class"]
+        if klass not in merged:
+            merged[klass] = {**data, "runs": []}
+        merged[klass]["runs"].extend(data["runs"])
+    return list(merged.values())
+
+
 def report_command(args: argparse.Namespace) -> int:
-    files = [json.loads(Path(path).read_text()) for path in args.json]
+    files = merge_by_host([json.loads(Path(path).read_text()) for path in args.json])
+    for data in files:
+        data["runs_requested"] = args.runs
     lines = ["## TPC-DS OBT generation against the approved budget rows", ""]
     for data in files:
         host = data["host"]
@@ -212,11 +227,13 @@ def main() -> int:
     run.add_argument("--json", required=True)
     run.add_argument("--scales", type=int, nargs="+", default=[1, 10])
     run.add_argument("--runs", type=int, default=3)
+    run.add_argument("--run-offset", type=int, default=0, help="added to the run number, for runs split over several jobs")
     run.add_argument("--max-load5", type=float, help="wait for the 5-minute load average to fall below this first")
     run.add_argument("--wait-minutes", type=int, default=30)
     run.set_defaults(handler=run_command)
     report = sub.add_parser("report")
     report.add_argument("--json", nargs="+", required=True)
+    report.add_argument("--runs", type=int, default=3, help="runs expected per scale factor and host class")
     report.add_argument("--markdown", required=True)
     report.set_defaults(handler=report_command)
     args = parser.parse_args()
