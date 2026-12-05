@@ -11,6 +11,11 @@ on:
         type: string
         required: false
         default: "30"
+      probe:
+        description: "Run the scale and allocator probe instead of the budget measurement"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -28,6 +33,7 @@ defaults:
 jobs:
   wheel:
     name: Released wheel amplab budgets
+    if: ${{ !inputs.probe }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -121,5 +127,90 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: amplab-wheel-budgets-${{ github.run_id }}
+          path: out/
+          retention-days: 90
+
+  probe:
+    name: Scale and allocator probe (${{ matrix.variant }})
+    if: ${{ inputs.probe }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: base
+            scales: "10 30 100"
+            malloc_arena_max: ""
+            malloc_trim_threshold: ""
+          - variant: arena2
+            scales: "10 30"
+            malloc_arena_max: "2"
+            malloc_trim_threshold: ""
+          - variant: trim0
+            scales: "10 30"
+            malloc_arena_max: ""
+            malloc_trim_threshold: "0"
+    steps:
+      - name: Check out the tagged library harness
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.11'
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - name: Install the hash-pinned released wheel
+        run: |
+          uv venv --python 3.11 "$RUNNER_TEMP/venv"
+          printf 'benchbox-datagen==%s --hash=sha256:%s\n' "$LIBRARY_VERSION" "$WHEEL_SHA256" > "$RUNNER_TEMP/wheel.txt"
+          uv pip install --no-config --python "$RUNNER_TEMP/venv/bin/python" \
+            --default-index https://pypi.org/simple --only-binary :all: --require-hashes -r "$RUNNER_TEMP/wheel.txt"
+      - name: Record the runner
+        run: |
+          mkdir -p out
+          {
+            echo "variant: ${{ matrix.variant }}"
+            echo "cpu: $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
+            echo "cpus: $(nproc)"
+            echo "glibc: $(ldd --version | head -1)"
+            echo "disk_free: $(df -h "$RUNNER_TEMP" | tail -1)"
+            echo "load_before: $(cat /proc/loadavg)"
+            "$RUNNER_TEMP/venv/bin/python" -c 'import benchbox_datagen as d; print("library:", d.__version__, d.__file__)'
+          } | tee out/host.txt
+      - name: Probe
+        env:
+          PYTHONNOUSERSITE: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+          ARENA: ${{ matrix.malloc_arena_max }}
+          TRIM: ${{ matrix.malloc_trim_threshold }}
+          SCALES: ${{ matrix.scales }}
+        run: |
+          [ -z "$ARENA" ] || export MALLOC_ARENA_MAX="$ARENA"
+          [ -z "$TRIM" ] || export MALLOC_TRIM_THRESHOLD_="$TRIM"
+          mkdir -p "$RUNNER_TEMP/scratch"
+          "$RUNNER_TEMP/venv/bin/python" tools/amplab_scale_probe.py --workdir "$RUNNER_TEMP/scratch" \
+            --scales $SCALES --formats tbl parquet --runs 3 --label "${{ matrix.variant }}" \
+            > out/probe.json 2> out/probe.stderr
+          echo "load_after: $(cat /proc/loadavg)" | tee -a out/host.txt
+      - name: Summarise
+        if: always()
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
+          path = pathlib.Path("out/probe.json")
+          rows = json.loads(path.read_text())["results"] if path.exists() else [json.loads(l) for l in pathlib.Path("out/probe.stderr").read_text().splitlines() if l.startswith("{")]
+          print("| SF | Format | Wall s | Peak RSS MiB (runs) | Per-table HWM MiB |")
+          print("|---|---|---|---|---|")
+          for r in rows:
+              print(f"| {r['scale']:g} | {r['format']} | {r['runs_wall_s']} | {r['runs_peak_rss_mib']} | {r['per_table_hwm_mib']} |")
+          EOF
+      - name: Upload raw results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: amplab-probe-${{ matrix.variant }}-${{ github.run_id }}
           path: out/
           retention-days: 90
