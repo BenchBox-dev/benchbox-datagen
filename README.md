@@ -116,6 +116,8 @@ options for a different benchmark return `Error::OptionsMismatch`.
 `write_source_files("tpcdi", scale_factor, output_dir, threads=None)` writes the TPC-DI source files
 and `row_counts("tpcdi", scale_factor)` returns their line counts; see
 [TPC-DI source files](#tpc-di-source-files).
+`write_source_files("tpcds_obt", scale_factor, output_dir, threads=None, options=None)` writes the
+TPC-DS one big table and its manifest; see [TPC-DS one big table](#tpc-ds-one-big-table).
 
 ## Deterministic synthetic generators
 
@@ -908,6 +910,42 @@ there). Scale factors 3, 5 and 10 are checked by `cargo test -p benchbox-datagen
 `cargo test -p benchbox-datagen-core --release tpcdi::tests::sf100 -- --ignored`, which writes the
 tree under `TMPDIR`. The tree takes about 270 MiB at scale factor 3, 960 MiB at 10 and 9.6 GiB
 at 100.
+
+## TPC-DS one big table
+
+`write_source_files("tpcds_obt", scale_factor, output_dir, threads=None, options=None)` writes
+BenchBox's `tpcds_sales_returns_obt` (one row per sales line of the three channels, with the paired
+return and every dimension attribute) and `tpcds_sales_returns_obt_manifest.json`, and returns one
+`FileStat` for each. The rows are computed straight from the TPC-DS generators: a sales line, its
+return (found by walking the sales and returns generators over the same source rows in step) and the
+dimension rows their keys name, looked up in tables the library generates once in memory. There is no
+join, no database and no file read back. `docs/tpcds-obt-design.md` has the design and
+`crates/benchbox-datagen-core/src/tpcds_obt/spec.json` the column-level specification.
+
+| Option | Values | Default |
+| :--- | :--- | :--- |
+| `dimension_mode` | `full` (715 columns), `minimal` (424) | `full` |
+| `channels` | a list of `store`, `web`, `catalog`, in output order | all three |
+| `format` | `parquet`, `dat` (pipe-delimited, no header, empty field for NULL) | `parquet` |
+| `compression` | `none`, `snappy`, `gzip`, `zstd` (Parquet only) | `snappy` |
+| `discard_output` | generate and encode but write no file (a measurement diagnostic) | `False` |
+
+The scale factor is a TPC-DS scale factor. The content, and so the bytes of both formats, do not
+depend on `threads`. The Parquet file has the 122,880-row row groups and the `benchbox-datagen-<major>`
+provenance of every other Parquet file the library writes, but is written by a bounded writer that
+holds one open row group instead of whole row groups of Arrow data, so memory does not grow with the
+scale factor beyond the dimension tables. The manifest has the fields of BenchBox's own
+(`rows_by_channel`, `rows_with_returns`, `coverage`, ...); the coverage check (every item sells and every
+day of 1998-2002 has a sale) raises `RuntimeError` for all three channels in `full` mode from scale
+factor 1.
+
+The result is the table BenchBox's DuckDB build produced, row for row and column for column
+(`tools/oracle_tpcds_obt.py` checks it with a two-way `EXCEPT ALL`), with one documented difference: a
+`call_center` field that `dsdgen` writes as the literal `NULL` is a real NULL here, where the DuckDB build
+read it as the string `NULL`. No call_center row at scale factor 1, 10 or 0.01 has such a field.
+`tests/data/tpcds_obt_sf0.01_sha256.json` freezes, for scale factor 0.01 and both modes, the SHA-256 of the
+delimited export of the reference build (its lines sorted as bytes, committed zstd-compressed beside it)
+and the row counts per channel.
 
 ## TPC-H query generation
 

@@ -1,0 +1,36 @@
+{
+  "reference": {
+    "benchbox_commit": "8a78556bda5d4ffcc1732a736ebaa4780fd68908",
+    "transformer_blob": "54ea28c0a6dc9e689d9c45d68fb3be927f0f3467",
+    "duckdb": "2.0.0",
+    "command": "TPCDSOBTTransformer.transform(mode=..., all channels, scale_factor=0.01), delimited export"
+  },
+  "scale_factor": 0.01,
+  "canonical_export": "the reference delimited export (COPY ... DELIMITER '|', HEADER FALSE, NULL ''), lines sorted as bytes, zstd-compressed (level 19) beside this file",
+  "modes": {
+    "full": {
+      "file": "tpcds_obt_sf0.01_full.dat.zst",
+      "sha256": "a7dcef886a724e49841a0f9e7a0e8f71109267c6f5f3a405392c3fe05278550b",
+      "bytes": 137656978,
+      "rows_total": 50335,
+      "rows_by_channel": {
+        "catalog": 14313,
+        "store": 28810,
+        "web": 7212
+      },
+      "rows_with_returns": 4891
+    },
+    "minimal": {
+      "file": "tpcds_obt_sf0.01_minimal.dat.zst",
+      "sha256": "3e95160e06e13cde618900ef19380b4b7b7ca79efea2cacda4350bcc95ae33ae",
+      "bytes": 100546856,
+      "rows_total": 50335,
+      "rows_by_channel": {
+        "catalog": 14313,
+        "store": 28810,
+        "web": 7212
+      },
+      "rows_with_returns": 4891
+    }
+  }
+}

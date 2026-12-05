@@ -5,6 +5,9 @@ name: tpcdi-oracle
 # one built from the dispatched ref) against DIGen
 # (tools/bench_tpcdi_budgets.py): three runs of each at every scale factor, one runner per scale
 # factor, medians in the job summary and in the `tpcdi-budgets` artifact.
+# With `tpcds_obt_budgets` set it instead measures the TPC-DS OBT generator (tools/bench_tpcds_obt_budgets.py)
+# against the approved budget rows: three runs at each scale factor of `scale_factors`, one runner per scale factor.
+# SF 100 streams its output to a discarding sink (a diagnostic) and runs no Java.
 # Manual only: pull-request CI compares the committed goldens and never runs Java or DIGen.
 # The DIGen zip comes from the BenchBox repository at a pinned commit; nothing is downloaded
 # from the TPC.
@@ -20,8 +23,12 @@ on:
         description: Measure the wheel against DIGen (peak memory and wall time) instead of regenerating goldens
         type: boolean
         default: false
+      tpcds_obt_budgets:
+        description: Measure the TPC-DS OBT generator against its budget rows (scale_factors lists the scales, e.g. "1 10 100")
+        type: boolean
+        default: false
       wheel_version:
-        description: benchbox-datagen version measured when budgets is set, or `source` to build the wheel from the dispatched ref
+        description: benchbox-datagen version measured when budgets or tpcds_obt_budgets is set, or `source` to build the wheel from the dispatched ref
         default: "0.2.0"
 
 permissions:
@@ -33,7 +40,7 @@ env:
 
 jobs:
   goldens:
-    if: ${{ !inputs.budgets }}
+    if: ${{ !inputs.budgets && !inputs.tpcds_obt_budgets }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -145,3 +152,95 @@ jobs:
         with:
           name: tpcdi-budgets
           path: budgets/
+
+  obt-scales:
+    if: ${{ inputs.tpcds_obt_budgets }}
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.scales.outputs.jobs }}
+    steps:
+      - id: scales
+        env:
+          SCALE_FACTORS: ${{ inputs.scale_factors }}
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, os
+          # Three runs per scale factor; at scale factor 100 each run gets its own runner, as one run takes hours.
+          jobs = []
+          for scale in (int(s) for s in os.environ["SCALE_FACTORS"].split()):
+              if scale >= 100:
+                  jobs += [{"scale": scale, "runs": 1, "offset": offset} for offset in range(3)]
+              else:
+                  jobs.append({"scale": scale, "runs": 3, "offset": 0})
+          print("jobs=" + json.dumps(jobs))
+          EOF
+
+  obt-budgets:
+    needs: obt-scales
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.obt-scales.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Free disk space and record the runner
+        run: |
+          # SF 10 writes about 12 GB per run; drop preinstalled toolchains we do not use.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          test -x /usr/bin/time || sudo apt-get install -y time
+          df -h / "$RUNNER_TEMP"
+          nproc
+          free -m
+          cat /proc/loadavg
+      - name: Install the wheel
+        env:
+          WHEEL_VERSION: ${{ inputs.wheel_version }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          if [ "$WHEEL_VERSION" = source ]; then
+            rustup toolchain install stable --profile minimal && rustup default stable
+            "$RUNNER_TEMP/venv/bin/pip" install "maturin>=1.16,<2"
+            "$RUNNER_TEMP/venv/bin/maturin" build --release --locked --out "$RUNNER_TEMP/wheels"
+            "$RUNNER_TEMP/venv/bin/pip" install --no-deps "$RUNNER_TEMP"/wheels/*.whl
+          else
+            "$RUNNER_TEMP/venv/bin/pip" install --only-binary :all: "benchbox-datagen==$WHEEL_VERSION"
+          fi
+          "$RUNNER_TEMP/venv/bin/pip" show benchbox-datagen
+      - name: Measure the OBT generator
+        env:
+          SCALE: ${{ matrix.scale }}
+          RUNS: ${{ matrix.runs }}
+          OFFSET: ${{ matrix.offset }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/obt-work" "$RUNNER_TEMP/obt"
+          "$RUNNER_TEMP/venv/bin/python" tools/bench_tpcds_obt_budgets.py run \
+            --workdir "$RUNNER_TEMP/obt-work" \
+            --json "$RUNNER_TEMP/obt/sf$SCALE-$OFFSET.json" \
+            --scales "$SCALE" --runs "$RUNS" --run-offset "$OFFSET"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ always() }}
+        with:
+          name: tpcds-obt-budgets-sf${{ matrix.scale }}-${{ matrix.offset }}
+          path: ${{ runner.temp }}/obt/sf${{ matrix.scale }}-${{ matrix.offset }}.json
+
+  obt-budgets-summary:
+    needs: obt-budgets
+    if: ${{ always() && inputs.tpcds_obt_budgets }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: tpcds-obt-budgets-sf*
+          merge-multiple: true
+          path: obt
+      - name: Write the table
+        run: |
+          python3 tools/bench_tpcds_obt_budgets.py report --json obt/sf*.json --markdown obt/tpcds-obt-budgets.md >/dev/null
+          cat obt/tpcds-obt-budgets.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: tpcds-obt-budgets
+          path: obt/

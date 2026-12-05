@@ -272,6 +272,7 @@ dependencies = [
  "tpcdsgen-arrow",
  "tpchgen",
  "tpchgen-arrow",
+ "zstd",
 ]
 
 [[package]]
