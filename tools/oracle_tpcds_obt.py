@@ -420,7 +420,17 @@ def large_main(args, benchbox_datagen, transformer_class, source_dir, results):
     for mode in args.modes.split(","):
         ref_dir = args.work / "reference"
         shutil.rmtree(ref_dir, ignore_errors=True)
-        reference_manifest, ref_seconds = run_reference(transformer_class, source_dir, ref_dir, mode, list(CHANNELS), args.scale)
+        start = time.monotonic()
+        subprocess.run(
+            [
+                sys.executable, __file__, "--benchbox", str(args.benchbox), "--scale", str(args.scale), "--work",
+                str(args.work), "--json", str(args.json), "--source-dir", str(source_dir), "--large",
+                "--reference-child", mode,
+            ],
+            check=True,
+        )
+        ref_seconds = time.monotonic() - start
+        reference_manifest = json.loads((ref_dir / f"{TABLE}_manifest.json").read_text())
         ref_parquet = ref_dir / f"{TABLE}.parquet"
         ref_zst = ref_dir / f"{TABLE}.dat.zst"
         con = connect(args.work)
@@ -537,11 +547,18 @@ def main():
     parser.add_argument("--large", action="store_true", help="hash-based comparison with one reference build per mode")
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--keep-going", action="store_true", help="run every combination even after a failure")
+    parser.add_argument("--reference-child", help=argparse.SUPPRESS)
     args = parser.parse_args()
+
+    if args.reference_child:
+        # Large mode builds the reference in its own process: its DuckDB memory goes back to the system when it exits.
+        transformer_class = load_reference(args.benchbox, args.large)
+        run_reference(transformer_class, args.source_dir, args.work / "reference", args.reference_child, list(CHANNELS), args.scale)
+        return 0
 
     import benchbox_datagen
 
-    transformer_class = load_reference(args.benchbox, args.large)
+    transformer_class = None if args.large else load_reference(args.benchbox, args.large)
     args.work.mkdir(parents=True, exist_ok=True)
     source_dir = args.source_dir or args.work / "source"
     if not args.source_dir:
