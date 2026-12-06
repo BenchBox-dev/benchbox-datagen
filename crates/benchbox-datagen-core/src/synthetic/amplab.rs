@@ -309,7 +309,7 @@ impl Table for Documents {
         let mut draw = Stream::new(BENCHMARK, "documents", "fields", self.seed).block(index);
         let first = (index * DOCUMENT_BLOCK_ROWS) as i64 + 1;
         let mut urls = StringBuilder::with_capacity(rows, rows * 32);
-        let mut contents = StringBuilder::with_capacity(rows, rows * 2_560);
+        let mut contents = StringBuilder::with_capacity(rows, rows * 2_816);
         let mut scratch = String::new();
         for id in first..first + rows as i64 {
             scratch.clear();
