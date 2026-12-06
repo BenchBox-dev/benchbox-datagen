@@ -111,6 +111,7 @@ def run_native(benchbox_datagen, scale, out_dir, mode, channels, fmt, threads=No
 
 ROW_GROUP_ROWS = 122_880
 PART_ROW_GROUPS = 400
+REFERENCE_MEMORY_LIMIT = "4GB"
 
 
 def check_parts(con, out_dir, manifest):
@@ -558,7 +559,11 @@ def main():
 
     if args.reference_child:
         # Large mode builds the reference in its own process: its DuckDB memory goes back to the system when it exits.
+        # The shipped transformer is unmodified; only its DuckDB `memory_limit` setting (6GB, spills to disk beyond it)
+        # is lowered so the build, which peaks near 8 GiB with it, fits the host's heavy-work memory budget. The limit
+        # changes where DuckDB spills, not what it computes, and the comparison is a multiset one.
         transformer_class = load_reference(args.benchbox, args.large)
+        sys.modules[transformer_class.__mro__[1].__module__].TRANSFORM_MEMORY_LIMIT = REFERENCE_MEMORY_LIMIT
         run_reference(transformer_class, args.source_dir, args.work / "reference", args.reference_child, list(CHANNELS), args.scale)
         return 0
 
