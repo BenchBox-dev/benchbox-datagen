@@ -12,6 +12,7 @@ mod schema;
 mod synthetic;
 mod tpcdi;
 mod tpcds;
+mod tpcds_obt;
 mod tpcds_update;
 mod tpch;
 
@@ -42,6 +43,7 @@ pub use synthetic::{
     VectorSearchOptions,
 };
 pub use tpcds::ActiveLocations;
+pub use tpcds_obt::{OBT_TABLE_NAME, ObtFormat, TPCDS_OBT, TpcdsObtOptions};
 
 /// The smallest scale factor DIGen, and so TPC-DI generation, accepts.
 pub const TPCDI_MIN_SCALE_FACTOR: u32 = tpcdi::MIN_SCALE_FACTOR;
@@ -49,8 +51,15 @@ pub const TPCDI_MIN_SCALE_FACTOR: u32 = tpcdi::MIN_SCALE_FACTOR;
 /// The name of the TPC-DI benchmark, which is generated as DIGen's source files.
 pub const TPCDI: &str = "tpcdi";
 
+/// The source-files benchmark `name` names, if it is one.
+pub fn source_files_benchmark(name: &str) -> Option<&'static str> {
+    [TPCDI, TPCDS_OBT]
+        .into_iter()
+        .find(|benchmark| name.eq_ignore_ascii_case(benchmark))
+}
+
 pub fn is_source_files_benchmark(name: &str) -> bool {
-    name.eq_ignore_ascii_case(TPCDI)
+    source_files_benchmark(name).is_some()
 }
 
 pub type BatchReader = Box<dyn RecordBatchReader + Send>;
@@ -58,7 +67,7 @@ pub type BatchReader = Box<dyn RecordBatchReader + Send>;
 #[derive(Debug, thiserror::Error, PartialEq)]
 #[non_exhaustive]
 pub enum Error {
-    #[error("unknown benchmark {0:?}; supported: {supported}; source files only: {TPCDI}", supported = Benchmark::all().map(|b| b.name()).collect::<Vec<_>>().join(", "))]
+    #[error("unknown benchmark {0:?}; supported: {supported}; source files only: {TPCDI}, {TPCDS_OBT}", supported = Benchmark::all().map(|b| b.name()).collect::<Vec<_>>().join(", "))]
     UnknownBenchmark(String),
     #[error("{0} is generated as source files, not tables; use write_source_files and row_counts")]
     SourceFilesOnly(&'static str),
@@ -180,8 +189,8 @@ impl FromStr for Benchmark {
     type Err = Error;
 
     fn from_str(name: &str) -> Result<Self, Error> {
-        if is_source_files_benchmark(name) {
-            return Err(Error::SourceFilesOnly(TPCDI));
+        if let Some(source_files) = source_files_benchmark(name) {
+            return Err(Error::SourceFilesOnly(source_files));
         }
         Benchmark::all()
             .find(|benchmark| benchmark.name().eq_ignore_ascii_case(name))
@@ -305,6 +314,26 @@ pub fn write_tpcdi_source_files(
     tpcdi::write_tpcdi(output_dir, scale, tpcdi_workers(threads, cancel))
         .map(|files| files.into_iter().map(SourceFile::from).collect())
         .map_err(tpcdi_error)
+}
+
+/// Writes the TPC-DS one-big-table (`tpcds_sales_returns_obt`) and its manifest under `output_dir`, generated
+/// directly from the TPC-DS generators with the dimension tables held in memory; see [`TpcdsObtOptions`].
+/// The scale factor is a TPC-DS scale factor: a positive number, a whole number from 1 up. The content does not
+/// depend on `threads`.
+pub fn write_tpcds_obt_source_files(
+    scale_factor: f64,
+    output_dir: &Path,
+    options: &TpcdsObtOptions,
+    threads: Option<NonZeroUsize>,
+    cancel: &AtomicBool,
+) -> Result<Vec<SourceFile>, Error> {
+    tpcds_obt::write(
+        scale_factor,
+        output_dir,
+        options,
+        tpcds_obt::default_threads(threads),
+        cancel,
+    )
 }
 
 /// The line counts of the files [`write_tpcdi_source_files`] writes, keyed by relative path,
