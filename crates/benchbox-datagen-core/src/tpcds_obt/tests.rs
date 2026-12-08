@@ -171,7 +171,10 @@ fn the_sink_counts_only_the_bytes_the_inner_writer_accepted() {
     sink.write_all(b"0123456789").unwrap();
     sink.flush().unwrap();
     assert_eq!(sink.bytes, 10);
-    assert_eq!(sink.file.unwrap().into_inner().ok().unwrap().0, b"0123456789");
+    assert_eq!(
+        sink.file.unwrap().into_inner().ok().unwrap().0,
+        b"0123456789"
+    );
 }
 
 #[test]
