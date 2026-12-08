@@ -8,12 +8,13 @@ use std::thread;
 use std::time::Duration;
 
 use benchbox_datagen_core::{
-    Benchmark, DsqgenQueryRequest, Error, FileStats, GeneratorOptions, OutputRequest, QueryRequest,
-    SkewDistribution, SkewPreset, SourceFile, StreamsRequest, TableRequest, TemplateSource,
-    TpchSkewOptions, TsbsDevopsOptions, VectorSearchOptions, active_locations,
-    generate_query as core_generate_query, generate_streams, generate_tpcds_query,
-    is_source_files_benchmark, key_ranges, record_batches, row_counts_cancellable, table_scales,
-    tpcdi_row_counts, write_benchmark_cancellable, write_refresh_sets, write_tpcdi_source_files,
+    Benchmark, Compression, DsqgenQueryRequest, Error, FileStats, GeneratorOptions, ObtFormat,
+    OutputRequest, QueryRequest, SkewDistribution, SkewPreset, SourceFile, StreamsRequest,
+    TPCDS_OBT, TableRequest, TemplateSource, TpcdsObtOptions, TpchSkewOptions, TsbsDevopsOptions,
+    VectorSearchOptions, active_locations, generate_query as core_generate_query, generate_streams,
+    generate_tpcds_query, key_ranges, record_batches, row_counts_cancellable,
+    source_files_benchmark, table_scales, tpcdi_row_counts, write_benchmark_cancellable,
+    write_refresh_sets, write_tpcdi_source_files, write_tpcds_obt_source_files,
 };
 use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -353,8 +354,13 @@ fn row_counts_py<'py>(
     threads: Option<usize>,
     options: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyDict>> {
-    let source_files = is_source_files_benchmark(benchmark);
-    let benchmark = if source_files {
+    let source_files = source_files_benchmark(benchmark);
+    if source_files == Some(TPCDS_OBT) {
+        return Err(PyValueError::new_err(format!(
+            "{TPCDS_OBT} has no row counts; use write_source_files"
+        )));
+    }
+    let benchmark = if source_files.is_some() {
         None
     } else {
         Some(benchmark.parse::<Benchmark>().map_err(value_error)?)
@@ -404,27 +410,95 @@ fn row_counts_py<'py>(
     Ok(result)
 }
 
+fn obt_option_error(option: &str, message: &str) -> PyErr {
+    value_error(Error::InvalidOption {
+        benchmark: TPCDS_OBT,
+        option: option.to_owned(),
+        message: message.to_owned(),
+    })
+}
+
+fn tpcds_obt_options(options: Option<&Bound<'_, PyDict>>) -> PyResult<TpcdsObtOptions> {
+    let mut parsed = TpcdsObtOptions::default();
+    let Some(options) = options else {
+        return Ok(parsed);
+    };
+    for (key, value) in options.iter() {
+        let name = key
+            .extract::<String>()
+            .map_err(|_| PyValueError::new_err("option names must be strings"))?;
+        let text = |option: &str| {
+            value
+                .extract::<String>()
+                .map_err(|_| obt_option_error(option, "must be a string"))
+        };
+        match name.as_str() {
+            "dimension_mode" => parsed.dimension_mode = text(&name)?,
+            "channels" => {
+                parsed.channels = value
+                    .extract::<Vec<String>>()
+                    .map_err(|_| obt_option_error(&name, "must be a list of channel names"))?;
+            }
+            "format" => parsed.format = text(&name)?.parse::<ObtFormat>().map_err(value_error)?,
+            "compression" => {
+                parsed.compression = text(&name)?
+                    .parse::<Compression>()
+                    .map_err(|error| obt_option_error(&name, &error.to_string()))?;
+            }
+            "discard_output" => {
+                if value.is_instance_of::<PyBool>() {
+                    parsed.discard_output = value.extract::<bool>()?;
+                } else {
+                    return Err(obt_option_error(&name, "must be a bool"));
+                }
+            }
+            _ => return Err(obt_option_error(&name, "unknown option")),
+        }
+    }
+    Ok(parsed)
+}
+
+enum SourceFilesJob {
+    Tpcdi,
+    TpcdsObt(TpcdsObtOptions),
+}
+
 #[pyfunction]
-#[pyo3(signature = (benchmark, scale_factor, output_dir, threads = None))]
+#[pyo3(signature = (benchmark, scale_factor, output_dir, threads = None, options = None))]
 fn write_source_files(
     py: Python<'_>,
     benchmark: &str,
     scale_factor: f64,
     output_dir: PathBuf,
     threads: Option<usize>,
+    options: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<Vec<FileStat>> {
-    if !is_source_files_benchmark(benchmark) {
+    let Some(name) = source_files_benchmark(benchmark) else {
         return Err(PyValueError::new_err(format!(
-            "{benchmark} has no source files; supported: {}; use write_tables for tables",
+            "{benchmark} has no source files; supported: {}, {TPCDS_OBT}; use write_tables for tables",
             benchbox_datagen_core::TPCDI
         )));
-    }
+    };
+    let job = if name == TPCDS_OBT {
+        SourceFilesJob::TpcdsObt(tpcds_obt_options(options)?)
+    } else if options.is_none_or(|options| options.is_empty()) {
+        SourceFilesJob::Tpcdi
+    } else {
+        return Err(PyValueError::new_err("tpcdi takes no options"));
+    };
     let threads = non_zero_threads(threads)?;
     let cancel = Arc::new(AtomicBool::new(false));
     let worker = {
         let cancel = Arc::clone(&cancel);
         let output_dir = output_dir.clone();
-        thread::spawn(move || write_tpcdi_source_files(scale_factor, &output_dir, threads, &cancel))
+        thread::spawn(move || match job {
+            SourceFilesJob::Tpcdi => {
+                write_tpcdi_source_files(scale_factor, &output_dir, threads, &cancel)
+            }
+            SourceFilesJob::TpcdsObt(options) => {
+                write_tpcds_obt_source_files(scale_factor, &output_dir, &options, threads, &cancel)
+            }
+        })
     };
     while !worker.is_finished() {
         py.detach(|| thread::sleep(SIGNAL_POLL));
@@ -451,10 +525,7 @@ fn write_source_files(
 
 fn source_file_stat(output_dir: &std::path::Path, file: SourceFile) -> FileStat {
     FileStat {
-        table: file
-            .path
-            .file_stem()
-            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned()),
+        table: file.table,
         path: output_dir.join(&file.path).to_string_lossy().into_owned(),
         rows: file.rows,
         bytes: file.bytes,

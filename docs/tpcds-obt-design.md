@@ -1,14 +1,15 @@
 # TPC-DS OBT: generating `tpcds_sales_returns_obt` directly
 
 This note specifies how `benchbox-datagen` produces BenchBox's TPC-DS one-big-table (OBT) without a join engine, and
-records the budget rows and ADR text proposed for owner approval. The column-level specification is
+records the budget rows and ADR text. The generator in `crates/benchbox-datagen-core/src/tpcds_obt` implements it. The
+column-level specification is
 `crates/benchbox-datagen-core/src/tpcds_obt/spec.json`; the column and type snapshot it is tested against is
 `crates/benchbox-datagen-core/src/tpcds_obt/schema_snapshot.txt`; `crates/benchbox-datagen-core/tests/tpcds_obt_spec.rs`
 asserts that the two agree in both dimension modes and that every source the spec names exists in the library's TPC-DS
 schema.
 
-Nothing here is implemented yet. Figures marked *derived* come from arithmetic on recorded numbers, not from a
-measurement of an OBT generator; `[INFERENCE]` marks a claim that no run has confirmed.
+Figures marked *derived* come from arithmetic on recorded numbers, not from a measurement of an OBT generator;
+`[INFERENCE]` marks a claim that no run has confirmed. Section 11 records what the implementation measured.
 
 ## 1. Reference
 
@@ -204,8 +205,9 @@ tables.
 
 ## 5. Parallelism and determinism
 
-**Jobs.** A job is `(channel, source-row chunk)`. The chunk length is a compile-time constant (proposed: 500 source
-rows, about 6,000 output rows, about 28 MiB of Arrow at the measured 4.6-5.0 KB per output row), independent of the
+**Jobs.** A job is `(channel, source-row chunk)`. The chunk length is a compile-time constant (250 source rows, about
+3,000 output rows, about 14 MiB of Arrow at the measured 4.6-5.0 KB per output row; 500 was proposed and cost 400-500 MiB
+more at 10 threads), independent of the
 thread count, in the style of `generate::plan` (`generate.rs:215-233`) and `tpcds::chunk_source_rows`
 (`tpcds.rs:235`). The chunk length is sized to the output row, not to the sales row: an OBT row is about 200 times wider
 than a `store_sales` row.
@@ -214,7 +216,7 @@ than a `store_sales` row.
 one `RecordBatch` of the OBT schema, plus the chunk's counters (rows, rows with returns) and its coverage bitsets.
 Starting a reader at the chunk costs a stream seek (`random/stream.rs:60-78`) and, per reader, building the item
 permutation (`store_sales_row_generator.rs:265-271`): `item_count` draws, up to about 100,000 at SF 100. That is paid
-twice per job (sales and returns readers) and is small next to 6,000 rows of 715 columns. `catalog_sales` re-derives its
+twice per job (sales and returns readers) and is small next to 3,000 rows of 715 columns. `catalog_sales` re-derives its
 date position by iterating forward from the start date (`catalog_sales_row_generator.rs:256-260`), at most about 2,200
 steps.
 
@@ -247,7 +249,8 @@ fixed row count, §7).
 
 The reference writes `tpcds_sales_returns_obt_manifest.json` beside the data (`transformer.py:294-327`) with `table`,
 `mode`, `channels`, `column_count`, `rows_total`, `rows_by_channel`, `rows_with_returns`, `output_file`,
-`output_format`, `file_size_bytes`, `scale_factor` and `coverage`. The native build writes the same fields.
+`output_format`, `file_size_bytes`, `scale_factor` and `coverage`. The native build writes the same fields and adds
+`output_files`, the data files with their rows and bytes (one entry unless the Parquet output has several parts, §7.3).
 
 Coverage (`transformer.py:132-170`) counts days in 1998-01-01..2002-12-31 with no sale and `item` rows (every revision)
 that never appear as `item_sk`; it raises when all three channels, `full` mode and scale factor >= 1 (or unspecified)
@@ -262,15 +265,16 @@ with the same message, before the manifest is written.
 Peak resident memory is independent of the scale factor except through the dimension tables:
 
 ```
-peak = 1.3 x D(SF) + W + G + B
+peak = 1.3 x D(SF) + W + G + M + B
 D(SF) = 147 / 257 / 603 MiB                      (section 4.2)
-W     = window x chunk_rows x bytes_per_row      window = 2 x workers
+W     = window x chunk_rows x bytes_per_row      window = workers + 2
 G     = open row group's compressed column state, ~30 MiB per group (1,235 MB of compressed column data / 41 groups at SF 1)
+M     = column metadata of the closed row groups of the open part file, ~1.1 MB per group, at most 400 groups (§7.3)
 B     = process and allocator baseline, ~50 MiB [INFERENCE]
 ```
 
 The measured Arrow size of an OBT row is 4,638 B (store), 4,910 B (web), 5,013 B (catalog) over the first 122,880 rows
-of the SF 1 reference file. With 6,000-row chunks, `W` is about 560 MiB at 10 workers and 225 MiB at 4. *Derived*
+of the SF 1 reference file. With 3,000-row chunks, `W` is about 170 MiB at 10 workers and 70 MiB at 4. *Derived*
 totals on the maintainer host: about 0.8 GiB at SF 1, 0.95 GiB at SF 10 and 1.4 GiB at SF 100; on a 4-worker host about
 0.5 GiB at SF 1.
 
@@ -284,17 +288,31 @@ is about 543 MiB of Arrow, so the writer alone would hold roughly `(threads + 2)
 ### 7.3 Bounded OBT writer
 
 The ADR already approves a bounded-memory writer provided it does not change values, schema, the 122,880-row row-group
-layout or the writer provenance. The OBT writer keeps all of those and bounds memory differently: it opens one row group
-at a time through `ArrowRowGroupWriterFactory::create_column_writers`, feeds each arriving job batch to the per-column
-writers (leaf arrays from `compute_leaves`, columns spread across the thread pool), splits a batch at the 122,880-row
-boundary with a zero-copy slice, and closes the group when it is full. Only the compressed pages of the open group
-(about 30 MiB) and the in-flight job batches are resident. This is the multi-batch use of `ArrowColumnWriter` that the
-`parquet` crate documents for parallel writing. Compression and encoding stay parallel across columns instead of
-across row groups. Parquet bytes depend only on the per-column value sequence and the fixed batch sizes, so they are
-the same at every thread count.
+layout or the writer provenance. `BoundedParquetWriter` (`benchbox-datagen-writers`) keeps all of those and bounds memory
+differently: it opens one row group at a time through `ArrowRowGroupWriterFactory::create_column_writers`, feeds each
+arriving job batch to the per-column writers (leaf arrays from `compute_leaves`, columns spread across scoped threads),
+splits a batch at the 122,880-row boundary with a zero-copy slice, and closes the group when it is full. Only the
+compressed pages of the open group (about 30 MiB) and the in-flight job batches are resident. This is the multi-batch use
+of `ArrowColumnWriter` that the `parquet` crate documents for parallel writing. Compression and encoding stay parallel
+across columns instead of across row groups.
 
-The generator task must confirm that page layout is stable when the feed granularity is the fixed chunk size; if it is
-not, a fixed re-chunking (a constant, thread-independent feed size) restores it.
+Page boundaries follow the sequence of batches fed to a column writer: the `parquet` crate checks the page limits after
+each mini-batch of a `write` call, and the mini-batch length depends on the column's level representation. The batches are
+the jobs' outputs, whose boundaries are fixed by the chunk constant and the data, so the same rows give the same bytes at
+every thread count; the bytes would change with the chunk constant. A test asserts that the values, row groups, schema and
+provenance equal those of `ParquetTableWriter` for the same rows and that the bytes do not depend on the thread count.
+
+**Part files.** A Parquet file keeps the column metadata of every row group (about 1.1 MB per group for 715 columns)
+until its footer is written, so a single file at SF 100 (about 4,100 row groups) holds several GiB of metadata. The
+OBT is therefore written as part files of at most 400 row groups (49,152,000 rows, about 440 MB of metadata) each:
+`PartedParquetWriter` opens a `BoundedParquetWriter` per part, breaks the part after exactly 400 whole row groups and
+writes the footer and releases the metadata before the next part opens. The row groups (122,880 rows), column
+statistics, writer properties, schema, values and provenance are unchanged; only the file count differs, so resident
+memory no longer grows with the scale factor. A part holds a fixed number of row groups of a row sequence that does not
+depend on the thread count, so the parts and their bytes are identical at every thread count. A table that fits one
+part (SF 1 and below) keeps the plain name `tpcds_sales_returns_obt.parquet`. The delimited output stays one file. The
+manifest lists every file in `output_files` (name, rows, bytes); `output_file` names the table and `file_size_bytes` is
+the sum.
 
 ### 7.4 Types and formatting
 
@@ -306,40 +324,50 @@ not, a fixed re-chunking (a constant, thread-independent feed size) restores it.
 | `DATE` | `Date32` | `INT32 DATE` | `YYYY-MM-DD` |
 
 Counts in full mode: 304 `INTEGER`, 247 `CHAR`, 98 `VARCHAR`, 45 `DECIMAL`, 21 `DATE` (715); in minimal mode 176, 144,
-54, 37 and 13 (424). Field nullability follows the snapshot: four columns are `NOT NULL` (`channel`, `sale_id`,
-`item_sk`, `has_return`), all others are nullable. The reference Parquet file written by DuckDB also marks
-`item_i_item_sk` and `item_i_item_id` as required (a join-elimination artefact); the native file writes them as
-optional, as `schema.py` declares. This differs in a repetition flag only, not in a value or a type.
+54, 37 and 13 (424). Four columns are `NOT NULL` (`channel`, `sale_id`, `item_sk`, `has_return`), as the snapshot says.
+The reference Parquet file written by DuckDB also marks a column of the item role as required when the `item` table has
+no NULL in it [INFERENCE: DuckDB keeps the column statistics through a join it proves always matches]. `item_i_item_sk` and
+`item_i_item_id` never have one, so they are required at every scale; at a small scale a column such as `item_i_brand`
+may have none too (at scale factor 0.01 the reference marks 19 more item columns required). The native build writes the
+same flags: it marks an item-role column required exactly when its item table has no NULL there. DuckDB also annotates
+`INT32` columns with the legacy `INT_32` converted type, which the Arrow writer omits; it is the same logical type.
 
 The delimited output matches the reference's `COPY ... (DELIMITER '|', HEADER FALSE, NULL '')`: no header, no trailing
-delimiter, empty field for NULL. No TPC-DS text field is known to contain `|`, a double quote or a line break; the
-generator task asserts this at SF 1 and, if a field needed quoting, applies DuckDB's quoting rule. Parquet uses the
+delimiter, empty field for NULL. DuckDB (2.0.1, the version BenchBox pins) quotes a text value that contains the
+delimiter, a double quote, a line break or `#`, and writes an empty string as `""`; the native writer does the same
+(`#` occurs in item brands such as `amalgedu pack #2`). Parquet uses the
 library's existing writer properties (Snappy default, `benchbox-datagen-<major>` provenance).
 
 The output file and manifest keep the reference names: `tpcds_sales_returns_obt.parquet` (or `.dat`) and
 `tpcds_sales_returns_obt_manifest.json`.
+A table that needs more than one Parquet part (above 49,152,000 rows, so SF 10 and up) names the parts
+`tpcds_sales_returns_obt.parquet.1`, `.2`, ... as the library names the parts of every other split table (§7.3).
 
 ## 8. Verification plan
 
 The owner's oracle: two-way `EXCEPT ALL` against today's BenchBox build returns 0 rows and column types match, at SF
 0.01, 1 and 10, in both dimension modes, for every channel subset. The library test of this change guards only the
-column list and types; the content oracle belongs to the generator task and runs under the heavy-work lock.
+column list and types; the content oracle is `tools/oracle_tpcds_obt.py` and runs under the heavy-work lock. §11 has
+its results.
 
-Known points the generator task must settle, none of which changes generator output:
+Known points, settled by the implementation (none changes the output of an existing TPC-DS table):
 
 - **`call_center` literal NULL.** The `.dat` writer prints the literal `NULL` for a nulled non-key, non-date,
   non-zip `call_center` field (`row/tables/call_center_row.rs:173-203`); the reference reads it as the string `NULL`,
   and fails the `CAST` in a numeric column. The Arrow path the native build uses emits a real NULL. They differ only when
   a `call_center` null bitmap fires (1% of rows, `table.rs:171-203`). The `.dat` files at SF 0.01, 1 and 10 contain no such
-  field, so the oracle cannot see it. The proposal is to keep the real NULL.
-- **Inferred CSV types** (§1). Lossless for TPC-DS values; confirmed by the oracle.
+  field, so the oracle cannot see it. The native build keeps the real NULL, which is TPC-DS-correct; this is the one
+  documented difference from the old build.
+- **Inferred CSV types** (§1). Lossless for TPC-DS values; the oracle confirms it at every scale it ran.
 - **32-bit `INTEGER`.** `sale_id` (ticket or order number) exceeds 2^31 at about SF 9,000 or higher; the reference cast
   fails there too. The native build fails with a clear error.
 
-## 9. Proposed budget rows (for owner approval)
+## 9. Budget rows
 
-Approval is required before the generator task measures anything. These rows come from the arithmetic below and the
-figures already recorded in the ADR and the reference; they are not set from an OBT measurement.
+The owner approved the rows below, with the hosted SF 100 row replaced by a diagnostic measured on both hosts with the
+output streamed to a discarding sink, before anything was measured. They come from the arithmetic below and the figures
+already recorded in the ADR and the reference; they are not set from an OBT measurement, and a miss is reported, never
+adjusted. §11 has the measurements.
 
 **Basis.**
 
@@ -361,7 +389,7 @@ figures already recorded in the ADR and the reference; they are not set from an 
 | macOS arm64 | 100 | 122 GiB | <= 3,000 s | <= 2,560 MiB | 1,720 s x 1.75; model peak 1.4 GiB x 1.8 |
 | hosted `ubuntu-latest` (4 vCPUs) | 1 | 1.2 GiB | <= 75 s | <= 1,536 MiB | 43 s model (17 s x 2.5) x 1.75; model peak 0.5 GiB |
 | hosted `ubuntu-latest` | 10 | 12 GiB | <= 750 s | <= 1,536 MiB | 430 s x 1.75 |
-| hosted `ubuntu-latest` | 100 | 122 GiB | not measured (decision 3 below) | n/a | output exceeds the runner's documented 14 GB free disk |
+| hosted `ubuntu-latest` | 100 | 122 GiB | no row: diagnostic only, output streamed to a discarding sink | n/a | output exceeds the runner's documented 14 GB free disk |
 
 Under the ADR's host rules memory budgets are strict on both hosts; a Linux miss on wall time alone is recorded and
 blocks the default switch, not an opt-in backend. The SF 1 wall budget is 6.4x below the interim reference (193 s) and
@@ -370,14 +398,15 @@ its memory budget is 3.1x below the reference's 4.72 GiB.
 The memory rows hold only for the bounded writer of §7.3; with the existing writer the model gives about 6.5 GiB at 10
 threads.
 
-**Decisions the owner needs to make with the budget rows.**
+**Decisions made with the budget rows (the owner approved the rows as written; decisions 2 and 3 became the discarding-sink
+diagnostic at SF 100 on both hosts, and decision 4 was accepted).**
 
 1. Approve, change or reject each row above.
 2. The SF 100 macOS row writes about 122 GiB; confirm the maintainer host has the free disk, or approve measuring SF 100
    with output streamed to a discarding sink under a documented diagnostic.
 3. Hosted `ubuntu-latest` cannot hold SF 100 output: choose a larger or self-hosted runner, the same discarding-sink
    diagnostic, or no Linux SF 100 row.
-4. Accept the `call_center` literal-NULL divergence (§8) and the optional-versus-required flag difference (§7.4).
+4. Accept the `call_center` literal-NULL divergence (§8) and write `item_i_item_sk` and `item_i_item_id` as required, as the reference does (§7.4).
 
 ## 10. ADR amendment text
 
