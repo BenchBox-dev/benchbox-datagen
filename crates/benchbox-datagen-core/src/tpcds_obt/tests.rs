@@ -146,3 +146,37 @@ fn parts_of_an_earlier_run_do_not_survive_a_new_one() {
         assert!(!dir.path().join(part_name(&name, index)).exists());
     }
 }
+
+/// Accepts at most three bytes per call, as a pipe or an interrupted write may.
+struct ShortWriter(Vec<u8>);
+
+impl Write for ShortWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = buf.len().min(3);
+        self.0.extend_from_slice(&buf[..n]);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn the_sink_counts_only_the_bytes_the_inner_writer_accepted() {
+    let mut sink = Sink {
+        file: Some(BufWriter::with_capacity(1, ShortWriter(Vec::new()))),
+        bytes: 0,
+    };
+    sink.write_all(b"0123456789").unwrap();
+    sink.flush().unwrap();
+    assert_eq!(sink.bytes, 10);
+    assert_eq!(sink.file.unwrap().into_inner().ok().unwrap().0, b"0123456789");
+}
+
+#[test]
+fn every_part_of_the_table_reports_the_table_name() {
+    let (_dir, files) = generate(0.01, &TpcdsObtOptions::default(), 2);
+    assert_eq!(files[0].table, OBT_TABLE_NAME);
+    assert_eq!(files[1].table, format!("{OBT_TABLE_NAME}_manifest"));
+}

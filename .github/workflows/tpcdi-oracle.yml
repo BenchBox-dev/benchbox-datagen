@@ -29,7 +29,7 @@ on:
         default: false
       wheel_version:
         description: benchbox-datagen version measured when budgets or tpcds_obt_budgets is set, or `source` to build the wheel from the dispatched ref
-        default: "0.2.0"
+        default: source
 
 permissions:
   contents: read

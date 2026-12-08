@@ -119,8 +119,8 @@ fn io_error(path: &Path, error: io::Error) -> Error {
 }
 
 /// Counts what passes through, and writes nowhere when discarding.
-struct Sink {
-    file: Option<BufWriter<File>>,
+struct Sink<W: Write = File> {
+    file: Option<BufWriter<W>>,
     bytes: u64,
 }
 
@@ -135,13 +135,14 @@ impl Sink {
     }
 }
 
-impl Write for Sink {
+impl<W: Write> Write for Sink<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.bytes += buf.len() as u64;
-        match &mut self.file {
-            Some(file) => file.write(buf),
-            None => Ok(buf.len()),
-        }
+        let written = match &mut self.file {
+            Some(file) => file.write(buf)?,
+            None => buf.len(),
+        };
+        self.bytes += written as u64;
+        Ok(written)
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -294,6 +295,7 @@ pub(crate) fn write(
                 part_name(&data_name, index + 1)
             }
             .into(),
+            table: OBT_TABLE_NAME.to_owned(),
             rows: part.rows,
             bytes: part.bytes,
         })
@@ -313,6 +315,7 @@ pub(crate) fn write(
         fs::write(&manifest_path, &manifest).map_err(|error| io_error(&manifest_path, error))?;
         files.push(SourceFile {
             path: format!("{OBT_TABLE_NAME}_manifest.json").into(),
+            table: format!("{OBT_TABLE_NAME}_manifest"),
             rows: manifest.lines().count() as u64,
             bytes: manifest.len() as u64,
         });

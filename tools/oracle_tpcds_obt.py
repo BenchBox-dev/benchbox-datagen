@@ -391,6 +391,15 @@ def stream_native_dat(benchbox_datagen, scale, out_dir, mode, channels, digest_f
         benchbox_datagen.write_source_files(
             "tpcds_obt", scale, out_dir, threads, {"dimension_mode": mode, "channels": channels, "format": "dat"}
         )
+    except BaseException:
+        # A generator that failed before opening the pipe leaves the reader blocked in open(); a writer
+        # that opens and closes it lets the reader see end of file.
+        while reader.is_alive():
+            try:
+                os.close(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK))
+            except OSError:
+                reader.join(0.05)
+        raise
     finally:
         reader.join()
     manifest = json.loads((out_dir / f"{TABLE}_manifest.json").read_text())

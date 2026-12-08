@@ -255,6 +255,8 @@ pub fn row_counts_cancellable(
 pub struct SourceFile {
     /// Path relative to the output directory, for example `Batch1/Trade.txt`.
     pub path: PathBuf,
+    /// The table the file belongs to; several part files of one table share it.
+    pub table: String,
     /// Newline-terminated lines; a last line without a line end counts as one.
     pub rows: u64,
     pub bytes: u64,
@@ -262,8 +264,12 @@ pub struct SourceFile {
 
 impl From<tpcdi::WrittenFile> for SourceFile {
     fn from(file: tpcdi::WrittenFile) -> Self {
+        let path = PathBuf::from(file.path);
         Self {
-            path: file.path.into(),
+            table: path
+                .file_stem()
+                .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned()),
+            path,
             rows: file.rows,
             bytes: file.bytes,
         }

@@ -525,10 +525,7 @@ fn write_source_files(
 
 fn source_file_stat(output_dir: &std::path::Path, file: SourceFile) -> FileStat {
     FileStat {
-        table: file
-            .path
-            .file_stem()
-            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned()),
+        table: file.table,
         path: output_dir.join(&file.path).to_string_lossy().into_owned(),
         rows: file.rows,
         bytes: file.bytes,
