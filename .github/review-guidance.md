@@ -19,10 +19,6 @@ benchbox-datagen is a Rust library with PyO3 bindings that generates TPC-H and T
 - A lock or baseline file (`Cargo.lock`, reference checksums, golden outputs) edited by hand, or regenerated in the same change that consumes it to make a test pass.
 - A test that was loosened, skipped or deleted to make a determinism or byte-identity check pass.
 
-## Theseus lock changes
-
-From Theseus 0.3.2 on, a change to `.github/theseus-lock.json` is reviewed as an ordinary change: the review reads the lock diff and never Theseus source (Theseus decision 0001, amendment of 2026-12-03). Datagen relies on Theseus's own review gate and branch ruleset for the Theseus code it pins. From Theseus 0.3.7 on, a lock change is accepted only when the pinned release's merged pull request passed that gate on a reviewer verdict, never on a stand-in or an exempt pass; it does not verify the commits between two locked releases. The model-free lock checks still verify the source, delta and wheel hashes.
-
 ## Do not flag
 
 - Formatting, import order and lint style that `rustfmt`, Clippy or Ruff already enforce.
