@@ -93,6 +93,10 @@ pub(crate) trait Generator: Sync {
         false
     }
 
+    fn row_group_parquet(&self, _table: &str) -> bool {
+        false
+    }
+
     fn text_format(&self, _table: &str) -> TextFormat {
         TextFormat::tbl()
     }

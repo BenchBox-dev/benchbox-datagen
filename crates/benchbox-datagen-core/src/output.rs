@@ -301,6 +301,16 @@ impl TableJob<'_> {
         matches!(self.benchmark, Benchmark::Synthetic(id) if id.generator().bounded_output(table))
     }
 
+    fn incremental(&self, table: &str) -> bool {
+        match self.benchmark {
+            Benchmark::Synthetic(id) => {
+                let generator = id.generator();
+                generator.bounded_output(table) && !generator.row_group_parquet(table)
+            }
+            _ => false,
+        }
+    }
+
     fn create(&self, path: &Path) -> Result<File, Error> {
         let file = File::create(path).map_err(|e| io_error(path, e))?;
         self.created
@@ -394,7 +404,7 @@ impl TableJob<'_> {
                     self.options,
                     &slice,
                 );
-                if self.bounded(table) {
+                if self.incremental(table) {
                     let sink = Cancellable {
                         inner: BufWriter::new(file),
                         cancel: self.cancel,
@@ -445,7 +455,7 @@ impl TableJob<'_> {
             self.format,
             self.text,
         );
-        if self.bounded(table) && self.format == Format::Parquet {
+        if self.incremental(table) && self.format == Format::Parquet {
             let rows = self.stream_file(table, 1, 1, &path)?;
             return self.stats(table, path, rows);
         }
@@ -496,17 +506,22 @@ impl TableJob<'_> {
                 rows
             }
             Format::Parquet => {
+                let (workers, window, encoders) = if self.bounded(table) {
+                    (1, 2, 1)
+                } else {
+                    (workers, window, self.buffered)
+                };
                 let schema = generate::schema(self.benchmark, table, self.options);
                 let mut writer = ParquetTableWriter::new(
                     BufWriter::new(file),
                     schema,
                     self.compression,
-                    self.buffered,
+                    encoders,
                 )
                 .map_err(|e| writer_error(&path, e))?;
                 pipeline::ordered(
                     slices.len(),
-                    self.workers,
+                    workers,
                     window,
                     self.cancel,
                     || Error::Cancelled,

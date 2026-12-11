@@ -289,6 +289,14 @@ impl Generator for Nyctaxi {
         ranges
     }
 
+    fn bounded_output(&self, table: &str) -> bool {
+        table != "taxi_zones"
+    }
+
+    fn row_group_parquet(&self, table: &str) -> bool {
+        self.bounded_output(table)
+    }
+
     fn text_format(&self, _table: &str) -> TextFormat {
         TextFormat::csv(b',', true)
     }
