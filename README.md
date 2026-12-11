@@ -110,7 +110,7 @@ passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
 uncompressed staging: pass `compression="zstd"` or `compression={"codec": "zstd", "level": 9}`. The codec is
 `"gzip"` (levels 0-9, default 6) or `"zstd"` (any level the zstd library accepts, up to 22; default 3). Each file keeps its usual name with
 `.gz` or `.zst` appended (`lineitem.tbl.2.zst`), decodes to exactly the bytes of the uncompressed file, and
-`FileStat.bytes` is its compressed size. A `level` is rejected for Parquet and for uncompressed output.
+`FileStat.bytes` is its compressed size. Large tables are compressed on every worker thread, one independent gzip member or zstd frame per generated chunk; the compressed bytes depend on the chunking but not on `threads`. A `level` is rejected for Parquet and for uncompressed output.
 
 Per-benchmark options are passed as `options`, a dict, to `generate_table`, `write_tables`,
 `row_counts`, `table_scales` and `key_ranges`; every call that describes or generates the
