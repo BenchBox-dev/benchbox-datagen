@@ -1,0 +1,20 @@
+{
+  "acceptance": [
+    "The diff touches only the omp section",
+    "An 'Omp candidate check:' line with result=releasable for the merged head is on the PR",
+    "providers.resolve('@review', anthropic excluded, load 200k) with datagen's overlay on omp 19.4.8 picks gpt-6.2-sol",
+    "The PR merges through review-gate"
+  ],
+  "context": "Guardrails: commit as Joe Harris <joeharris76@gmail.com>, no agent trailers; stage explicit paths; never force-push or bypass a gate; never print a token or secret; omp 19.4.9 is red, never pin it; post an omp candidate check line only if it reports result=releasable; an owner adjudication is 'Review adjudication: WITHDRAW D<n> - <reason>' with reason <=200 chars, posted only per the recorded owner decision; resolve the threads of fixed or withdrawn findings before merging.",
+  "description": "Move .github/review.yml omp from 18.20.0 to 19.4.8 (pin-only PR; same builds as BenchBox).\nDecision gate: owner candidate check for the exact head reports result=releasable before posting; re-run after any branch update.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5cd17d21e1427344a350a778",
+      "at": "2026-12-11T17:52:18Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "87d424cea5b84239932141de2e82db42",
+      "session_id": "2e8f1e1d82e04a468ab070133c0bc900"
+    }
+  ]
+}

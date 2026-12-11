@@ -8,6 +8,15 @@
       "status": "open",
       "title": "Commit .tractable/config.json for the new tracker"
     },
+    "omp-pin-19-4-8-20261211": {
+      "claim": null,
+      "needs": [
+        "theseus-lock-0-3-7-20261211"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Pin omp 19.4.8 so the GPT-6.2 fallbacks resolve"
+    },
     "theseus-lock-0-3-7-20261211": {
       "claim": null,
       "needs": [],
