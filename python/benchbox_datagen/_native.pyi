@@ -1,9 +1,10 @@
 from collections.abc import Sequence
+from datetime import datetime
 from os import PathLike
 from typing import Literal, final, overload
 
-Options = dict[str, bool | float | int | str]
 Compression = dict[str, str | int]
+Options = dict[str, bool | float | int | str | datetime]
 ObtOptions = dict[str, bool | str | Sequence[str]]
 
 __version__: str
@@ -49,6 +50,7 @@ def write_tables(
     parts: int = 1,
     seed: int | None = None,
     options: Options | None = None,
+    tables: Sequence[str] | None = None,
 ) -> list[FileStat]: ...
 def write_refresh(
     benchmark: str,

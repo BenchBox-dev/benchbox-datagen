@@ -681,7 +681,7 @@ fn option_parts_equal_the_matching_slice_of_the_whole_table() {
 #[test]
 fn invalid_dimensions_are_rejected_before_any_output() {
     let dir = tempfile::tempdir().unwrap();
-    for width in [0, 65_537, usize::MAX] {
+    for width in [0, 1_048_577, usize::MAX] {
         let options = dimensions(width);
         let invalid = |error: Option<Error>| {
             matches!(
@@ -714,7 +714,7 @@ fn invalid_dimensions_are_rejected_before_any_output() {
             .err()
         ));
     }
-    for width in [1, 65_536] {
+    for width in [1, 65_537, 1_048_576] {
         assert!(row_counts(vector_search(), 0.01, &dimensions(width)).is_ok());
     }
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
@@ -734,4 +734,96 @@ fn dimension_options_for_another_benchmark_are_rejected() {
         ),
         Err(Error::OptionsMismatch { .. })
     ));
+}
+
+fn first_batch(table: &str, scale_factor: f64, width: usize) -> RecordBatch {
+    let mut reader = record_batches(&TableRequest {
+        options: dimensions(width),
+        ..table_request(table, scale_factor, None)
+    })
+    .unwrap();
+    reader.next().unwrap().unwrap()
+}
+
+fn assert_unit_rows(batch: &RecordBatch, column: &str, width: usize) {
+    let list = batch
+        .column_by_name(column)
+        .unwrap()
+        .as_any()
+        .downcast_ref::<FixedSizeListArray>()
+        .unwrap();
+    assert_eq!(list.value_length() as usize, width);
+    let values = list
+        .values()
+        .as_any()
+        .downcast_ref::<Float32Array>()
+        .unwrap();
+    assert_eq!(values.len(), list.len() * width);
+    for row in 0..list.len() {
+        let norm: f64 = values.values()[row * width..(row + 1) * width]
+            .iter()
+            .map(|value| f64::from(*value).powi(2))
+            .sum();
+        assert!((norm - 1.0).abs() < 1e-4, "{width} row {row}: {norm}");
+    }
+}
+
+#[test]
+fn dimensions_above_the_former_limit_generate_unit_vectors_on_few_rows() {
+    for width in [65_537_usize, 131_072, 1_048_576] {
+        let vectors = first_batch("vectors", 1e-6, width);
+        assert_eq!(vectors.num_rows(), 1);
+        assert_unit_rows(&vectors, "embedding", width);
+        assert_eq!(
+            vectors.column_by_name("doc_id").unwrap().len(),
+            vectors.num_rows()
+        );
+        let queries = first_batch("vector_queries", 1e-6, width);
+        assert_eq!(queries.num_rows(), (32_768 * 128 / width).clamp(1, 100));
+        assert_unit_rows(&queries, "query_vector", width);
+    }
+}
+
+#[test]
+fn query_blocks_hold_all_queries_up_to_65536_dimensions_and_shrink_beyond() {
+    let queries = |width| {
+        let reader = record_batches(&TableRequest {
+            options: dimensions(width),
+            ..table_request("vector_queries", 1e-6, None)
+        })
+        .unwrap();
+        reader
+            .map(|batch| batch.unwrap().num_rows())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(queries(1_536), [100]);
+    assert_eq!(queries(65_536), [100]);
+    let wide = queries(262_144);
+    assert_eq!(wide.iter().sum::<usize>(), 100);
+    assert!(wide.iter().all(|rows| *rows == 16 || *rows == 4));
+}
+
+#[test]
+fn wide_vectors_are_identical_across_thread_counts_and_split_parts() {
+    let width = 70_000;
+    let one = digests(&option_request(
+        &tempfile::tempdir().unwrap().path().join("one"),
+        Format::Parquet,
+        Some(1),
+        1,
+        1e-5,
+        dimensions(width),
+    ));
+    let four = digests(&option_request(
+        &tempfile::tempdir().unwrap().path().join("four"),
+        Format::Parquet,
+        Some(4),
+        1,
+        1e-5,
+        dimensions(width),
+    ));
+    assert_eq!(one, four);
+    let whole = option_table("vectors", 1e-5, dimensions(width));
+    assert_eq!(whole.num_rows(), 10);
+    assert_unit_rows(&whole, "embedding", width);
 }

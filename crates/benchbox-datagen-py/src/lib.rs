@@ -14,7 +14,8 @@ use benchbox_datagen_core::{
     VectorSearchOptions, active_locations, generate_query as core_generate_query, generate_streams,
     generate_tpcds_query, key_ranges, record_batches, row_counts_cancellable,
     source_files_benchmark, table_scales, tpcdi_row_counts, write_benchmark_cancellable,
-    write_refresh_sets, write_tpcdi_source_files, write_tpcds_obt_source_files,
+    write_refresh_sets, write_tables_cancellable, write_tpcdi_source_files,
+    write_tpcds_obt_source_files,
 };
 use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -126,6 +127,44 @@ fn option_text(benchmark: Benchmark, name: &str, value: &Bound<'_, PyAny>) -> Py
         .map_err(|_| invalid_option(benchmark, name, "must be a string"))
 }
 
+fn option_start_micros(
+    benchmark: Benchmark,
+    name: &str,
+    value: &Bound<'_, PyAny>,
+) -> PyResult<i64> {
+    let py = value.py();
+    let datetime_type = py.import("datetime")?.getattr("datetime")?;
+    let datetime = if let Ok(text) = value.extract::<String>() {
+        datetime_type
+            .call_method1("fromisoformat", (text.trim(),))
+            .map_err(|_| {
+                invalid_option(
+                    benchmark,
+                    name,
+                    format!("{text:?} is not an ISO 8601 date or datetime"),
+                )
+            })?
+    } else if value.is_instance(&datetime_type)? {
+        value.clone()
+    } else {
+        return Err(invalid_option(
+            benchmark,
+            name,
+            "must be an ISO 8601 string or a datetime",
+        ));
+    };
+    let field = |attribute: &str| datetime.getattr(attribute)?.extract::<i64>();
+    Ok(TsbsDevopsOptions::civil_micros(
+        field("year")?,
+        field("month")?,
+        field("day")?,
+        field("hour")?,
+        field("minute")?,
+        field("second")?,
+        field("microsecond")?,
+    ))
+}
+
 fn tpch_skew_options(
     benchmark: Benchmark,
     items: &[(String, Bound<'_, PyAny>)],
@@ -206,16 +245,16 @@ fn generator_options(
         "tsbs_devops" => {
             let mut parsed = TsbsDevopsOptions::default();
             for (name, value) in &items {
-                let field = match name.as_str() {
-                    "num_hosts" | "duration_days" | "interval_seconds" => {
-                        option_count(benchmark, name, value)?
+                match name.as_str() {
+                    "num_hosts" => parsed.num_hosts = Some(option_count(benchmark, name, value)?),
+                    "duration_days" => parsed.duration_days = option_count(benchmark, name, value)?,
+                    "interval_seconds" => {
+                        parsed.interval_seconds = option_count(benchmark, name, value)?;
+                    }
+                    "start_time" => {
+                        parsed.start_micros = option_start_micros(benchmark, name, value)?
                     }
                     _ => return Err(invalid_option(benchmark, name, "unknown option")),
-                };
-                match name.as_str() {
-                    "num_hosts" => parsed.num_hosts = Some(field),
-                    "duration_days" => parsed.duration_days = field,
-                    _ => parsed.interval_seconds = field,
                 }
             }
             Ok(GeneratorOptions::TsbsDevops(parsed))
@@ -316,7 +355,7 @@ impl From<FileStats> for FileStat {
 }
 
 #[pyfunction]
-#[pyo3(signature = (benchmark, scale_factor, output_dir, format = "parquet", compression = None, threads = None, parts = 1, seed = None, options = None))]
+#[pyo3(signature = (benchmark, scale_factor, output_dir, format = "parquet", compression = None, threads = None, parts = 1, seed = None, options = None, tables = None))]
 #[allow(clippy::too_many_arguments)]
 fn write_tables(
     py: Python<'_>,
@@ -329,6 +368,7 @@ fn write_tables(
     parts: i32,
     seed: Option<&Bound<'_, PyAny>>,
     options: Option<&Bound<'_, PyDict>>,
+    tables: Option<Vec<String>>,
 ) -> PyResult<Vec<FileStat>> {
     let seed = seed_value(seed)?;
     let threads = non_zero_threads(threads)?;
@@ -349,7 +389,10 @@ fn write_tables(
     let cancel = Arc::new(AtomicBool::new(false));
     let worker = {
         let cancel = Arc::clone(&cancel);
-        thread::spawn(move || write_benchmark_cancellable(&request, &cancel))
+        thread::spawn(move || match tables {
+            Some(tables) => write_tables_cancellable(&request, &tables, &cancel),
+            None => write_benchmark_cancellable(&request, &cancel),
+        })
     };
     while !worker.is_finished() {
         py.detach(|| thread::sleep(SIGNAL_POLL));

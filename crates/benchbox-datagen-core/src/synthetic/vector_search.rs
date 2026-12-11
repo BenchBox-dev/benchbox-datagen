@@ -17,7 +17,8 @@ const BENCHMARK: &str = "vector_search";
 const VECTORS_PER_SCALE: u64 = 1_000_000;
 const QUERY_VECTORS: u64 = 100;
 const DEFAULT_DIMENSIONS: usize = 128;
-const MAX_DIMENSIONS: usize = 65_536;
+const MAX_DIMENSIONS: usize = 1_048_576;
+const SINGLE_QUERY_BLOCK_DIMENSIONS: usize = 65_536;
 const BLOCK_ROWS: u64 = 32_768;
 const CATEGORIES: u64 = 10;
 
@@ -52,6 +53,14 @@ impl VectorSearchOptions {
 
     fn block_rows(&self) -> u64 {
         (BLOCK_ROWS * DEFAULT_DIMENSIONS as u64 / self.dimensions as u64).clamp(1, BLOCK_ROWS)
+    }
+
+    fn query_block_rows(&self) -> u64 {
+        if self.dimensions <= SINGLE_QUERY_BLOCK_DIMENSIONS {
+            BLOCK_ROWS
+        } else {
+            self.block_rows()
+        }
     }
 }
 
@@ -135,6 +144,7 @@ impl Generator for VectorSearch {
             "vector_queries" => Arc::new(Queries {
                 seed,
                 dimensions,
+                block_rows: options.query_block_rows(),
                 schema,
             }),
             other => unreachable!("table {other:?} was validated by the caller"),
@@ -271,6 +281,7 @@ impl Table for Vectors {
 struct Queries {
     seed: u64,
     dimensions: usize,
+    block_rows: u64,
     schema: SchemaRef,
 }
 
@@ -284,14 +295,14 @@ impl Table for Queries {
     }
 
     fn block_rows(&self) -> u64 {
-        BLOCK_ROWS
+        self.block_rows
     }
 
     fn block(&self, index: u64) -> RecordBatch {
-        let rows = block_len_in(QUERY_VECTORS, index, BLOCK_ROWS);
+        let rows = block_len_in(QUERY_VECTORS, index, self.block_rows);
         let mut draw =
             Stream::new(BENCHMARK, "vector_queries", "embedding", self.seed).block(index);
-        let first = (index * BLOCK_ROWS + 1) as i64;
+        let first = (index * self.block_rows + 1) as i64;
         let columns: Vec<ArrayRef> = vec![
             Arc::new(Int64Array::from_iter_values(first..first + rows as i64)),
             embeddings(&mut draw, self.dimensions, rows),
@@ -303,6 +314,24 @@ impl Table for Queries {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocks_shrink_with_the_dimension_and_stay_bounded() {
+        let rows = |dimensions| VectorSearchOptions { dimensions }.block_rows();
+        assert_eq!(rows(1), BLOCK_ROWS);
+        assert_eq!(rows(DEFAULT_DIMENSIONS), BLOCK_ROWS);
+        assert_eq!(rows(DEFAULT_DIMENSIONS * 2), BLOCK_ROWS / 2);
+        assert_eq!(rows(MAX_DIMENSIONS), 4);
+        for dimensions in [129, 1_536, 65_537, 500_000, MAX_DIMENSIONS] {
+            let block = rows(dimensions);
+            assert!(block >= 1);
+            assert!(block as usize * dimensions <= BLOCK_ROWS as usize * DEFAULT_DIMENSIONS);
+        }
+        let queries = |dimensions| VectorSearchOptions { dimensions }.query_block_rows();
+        assert_eq!(queries(1_536), BLOCK_ROWS);
+        assert_eq!(queries(SINGLE_QUERY_BLOCK_DIMENSIONS), BLOCK_ROWS);
+        assert_eq!(queries(MAX_DIMENSIONS), 4);
+    }
 
     #[test]
     fn vectors_have_unit_norm_and_standard_normal_shape() {

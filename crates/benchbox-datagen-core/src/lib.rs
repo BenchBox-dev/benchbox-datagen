@@ -36,7 +36,10 @@ pub use dsqgen::{
 };
 pub use generate::{KeyRange, TableScale};
 pub use options::GeneratorOptions;
-pub use output::{FileStats, Format, OutputRequest, write_benchmark, write_benchmark_cancellable};
+pub use output::{
+    FileStats, Format, OutputRequest, write_benchmark, write_benchmark_cancellable,
+    write_tables_cancellable,
+};
 pub use qgen::{GeneratedQuery, QgenError, QueryRequest, generate_query};
 pub use synthetic::{
     SkewDistribution, SkewPreset, SyntheticId, TpchSkewOptions, TsbsDevopsOptions,
@@ -74,6 +77,8 @@ pub enum Error {
     SourceFilesOnly(&'static str),
     #[error("unknown {benchmark} table {table:?}; tables: {tables}", tables = benchmark.tables().join(", "))]
     UnknownTable { benchmark: Benchmark, table: String },
+    #[error("a table selection must name at least one table")]
+    EmptyTableSelection,
     #[error("scale factor must be a positive finite number, got {0}")]
     InvalidScaleFactor(f64),
     #[error("tpcds scale factors of 1 or more must be whole numbers, got {0}")]

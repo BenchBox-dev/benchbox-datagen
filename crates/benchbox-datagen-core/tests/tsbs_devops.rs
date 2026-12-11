@@ -557,6 +557,7 @@ fn tsbs_options(
         num_hosts,
         duration_days,
         interval_seconds,
+        ..TsbsDevopsOptions::default()
     })
 }
 
@@ -1005,6 +1006,91 @@ fn options_for_another_benchmark_are_rejected() {
         assert!(matches!(
             row_counts(benchmark, 0.01, &shaped),
             Err(Error::OptionsMismatch { .. })
+        ));
+    }
+}
+
+fn starting(year: i64, month: i64, day: i64, hour: i64, microsecond: i64) -> GeneratorOptions {
+    GeneratorOptions::TsbsDevops(TsbsDevopsOptions {
+        num_hosts: Some(2),
+        duration_days: 2,
+        interval_seconds: 3_600,
+        start_micros: TsbsDevopsOptions::civil_micros(year, month, day, hour, 0, 0, microsecond),
+    })
+}
+
+fn cpu_with(options: GeneratorOptions) -> arrow::record_batch::RecordBatch {
+    let reader = record_batches(&TableRequest {
+        options,
+        ..table_request("cpu", 0.01, None)
+    })
+    .unwrap();
+    let schema = arrow::record_batch::RecordBatchReader::schema(&reader);
+    let batches: Vec<_> = reader.map(Result::unwrap).collect();
+    arrow::compute::concat_batches(&schema, &batches).unwrap()
+}
+
+#[test]
+fn the_default_start_is_2024_01_01_and_explicit_defaults_are_identical() {
+    assert_eq!(
+        TsbsDevopsOptions::default().start_micros,
+        TsbsDevopsOptions::civil_micros(2024, 1, 1, 0, 0, 0, 0)
+    );
+    assert_eq!(TsbsDevopsOptions::civil_micros(1970, 1, 1, 0, 0, 0, 0), 0);
+    let explicit = starting(2024, 1, 1, 0, 0);
+    let default = GeneratorOptions::TsbsDevops(TsbsDevopsOptions {
+        num_hosts: Some(2),
+        duration_days: 2,
+        interval_seconds: 3_600,
+        ..TsbsDevopsOptions::default()
+    });
+    assert_eq!(cpu_with(explicit), cpu_with(default));
+}
+
+#[test]
+fn start_time_shifts_the_timestamps_and_the_diurnal_hour() {
+    let times = |batch: &arrow::record_batch::RecordBatch| -> Vec<i64> {
+        batch
+            .column_by_name("time")
+            .unwrap()
+            .as_any()
+            .downcast_ref::<arrow::array::TimestampMicrosecondArray>()
+            .unwrap()
+            .values()
+            .to_vec()
+    };
+    let base = cpu_with(starting(2024, 1, 1, 0, 0));
+    let next_day = cpu_with(starting(2024, 1, 2, 0, 0));
+    let shifted = cpu_with(starting(2024, 1, 1, 7, 250_000));
+    let origin = TsbsDevopsOptions::civil_micros(2024, 1, 1, 7, 0, 0, 250_000);
+    assert_eq!(times(&shifted)[0], origin);
+    assert_eq!(times(&shifted)[1], origin + 3_600_000_000);
+    assert_eq!(times(&shifted)[48], origin);
+    let drop_time =
+        |batch: &arrow::record_batch::RecordBatch| batch.project(&[1, 2, 3, 4]).unwrap();
+    assert_eq!(drop_time(&base), drop_time(&next_day));
+    assert_ne!(drop_time(&base), drop_time(&shifted));
+}
+
+#[test]
+fn the_series_must_stay_within_years_1_to_9999() {
+    let valid = [starting(1, 1, 1, 0, 0), starting(9999, 12, 29, 0, 0)];
+    for options in valid {
+        assert!(row_counts(tsbs(), 0.01, &options).is_ok());
+    }
+    let invalid = [
+        GeneratorOptions::TsbsDevops(TsbsDevopsOptions {
+            start_micros: TsbsDevopsOptions::civil_micros(1, 1, 1, 0, 0, 0, 0) - 1,
+            ..TsbsDevopsOptions::default()
+        }),
+        starting(9999, 12, 31, 0, 0),
+        starting(9999, 12, 30, 23, 0),
+    ];
+    for options in invalid {
+        assert!(matches!(
+            row_counts(tsbs(), 0.01, &options),
+            Err(Error::InvalidOption { benchmark: "tsbs_devops", option: ref found, .. })
+                if found == "start_time"
         ));
     }
 }
