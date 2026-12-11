@@ -2,7 +2,8 @@
   "acceptance": [
     "128-dimension output and goldens unchanged (CI).",
     "Row counts follow the formula for 1, 127, 129, 1,536, 65,537 and 1,048,576 dimensions (tests); raw delimited bytes per SF stay within 25% of the 128-dimension size for dimensions from 64 to 1,048,576 (test at small SF).",
-    "Released in a tagged version with 9 PyPI files."
+    "Released in a tagged version with 9 PyPI files.",
+    "README and _native.pyi state that scale_factor is about 1 GB of raw output per SF at any dimension count, give the formula, and note the change from 0.4.2 in the release notes."
   ],
   "description": "## Problem\nVector Search scale is a vector count (VECTORS_PER_SCALE = 1,000,000 in crates/benchbox-datagen-core/src/synthetic/vector_search.rs:17), so output grows linearly with dimensions: SF 1 is about 0.9 GB at the default 128 dimensions but far larger at 1,536 and above. Scale factors are meant to mean about 1 GB of raw output per SF.\n\n## Outcome\nVector Search writes about the same raw size per SF at any dimension count; default 128-dimension output is byte-identical.\n\n## Change\n- vectors = max(1, floor(1,000,000 x 128 / dimensions x SF)) for the vectors table; decide and document how the query table scales (keep its count unless the owner decides otherwise).\n- Update row_counts, the README and the stub.\n- Release as the next patch version.\n\n## Owner decision\n2026-12-11, BenchBox tracker datagen-bb-legacy-only-options-native: \"bytes_constant\".\n\n## Guardrails\n- Library worktree under ~/Developer/worktrees/benchbox-datagen.wt-<slug>; CI builds and tests (no local cargo or maturin builds).\n- Golden hashes for 128 dimensions unchanged; non-default goldens are re-recorded in the same PR with the reason.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
   "sessions": [
@@ -12,6 +13,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "5ffe0eca350b41be96f641237d84500e",
+      "session_id": "ca0c283653624fc7973ee25091a00069"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:99ccd0dca86484359f89f4f6",
+      "at": "2026-12-11T23:24:40Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "841534a917bd4e4ab3577897456a19ed",
       "session_id": "ca0c283653624fc7973ee25091a00069"
     }
   ]
