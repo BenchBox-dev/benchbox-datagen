@@ -13,6 +13,15 @@
       "status": "active",
       "title": "Commit .tractable/config.json for the new tracker"
     },
+    "layout-sorted-output": {
+      "claim": null,
+      "needs": [
+        "layout-spec-api-and-identity"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Write tables sorted by chosen keys with bounded memory"
+    },
     "layout-spec-api-and-identity": {
       "claim": null,
       "needs": [],

@@ -1,0 +1,19 @@
+{
+  "acceptance": [
+    "For TPC-H, TPC-DS, SSB and each synthetic at SF 0.01, sorted output equals the unsorted rows sorted by the keys (tests, both formats).",
+    "Generation-order keys produce bytes identical to unsorted output plus sorting metadata (test).",
+    "Output is identical across 1, 4 and default threads (test); spill files are gone after success, error and cancellation (tests).",
+    "Released-wheel N=3 on quiet macOS arm64 and hosted Linux x86_64 for TPC-H and TPC-DS SF 1 and SF 10 sorted Parquet meets owner-approved rows."
+  ],
+  "description": "## Problem\nSorted output is the most used layout and the one whose BenchBox post-processing breaks memory budgets.\n\n## Outcome\nTables come out sorted by the requested keys in delimited and Parquet output, at the same peak memory class as unsorted output, and Parquet records sorting_columns.\n\n## Change\n- When the requested keys match generation order (for example TPC-H orders by o_orderkey, lineitem by l_orderkey then l_linenumber), skip sorting and only record it.\n- Otherwise use an external merge sort: sort bounded runs in parallel, spill to a temporary directory next to the output, merge with a bounded fan-in; spill files are removed on success, failure and cancellation.\n- Stable, total ordering (tie-break by generation order) so bytes are deterministic.\n- Parquet: set sorting_columns in row-group metadata; delimited output keeps the existing part conventions.\n\n## Decision gates\n- If spill disk at SF 10 for the largest table exceeds the 50 GiB free-disk floor, stop and report the measured need.\n\n## Guardrails\n- Work in a ~/Developer/worktrees/benchbox-datagen.wt-<slug> worktree; CI builds and tests (no local cargo or maturin builds).\n- Default output (no layout requested) stays byte-identical: committed golden hashes must not change.\n- Layout output is deterministic: identical bytes across thread counts, hosts and reruns for the same layout spec.\n- Memory and time rows for new cells are approved by the owner before measuring; a miss blocks the option.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:99ccd0dca86484359f89f4f6",
+      "at": "2026-12-11T18:26:48Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "892d47d207ca453abee936d0f57d6b87",
+      "session_id": "ca0c283653624fc7973ee25091a00069"
+    }
+  ]
+}
