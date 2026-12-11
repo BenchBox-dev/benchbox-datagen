@@ -2,10 +2,10 @@
   "acceptance": [
     "Lock, caller pins and workflow_sha name 3ff78aa874e8583ae5ee13fcf031bf7a9f116443; tools/check_review_pins.py passes",
     "The guidance states the lock trust accurately, including owner rulings",
-    "The PR merges through review-gate; lock-trust findings handled per the decision gate; no other High finding withdrawn"
+    "The PR merges through review-gate; lock-trust findings handled per the decision gate; no finding other than a lock-trust finding is withdrawn"
   ],
   "context": "Guardrails: commit as Joe Harris <joeharris76@gmail.com>, no agent trailers; stage explicit paths; never force-push or bypass a gate; never print a token or secret; omp 19.4.9 is red, never pin it; post an omp candidate check line only if it reports result=releasable; an owner adjudication is 'Review adjudication: WITHDRAW D<n> - <reason>' with reason <=200 chars, posted only per the recorded owner decision; resolve the threads of fixed or withdrawn findings before merging.",
-  "description": "Without Theseus 0.3.x datagen cannot pin omp 19, and its GPT-6.2 fallbacks (merged in #50) are missing from omp 18.20.0's catalog, so reviews have no fallback when Claude is down. Prepared work: local branch chore/theseus-lock-0.3.7 in ~/Developer/worktrees/benchbox-datagen.wt-review-chain-gpt62 holds the lock at 0.3.7 (source e977c5fd..., delta from 0.2.20 db33a355..., wheel 64d135b8...), gate_login, the fork dispatch guard and a guidance section. Rebase it onto main; reword the guidance to say the proof is a reviewer verdict that may include the owner's rulings.\nDecision gate: settled. Owner decision 2026-12-11 (session choice dialog): the owner's review rulings are intended authority (consistent with Theseus #165 and BenchBox #4979). Lock-trust findings like datagen #50 D4-D7 (hash-only lock review; an owner WITHDRAW counting as a reviewer pass in promotion proof) are answered by stating that trust accurately in the guidance, disputing twice, then posting the owner's WITHDRAW.\nSupersedes BenchBox item datagen-theseus-lock-0-3-7-20261210.",
+  "description": "Without Theseus 0.3.x datagen cannot pin omp 19, and its GPT-6.2 fallbacks (merged in #50) are missing from omp 18.20.0's catalog, so reviews have no fallback when Claude is down. Prepared work: local branch chore/theseus-lock-0.3.7 in ~/Developer/worktrees/benchbox-datagen.wt-review-chain-gpt62 holds the lock at 0.3.7 (source e977c5fd..., delta from 0.2.20 db33a355..., wheel 64d135b8...), gate_login, the fork dispatch guard and a guidance section. Rebase it with `git rebase --onto origin/main 50eb17b chore/theseus-lock-0.3.7` (50eb17b is #50 before its squash merge 6cee07c); reword the guidance to say the proof is a reviewer verdict that may include the owner's rulings.\nDecision gate: settled. Owner decision 2026-12-11 (session choice dialog): the owner's review rulings are intended authority (consistent with Theseus #165 and BenchBox #4979). Lock-trust findings like datagen #50 D4-D7 (hash-only lock review; an owner WITHDRAW counting as a reviewer pass in promotion proof) are answered by stating that trust accurately in the guidance, disputing twice, then posting the owner's WITHDRAW.\nSupersedes BenchBox item datagen-theseus-lock-0-3-7-20261210.\nThe PR is reviewed by main's Theseus 0.2.20, which accepts WITHDRAW only on a finding escalated after two dispute re-reviews. Do not post it earlier, and post it from the owner's account only for lock-trust findings.",
   "sessions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5cd17d21e1427344a350a778",
@@ -13,6 +13,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "74ffe1c557054b28ac22d3f9432bb01c",
+      "session_id": "2e8f1e1d82e04a468ab070133c0bc900"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5cd17d21e1427344a350a778",
+      "at": "2026-12-11T17:59:50Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "e3761438a5a34448b1e8f2adccbf0303",
       "session_id": "2e8f1e1d82e04a468ab070133c0bc900"
     }
   ]
