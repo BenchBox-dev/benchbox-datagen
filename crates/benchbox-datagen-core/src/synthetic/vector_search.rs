@@ -118,8 +118,8 @@ impl Generator for VectorSearch {
         }
     }
 
-    fn row_count(&self, table: &str, scale_factor: f64, _options: &GeneratorOptions) -> u64 {
-        row_count(table, scale_factor)
+    fn row_count(&self, table: &str, scale_factor: f64, options: &GeneratorOptions) -> u64 {
+        row_count(table, scale_factor, options.vector_search().dimensions)
     }
 
     fn open(
@@ -129,9 +129,9 @@ impl Generator for VectorSearch {
         seed: u64,
         options: &GeneratorOptions,
     ) -> Arc<dyn Table> {
-        let rows = row_count(table, scale_factor);
         let options = options.vector_search();
         let dimensions = options.dimensions;
+        let rows = row_count(table, scale_factor, dimensions);
         let schema = vector_schema(table, dimensions);
         match table {
             "vectors" => Arc::new(Vectors {
@@ -151,8 +151,8 @@ impl Generator for VectorSearch {
         }
     }
 
-    fn valid_scale(&self, scale_factor: f64, _options: &GeneratorOptions) -> bool {
-        let rows = VECTORS_PER_SCALE as f64 * scale_factor;
+    fn valid_scale(&self, scale_factor: f64, options: &GeneratorOptions) -> bool {
+        let rows = vectors_for_scale(scale_factor, options.vector_search().dimensions);
         rows.is_finite() && (rows as u64) <= i64::MAX as u64 - BLOCK_ROWS
     }
 
@@ -168,22 +168,27 @@ impl Generator for VectorSearch {
         TextFormat::csv(b'|', true)
     }
 
-    fn key_ranges(&self, scale_factor: f64, _options: &GeneratorOptions) -> Vec<KeyRange> {
+    fn key_ranges(&self, scale_factor: f64, options: &GeneratorOptions) -> Vec<KeyRange> {
+        let dimensions = options.vector_search().dimensions;
         vec![
             key("vector_queries", "query_id", 1, QUERY_VECTORS as i64),
             key(
                 "vectors",
                 "id",
                 1,
-                row_count("vectors", scale_factor) as i64,
+                row_count("vectors", scale_factor, dimensions) as i64,
             ),
         ]
     }
 }
 
-fn row_count(table: &str, scale_factor: f64) -> u64 {
+fn vectors_for_scale(scale_factor: f64, dimensions: usize) -> f64 {
+    (VECTORS_PER_SCALE * DEFAULT_DIMENSIONS as u64) as f64 / dimensions as f64 * scale_factor
+}
+
+fn row_count(table: &str, scale_factor: f64, dimensions: usize) -> u64 {
     match table {
-        "vectors" => ((VECTORS_PER_SCALE as f64 * scale_factor) as u64).max(1),
+        "vectors" => (vectors_for_scale(scale_factor, dimensions) as u64).max(1),
         "vector_queries" => QUERY_VECTORS,
         other => unreachable!("table {other:?} was validated by the caller"),
     }
