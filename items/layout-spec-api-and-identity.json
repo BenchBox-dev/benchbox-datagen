@@ -1,0 +1,19 @@
+{
+  "acceptance": [
+    "write_tables accepts layout=; an empty or absent layout leaves every golden hash unchanged (CI).",
+    "Invalid specs (unknown table or column, sort and clustering on one table, partition column missing) raise ValueError before any file exists (tests).",
+    "The normalized spec hash is identical for equivalent specs and differs for any semantic change (tests); it appears in Parquet metadata and in the write result.",
+    "README and _native.pyi document the spec."
+  ],
+  "description": "## Problem\nThe library writes every table in generation order with fixed Parquet settings. BenchBox sorts, partitions and clusters the output afterwards in Python (benchbox/core/native_organization.py), which reads whole tables into memory: sorted Parquet misses its memory budget on 7 of 9 benchmarks on hosted Linux.\n\n## Outcome\nOne layout specification, shared by every layout feature, accepted by write_tables and the Rust API, validated before any file is written, and recorded in each file's metadata and in the returned identity.\n\n## Change\n- Define a per-table layout spec: sort keys (column, direction, nulls first or last), clustering (z-order or Hilbert over named columns), partitioning (columns and transforms), and Parquet physical options (row-group rows, data page size, statistics, page index, bloom filters, per-column encoding and dictionary).\n- Python: write_tables(..., layout={table: {...}}) with a typed stub; unknown tables, columns or combinations raise ValueError before writing.\n- Record the normalized spec and its hash in Parquet key-value metadata and in FileStat or the write result, so callers can key caches on it.\n- Features land in their own items; this item ships the spec, validation and identity with no-op defaults.\n\n## Guardrails\n- Work in a ~/Developer/worktrees/benchbox-datagen.wt-<slug> worktree; CI builds and tests (no local cargo or maturin builds).\n- Default output (no layout requested) stays byte-identical: committed golden hashes must not change.\n- Layout output is deterministic: identical bytes across thread counts, hosts and reruns for the same layout spec.\n- Memory and time rows for new cells are approved by the owner before measuring; a miss blocks the option.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:99ccd0dca86484359f89f4f6",
+      "at": "2026-12-11T18:26:45Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "5b1d7ef8ad36437d9007c1bcb4775703",
+      "session_id": "ca0c283653624fc7973ee25091a00069"
+    }
+  ]
+}
