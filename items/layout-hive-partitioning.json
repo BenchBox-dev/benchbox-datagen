@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "Partitioned output, read back with DuckDB hive_partitioning, equals the unpartitioned table (tests for each transform and both formats).",
+    "Open files never exceed the configured limit (test with a high-cardinality column).",
+    "Names and file contents are identical across threads (test)."
+  ],
+  "description": "## Problem\nPartitioned layouts (key=value directories) are needed for partition-pruning benchmarks and table formats; BenchBox currently rewrites generated files to produce them.\n\n## Outcome\nTables can be written as hive-style partitions by one or more columns, with optional year, month, day, bucket(n) and truncate(w) transforms, in delimited and Parquet output.\n\n## Change\n- Route rows to partition writers with a bounded number of open files; when the limit is reached, sort or buffer by partition so memory stays bounded.\n- Partition columns are dropped from data files by default, with an option to keep them; directory names escape values the same way Hive and Spark do; null goes to __HIVE_DEFAULT_PARTITION__.\n- Partition order and file names are deterministic.\n\n## Guardrails\n- Work in a ~/Developer/worktrees/benchbox-datagen.wt-<slug> worktree; CI builds and tests (no local cargo or maturin builds).\n- Default output (no layout requested) stays byte-identical: committed golden hashes must not change.\n- Layout output is deterministic: identical bytes across thread counts, hosts and reruns for the same layout spec.\n- Memory and time rows for new cells are approved by the owner before measuring; a miss blocks the option.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:99ccd0dca86484359f89f4f6",
+      "at": "2026-12-11T18:26:53Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "437b48eca377425d8535a0246f27dd89",
+      "session_id": "ca0c283653624fc7973ee25091a00069"
+    }
+  ]
+}

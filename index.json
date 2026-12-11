@@ -13,6 +13,15 @@
       "status": "active",
       "title": "Commit .tractable/config.json for the new tracker"
     },
+    "layout-hive-partitioning": {
+      "claim": null,
+      "needs": [
+        "layout-spec-api-and-identity"
+      ],
+      "priority": "medium",
+      "status": "open",
+      "title": "Write partitioned directory output by column values or transforms"
+    },
     "layout-sorted-output": {
       "claim": null,
       "needs": [
