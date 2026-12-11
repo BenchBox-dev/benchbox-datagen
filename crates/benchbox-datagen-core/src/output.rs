@@ -683,7 +683,7 @@ mod tests {
     fn unsupported_requests_are_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let mut bad = request(dir.path(), Format::Tbl, 1, 1, 0.01);
-        bad.compression = Some(Compression::Zstd);
+        bad.compression = Some(Compression::Snappy);
         assert!(matches!(
             write_benchmark(&bad),
             Err(Error::UnsupportedCompression { .. })

@@ -145,7 +145,7 @@ def test_parts_write_one_file_per_part_except_nation_and_region(tmp_path):
     ("kwargs", "error", "message"),
     [
         ({"format": "csv"}, ValueError, "unknown output format"),
-        ({"format": "tbl", "compression": "zstd"}, ValueError, "does not support"),
+        ({"format": "tbl", "compression": "snappy"}, ValueError, "does not support"),
         ({"compression": "lz4"}, ValueError, "unknown compression"),
         ({"threads": 0}, ValueError, "threads must be"),
         ({"parts": 0}, ValueError, "parts must be"),
