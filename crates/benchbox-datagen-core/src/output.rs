@@ -423,7 +423,7 @@ impl TableJob<'_> {
             self.format,
             self.text,
         );
-        if self.bounded(table) && self.format == Format::Parquet {
+        if self.incremental(table) && self.format == Format::Parquet {
             let rows = self.stream_file(table, 1, 1, &path)?;
             return self.stats(table, path, rows);
         }
@@ -479,12 +479,12 @@ impl TableJob<'_> {
                     BufWriter::new(file),
                     schema,
                     self.compression,
-                    self.buffered,
+                    window.min(self.buffered),
                 )
                 .map_err(|e| writer_error(&path, e))?;
                 pipeline::ordered(
                     slices.len(),
-                    self.workers,
+                    workers,
                     window,
                     self.cancel,
                     || Error::Cancelled,
