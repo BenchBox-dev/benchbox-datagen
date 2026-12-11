@@ -40,6 +40,46 @@ fn seed_value(seed: Option<&Bound<'_, PyAny>>) -> PyResult<Option<u64>> {
     .transpose()
 }
 
+fn compression_spec(
+    spec: Option<&Bound<'_, PyAny>>,
+) -> PyResult<(Option<Compression>, Option<i32>)> {
+    let parse = |name: &str| {
+        name.parse::<Compression>()
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    };
+    let Some(spec) = spec else {
+        return Ok((None, None));
+    };
+    if let Ok(name) = spec.extract::<String>() {
+        return Ok((Some(parse(&name)?), None));
+    }
+    let Ok(dict) = spec.cast::<PyDict>() else {
+        return Err(PyValueError::new_err(
+            "compression must be a codec name or a {'codec': ..., 'level': ...} dict",
+        ));
+    };
+    let mut codec = None;
+    let mut level = None;
+    for (key, value) in dict.iter() {
+        match key.extract::<String>()?.as_str() {
+            "codec" => codec = Some(parse(&value.extract::<String>()?)?),
+            "level" if !value.is_instance_of::<PyBool>() => level = Some(value.extract::<i32>()?),
+            "level" => {
+                return Err(PyValueError::new_err(
+                    "compression level must be an integer",
+                ));
+            }
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown compression key {other:?}; supported: codec, level"
+                )));
+            }
+        }
+    }
+    let codec = codec.ok_or_else(|| PyValueError::new_err("compression dict needs a 'codec'"))?;
+    Ok((Some(codec), level))
+}
+
 fn invalid_option(benchmark: Benchmark, option: &str, message: impl Into<String>) -> PyErr {
     value_error(Error::InvalidOption {
         benchmark: benchmark.name(),
@@ -284,7 +324,7 @@ fn write_tables(
     scale_factor: f64,
     output_dir: PathBuf,
     format: &str,
-    compression: Option<&str>,
+    compression: Option<&Bound<'_, PyAny>>,
     threads: Option<usize>,
     parts: i32,
     seed: Option<&Bound<'_, PyAny>>,
@@ -292,19 +332,14 @@ fn write_tables(
 ) -> PyResult<Vec<FileStat>> {
     let seed = seed_value(seed)?;
     let threads = non_zero_threads(threads)?;
+    let (codec, level) = compression_spec(compression)?;
     let benchmark = benchmark.parse::<Benchmark>().map_err(value_error)?;
     let request = OutputRequest {
         benchmark,
         scale_factor,
         format: format.parse().map_err(value_error)?,
-        compression: compression
-            .map(|name| {
-                name.parse()
-                    .map_err(|error: benchbox_datagen_writers::Error| {
-                        PyValueError::new_err(error.to_string())
-                    })
-            })
-            .transpose()?,
+        compression: codec,
+        compression_level: level,
         threads,
         parts,
         seed,

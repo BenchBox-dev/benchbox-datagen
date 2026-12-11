@@ -10,7 +10,8 @@ use std::thread;
 
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_writers::{
-    Compression, Error as WriterError, IncrementalParquetWriter, ParquetTableWriter,
+    Compression, Error as WriterError, IncrementalParquetWriter, ParquetTableWriter, TextCodec,
+    TextCompression, TextEncoder,
 };
 use parquet::errors::ParquetError;
 
@@ -50,6 +51,7 @@ pub struct OutputRequest {
     pub scale_factor: f64,
     pub format: Format,
     pub compression: Option<Compression>,
+    pub compression_level: Option<i32>,
     pub threads: Option<NonZeroUsize>,
     pub parts: i32,
     pub seed: Option<u64>,
@@ -95,14 +97,61 @@ fn file_path(
     table: &str,
     part: Option<i32>,
     format: Format,
+    text: Option<TextCompression>,
 ) -> PathBuf {
     let extension = match format {
         Format::Tbl => generate::delimited_extension(benchmark, table),
         Format::Parquet => format.name(),
     };
+    let suffix = text.map_or(String::new(), |text| {
+        format!(".{}", text.codec().extension())
+    });
     match part {
-        None => dir.join(format!("{table}.{extension}")),
-        Some(part) => dir.join(format!("{table}.{extension}.{part}")),
+        None => dir.join(format!("{table}.{extension}{suffix}")),
+        Some(part) => dir.join(format!("{table}.{extension}.{part}{suffix}")),
+    }
+}
+
+fn text_compression(request: &OutputRequest) -> Result<Option<TextCompression>, Error> {
+    let level_error = || Error::UnsupportedCompressionLevel {
+        format: request.format,
+    };
+    match (
+        request.format,
+        request.compression,
+        request.compression_level,
+    ) {
+        (Format::Tbl, None | Some(Compression::None), None) => Ok(None),
+        (Format::Tbl, None | Some(Compression::None), Some(_)) => Err(level_error()),
+        (Format::Tbl, Some(compression @ (Compression::Gzip | Compression::Zstd)), level) => {
+            let codec = if compression == Compression::Gzip {
+                TextCodec::Gzip
+            } else {
+                TextCodec::Zstd
+            };
+            TextCompression::new(codec, level)
+                .map(Some)
+                .map_err(|error| match error {
+                    WriterError::InvalidCompressionLevel {
+                        codec,
+                        level,
+                        min,
+                        max,
+                    } => Error::InvalidCompressionLevel {
+                        codec,
+                        level,
+                        min,
+                        max,
+                    },
+                    other => Error::Encode(other.to_string()),
+                })
+        }
+        (Format::Tbl, Some(compression), _) => Err(Error::UnsupportedCompression {
+            format: Format::Tbl,
+            compression: compression.name(),
+        }),
+        (Format::Parquet, _, None) => Ok(None),
+        (Format::Parquet, _, Some(_)) => Err(level_error()),
     }
 }
 
@@ -144,15 +193,10 @@ fn write_with(
     if request.parts < 1 {
         return Err(Error::InvalidParts(request.parts));
     }
-    let compression = match (request.format, request.compression) {
-        (Format::Tbl, None | Some(Compression::None)) => Compression::None,
-        (Format::Tbl, Some(compression)) => {
-            return Err(Error::UnsupportedCompression {
-                format: Format::Tbl,
-                compression: compression.name(),
-            });
-        }
-        (Format::Parquet, compression) => compression.unwrap_or_default(),
+    let text = text_compression(request)?;
+    let compression = match request.format {
+        Format::Tbl => Compression::None,
+        Format::Parquet => request.compression.unwrap_or_default(),
     };
     let seed = request.benchmark.resolve_seed(request.seed)?;
     let threads = request
@@ -167,6 +211,7 @@ fn write_with(
         scale_factor: request.scale_factor,
         format: request.format,
         compression,
+        text,
         workers: threads.min(MAX_WORKERS),
         buffered: threads.min(MAX_BUFFERED_THREADS),
         chunk_rows,
@@ -210,6 +255,7 @@ struct TableJob<'a> {
     scale_factor: f64,
     format: Format,
     compression: Compression,
+    text: Option<TextCompression>,
     workers: usize,
     buffered: usize,
     chunk_rows: Option<u64>,
@@ -247,7 +293,14 @@ impl TableJob<'_> {
             || Error::Cancelled,
             |index| {
                 let part = index as i32 + 1;
-                let path = file_path(self.dir, self.benchmark, table, Some(part), self.format);
+                let path = file_path(
+                    self.dir,
+                    self.benchmark,
+                    table,
+                    Some(part),
+                    self.format,
+                    self.text,
+                );
                 let rows = self.stream_file(table, part, parts, &path)?;
                 self.stats(table, path, rows)
             },
@@ -286,17 +339,20 @@ impl TableJob<'_> {
         match self.format {
             Format::Tbl => {
                 let mut sink = Cancellable {
-                    inner: file,
+                    inner: TextEncoder::new(BufWriter::new(file), self.text)
+                        .map_err(|e| io_error(path, e))?,
                     cancel: self.cancel,
                 };
-                generate::write_delimited(
+                let rows = generate::write_delimited(
                     self.benchmark,
                     table,
                     self.scale_factor,
                     &slice,
                     &mut sink,
                 )
-                .map_err(|e| io_error(path, e))
+                .map_err(|e| io_error(path, e))?;
+                sink.inner.finish().map_err(|e| io_error(path, e))?;
+                Ok(rows)
             }
             Format::Parquet => {
                 let reader = conformed(
@@ -349,7 +405,14 @@ impl TableJob<'_> {
     }
 
     fn write_single(&self, table: &'static str) -> Result<FileStats, Error> {
-        let path = file_path(self.dir, self.benchmark, table, None, self.format);
+        let path = file_path(
+            self.dir,
+            self.benchmark,
+            table,
+            None,
+            self.format,
+            self.text,
+        );
         if self.bounded(table) && self.format == Format::Parquet {
             let rows = self.stream_file(table, 1, 1, &path)?;
             return self.stats(table, path, rows);
@@ -371,7 +434,8 @@ impl TableJob<'_> {
         };
         let rows = match self.format {
             Format::Tbl => {
-                let mut file = file;
+                let mut file = TextEncoder::new(BufWriter::new(file), self.text)
+                    .map_err(|e| io_error(&path, e))?;
                 let mut rows = 0;
                 pipeline::ordered(
                     slices.len(),
@@ -396,6 +460,7 @@ impl TableJob<'_> {
                         file.write_all(&bytes).map_err(|e| io_error(&path, e))
                     },
                 )?;
+                file.finish().map_err(|e| io_error(&path, e))?;
                 rows
             }
             Format::Parquet => {
@@ -463,6 +528,7 @@ mod tests {
             scale_factor,
             format,
             compression: None,
+            compression_level: None,
             threads: NonZeroUsize::new(threads),
             parts,
             seed: None,
@@ -693,6 +759,7 @@ mod tests {
                 scale_factor: 1.0,
                 format,
                 compression: Compression::None,
+                text: None,
                 workers: 4,
                 buffered: 2,
                 chunk_rows: Some(chunk_rows),
@@ -825,6 +892,65 @@ mod tests {
             writer_error(path, WriterError::Parquet(external)),
             Error::Encode(_)
         ));
+    }
+
+    struct Capped {
+        accepted: usize,
+        capacity: usize,
+    }
+
+    impl Write for Capped {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let room = self.capacity - self.accepted;
+            if room == 0 {
+                return Err(io::Error::new(io::ErrorKind::StorageFull, "disk full"));
+            }
+            let take = buf.len().min(room);
+            self.accepted += take;
+            Ok(take)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn compressed_text_fits_a_disk_the_raw_corpus_would_overflow() {
+        let dir = tempfile::tempdir().unwrap();
+        let stats = write_benchmark(&request(dir.path(), Format::Tbl, 1, 1, 0.01)).unwrap();
+        let raw = stats.iter().find(|s| s.table == "lineitem").unwrap().bytes as usize;
+        let capacity = raw / 2;
+        let slices = generate::plan(
+            Benchmark::Tpch,
+            "lineitem",
+            0.01,
+            None,
+            0,
+            &GeneratorOptions::Default,
+        );
+        let run = |text: Option<TextCompression>| {
+            let mut encoder = TextEncoder::new(
+                Capped {
+                    accepted: 0,
+                    capacity,
+                },
+                text,
+            )?;
+            for slice in &slices {
+                generate::write_delimited(Benchmark::Tpch, "lineitem", 0.01, slice, &mut encoder)?;
+            }
+            encoder.finish().map(|disk| disk.accepted)
+        };
+        assert_eq!(
+            run(None).unwrap_err().kind(),
+            io::ErrorKind::StorageFull,
+            "the raw lineitem file does not fit"
+        );
+        for codec in [TextCodec::Gzip, TextCodec::Zstd] {
+            let stored = run(Some(TextCompression::new(codec, None).unwrap())).unwrap();
+            assert!(stored > 0 && stored <= capacity, "{codec:?}");
+        }
     }
 
     #[test]

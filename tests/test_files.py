@@ -172,3 +172,43 @@ def test_a_keyboard_interrupt_stops_a_long_write_and_removes_partial_files(tmp_p
     finally:
         timer.cancel()
     assert list(tmp_path.iterdir()) == []
+
+
+def test_compressed_text_decodes_to_the_plain_output(tmp_path):
+    import gzip
+
+    plain = benchbox_datagen.write_tables("tpch", 0.01, tmp_path / "plain", format="tbl", parts=2)
+    packed = benchbox_datagen.write_tables(
+        "tpch",
+        0.01,
+        tmp_path / "gz",
+        format="tbl",
+        parts=2,
+        compression={"codec": "gzip", "level": 9},
+    )
+    assert [Path(p.path).name + ".gz" for p in plain] == [Path(p.path).name for p in packed]
+    for before, after in zip(plain, packed, strict=True):
+        assert gzip.decompress(Path(after.path).read_bytes()) == Path(before.path).read_bytes()
+        assert after.bytes == Path(after.path).stat().st_size
+    zstd_stats = benchbox_datagen.write_tables(
+        "tpch", 0.01, tmp_path / "zst", format="tbl", compression={"codec": "zstd", "level": 3}
+    )
+    assert all(Path(s.path).name.endswith(".tbl.zst") for s in zstd_stats)
+    assert Path(zstd_stats[0].path).read_bytes()[:4] == b"\x28\xb5\x2f\xfd"
+
+
+def test_compression_specs_are_validated(tmp_path):
+    for spec, message in [
+        ({"codec": "gzip", "level": 10}, "level 10"),
+        ({"codec": "snappy"}, "does not support"),
+        ({"level": 3}, "needs a 'codec'"),
+        ({"codec": "zstd", "speed": 1}, "unknown compression key"),
+        ({"codec": "zstd", "level": True}, "integer"),
+        (7, "codec name"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            benchbox_datagen.write_tables("tpch", 0.01, tmp_path, format="tbl", compression=spec)
+    with pytest.raises(ValueError, match="only with gzip or zstd"):
+        benchbox_datagen.write_tables(
+            "tpch", 0.01, tmp_path, format="parquet", compression={"codec": "zstd", "level": 3}
+        )

@@ -1,5 +1,7 @@
 //! Parquet and delimited file writers for benchbox-datagen table streams.
 
+mod text;
+
 use std::collections::VecDeque;
 use std::fmt::{self, Display};
 use std::io::{self, Write};
@@ -31,11 +33,20 @@ pub fn parquet_writer_identity() -> String {
     format!("benchbox-datagen-{}", env!("CARGO_PKG_VERSION_MAJOR"))
 }
 
+pub use text::{TextCodec, TextCompression, TextEncoder};
+
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
     #[error("unknown compression {0:?}; supported: none, snappy, gzip, zstd")]
     UnknownCompression(String),
+    #[error("{codec} compression level {level} is outside {min}..={max}")]
+    InvalidCompressionLevel {
+        codec: &'static str,
+        level: i32,
+        min: i32,
+        max: i32,
+    },
     #[error(transparent)]
     Arrow(#[from] ArrowError),
     #[error(transparent)]

@@ -3,6 +3,7 @@ from os import PathLike
 from typing import Literal, final, overload
 
 Options = dict[str, bool | float | int | str]
+Compression = dict[str, str | int]
 ObtOptions = dict[str, bool | str | Sequence[str]]
 
 __version__: str
@@ -43,7 +44,7 @@ def write_tables(
     scale_factor: float,
     output_dir: str | PathLike[str],
     format: str = "parquet",
-    compression: str | None = None,
+    compression: str | Compression | None = None,
     threads: int | None = None,
     parts: int = 1,
     seed: int | None = None,
