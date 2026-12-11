@@ -183,3 +183,11 @@ fn every_part_of_the_table_reports_the_table_name() {
     assert_eq!(files[0].table, OBT_TABLE_NAME);
     assert_eq!(files[1].table, format!("{OBT_TABLE_NAME}_manifest"));
 }
+
+#[test]
+fn default_workers_are_capped_and_explicit_workers_are_not() {
+    let default = default_threads(None);
+    assert!((1..=MAX_DEFAULT_THREADS).contains(&default));
+    assert_eq!(default_threads(NonZeroUsize::new(64)), 64);
+    assert_eq!(default_threads(NonZeroUsize::new(1)), 1);
+}

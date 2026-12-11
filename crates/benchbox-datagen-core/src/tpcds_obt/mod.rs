@@ -592,11 +592,21 @@ fn manifest(
     )
 }
 
-/// The default worker count: the available parallelism.
+/// The most workers the default uses. Each worker holds a job's rows in memory and the output is written in order
+/// by one thread, so more workers raise peak memory by tens of MiB each without raising throughput. An explicit
+/// `threads` is honoured as given.
+pub(crate) const MAX_DEFAULT_THREADS: usize = 8;
+
+/// The worker count: `threads` when given, else the available parallelism up to [`MAX_DEFAULT_THREADS`].
 pub(crate) fn default_threads(threads: Option<NonZeroUsize>) -> usize {
-    threads
-        .or_else(|| std::thread::available_parallelism().ok())
-        .map_or(1, NonZeroUsize::get)
+    threads.map_or_else(
+        || {
+            std::thread::available_parallelism()
+                .map_or(1, NonZeroUsize::get)
+                .min(MAX_DEFAULT_THREADS)
+        },
+        NonZeroUsize::get,
+    )
 }
 
 #[cfg(test)]
