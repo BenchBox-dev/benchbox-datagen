@@ -1,5 +1,13 @@
 {
   "batches": {},
-  "items": {},
+  "items": {
+    "commit-tracker-config-20261211": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Commit .tractable/config.json for the new tracker"
+    }
+  },
   "schema_version": 3
 }
