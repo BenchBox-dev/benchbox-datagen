@@ -476,9 +476,9 @@ impl TableJob<'_> {
         };
         let rows = match self.format {
             Format::Tbl => {
-                let mut file = TextEncoder::new(BufWriter::new(file), self.text)
-                    .map_err(|e| io_error(&path, e))?;
+                let mut file = BufWriter::new(file);
                 let mut rows = 0;
+                let mut wrote_member = false;
                 pipeline::ordered(
                     slices.len(),
                     workers,
@@ -495,14 +495,25 @@ impl TableJob<'_> {
                             &mut bytes,
                         )
                         .map_err(|e| io_error(&path, e))?;
-                        Ok((bytes, rows))
+                        let member = match self.text {
+                            Some(text) if !bytes.is_empty() => text
+                                .compress_member(&bytes)
+                                .map_err(|e| io_error(&path, e))?,
+                            _ => bytes,
+                        };
+                        Ok((member, rows))
                     },
-                    |(bytes, count): (Vec<u8>, u64)| {
+                    |(member, count): (Vec<u8>, u64)| {
                         rows += count;
-                        file.write_all(&bytes).map_err(|e| io_error(&path, e))
+                        wrote_member |= !member.is_empty();
+                        file.write_all(&member).map_err(|e| io_error(&path, e))
                     },
                 )?;
-                file.finish().map_err(|e| io_error(&path, e))?;
+                if let (Some(text), false) = (self.text, wrote_member) {
+                    let empty = text.compress_member(&[]).map_err(|e| io_error(&path, e))?;
+                    file.write_all(&empty).map_err(|e| io_error(&path, e))?;
+                }
+                file.flush().map_err(|e| io_error(&path, e))?;
                 rows
             }
             Format::Parquet => {
@@ -554,6 +565,7 @@ impl TableJob<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
     use std::num::NonZeroUsize;
 
     use arrow::datatypes::DataType;
@@ -833,6 +845,75 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn chunk_compressed_output_depends_on_chunk_rows_but_not_threads() {
+        let decoded = |codec: Compression, bytes: &[u8]| {
+            let mut out = Vec::new();
+            let read = if codec == Compression::Gzip {
+                flate2::read::MultiGzDecoder::new(bytes).read_to_end(&mut out)
+            } else {
+                zstd::Decoder::new(bytes).unwrap().read_to_end(&mut out)
+            };
+            read.unwrap();
+            out
+        };
+        let run = |codec: Option<Compression>, threads: usize, chunk_rows: u64| {
+            let dir = tempfile::tempdir().unwrap();
+            let mut request = request(dir.path(), Format::Tbl, threads, 1, 0.01);
+            request.compression = codec;
+            let stats =
+                write_with(&request, None, &AtomicBool::new(false), Some(chunk_rows)).unwrap();
+            stats
+                .into_iter()
+                .map(|file| (file.table, file.rows, fs::read(&file.path).unwrap()))
+                .collect::<Vec<_>>()
+        };
+        let plain = run(None, 4, 97);
+        assert_eq!(plain, run(None, 1, u64::MAX / 2));
+        for codec in [Compression::Gzip, Compression::Zstd] {
+            let reference = run(Some(codec), 1, 97);
+            for threads in [2, 4, 7] {
+                assert_eq!(
+                    reference,
+                    run(Some(codec), threads, 97),
+                    "{codec} {threads}"
+                );
+            }
+            for ((table, rows, packed), (plain_table, plain_rows, text)) in
+                reference.iter().zip(&plain)
+            {
+                assert_eq!((table, rows), (plain_table, plain_rows));
+                assert_eq!(&decoded(codec, packed), text, "{codec} {table}");
+            }
+            let whole = run(Some(codec), 4, u64::MAX / 2);
+            let find = |files: &[(&str, u64, Vec<u8>)]| {
+                files
+                    .iter()
+                    .find(|file| file.0 == "lineitem")
+                    .unwrap()
+                    .2
+                    .clone()
+            };
+            assert_ne!(find(&reference), find(&whole), "{codec} chunking applies");
+            assert_eq!(
+                decoded(codec, &find(&whole)),
+                decoded(codec, &find(&reference))
+            );
+        }
+    }
+
+    #[test]
+    fn a_table_with_no_rows_still_decodes_when_compressed() {
+        let text = TextCompression::new(TextCodec::Gzip, None).unwrap();
+        let empty = text.compress_member(&[]).unwrap();
+        assert!(!empty.is_empty());
+        let mut out = Vec::new();
+        flate2::read::MultiGzDecoder::new(&empty[..])
+            .read_to_end(&mut out)
+            .unwrap();
+        assert!(out.is_empty());
     }
 
     #[test]

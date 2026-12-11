@@ -65,6 +65,22 @@ impl TextCompression {
         }
     }
 
+    /// Compresses `bytes` as one self-contained gzip member or zstd frame; concatenated members decode to the
+    /// concatenation of their inputs.
+    pub fn compress_member(self, bytes: &[u8]) -> io::Result<Vec<u8>> {
+        match self.codec {
+            TextCodec::Gzip => {
+                let mut encoder = GzEncoder::new(
+                    Vec::with_capacity(bytes.len() / 3),
+                    flate2::Compression::new(self.level as u32),
+                );
+                encoder.write_all(bytes)?;
+                encoder.finish()
+            }
+            TextCodec::Zstd => zstd::bulk::compress(bytes, self.level),
+        }
+    }
+
     pub fn codec(self) -> TextCodec {
         self.codec
     }
@@ -162,6 +178,25 @@ mod tests {
                 assert!(bytes.len() < text.len() / 2, "{codec:?} {level}");
                 assert_eq!(decode(codec, &bytes), text, "{codec:?} {level}");
             }
+        }
+    }
+
+    #[test]
+    fn concatenated_members_decode_to_the_concatenated_text() {
+        let pieces: Vec<Vec<u8>> = (0..4)
+            .map(|piece| {
+                format!("{piece}|row|\n")
+                    .repeat(500 * (piece + 1))
+                    .into_bytes()
+            })
+            .collect();
+        for codec in [TextCodec::Gzip, TextCodec::Zstd] {
+            let compression = TextCompression::new(codec, None).unwrap();
+            let packed: Vec<u8> = pieces
+                .iter()
+                .flat_map(|piece| compression.compress_member(piece).unwrap())
+                .collect();
+            assert_eq!(decode(codec, &packed), pieces.concat(), "{codec:?}");
         }
     }
 
