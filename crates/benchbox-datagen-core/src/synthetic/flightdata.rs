@@ -282,6 +282,10 @@ impl Generator for Flightdata {
         table == "flights"
     }
 
+    fn row_group_parquet(&self, table: &str) -> bool {
+        self.bounded_output(table)
+    }
+
     fn text_format(&self, _table: &str) -> TextFormat {
         TextFormat::csv(b',', true)
     }

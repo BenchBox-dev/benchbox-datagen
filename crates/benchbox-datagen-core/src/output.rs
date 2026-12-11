@@ -269,6 +269,16 @@ impl TableJob<'_> {
         matches!(self.benchmark, Benchmark::Synthetic(id) if id.generator().bounded_output(table))
     }
 
+    fn incremental(&self, table: &str) -> bool {
+        match self.benchmark {
+            Benchmark::Synthetic(id) => {
+                let generator = id.generator();
+                generator.bounded_output(table) && !generator.row_group_parquet(table)
+            }
+            _ => false,
+        }
+    }
+
     fn create(&self, path: &Path) -> Result<File, Error> {
         let file = File::create(path).map_err(|e| io_error(path, e))?;
         self.created
@@ -362,7 +372,7 @@ impl TableJob<'_> {
                     self.options,
                     &slice,
                 );
-                if self.bounded(table) {
+                if self.incremental(table) {
                     let sink = Cancellable {
                         inner: BufWriter::new(file),
                         cancel: self.cancel,
