@@ -47,6 +47,15 @@
       "status": "open",
       "title": "Add a layout specification to write_tables and record it in output identity"
     },
+    "layout-table-format-metadata": {
+      "claim": null,
+      "needs": [
+        "layout-hive-partitioning"
+      ],
+      "priority": "low",
+      "status": "open",
+      "title": "Emit Delta Lake and Iceberg table metadata over generated Parquet"
+    },
     "layout-zorder-hilbert-clustering": {
       "claim": null,
       "needs": [
