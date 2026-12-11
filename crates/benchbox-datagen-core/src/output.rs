@@ -474,12 +474,17 @@ impl TableJob<'_> {
                 rows
             }
             Format::Parquet => {
+                let (workers, window, encoders) = if self.bounded(table) {
+                    (1, 2, 1)
+                } else {
+                    (workers, window, self.buffered)
+                };
                 let schema = generate::schema(self.benchmark, table, self.options);
                 let mut writer = ParquetTableWriter::new(
                     BufWriter::new(file),
                     schema,
                     self.compression,
-                    window.min(self.buffered),
+                    encoders,
                 )
                 .map_err(|e| writer_error(&path, e))?;
                 pipeline::ordered(
