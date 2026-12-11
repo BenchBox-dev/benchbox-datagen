@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "Z-order and Hilbert output contain exactly the input rows (multiset test) and are deterministic across threads (test).",
+    "On TPC-H lineitem SF 1 clustered by (l_shipdate, l_partkey), row-group min/max overlap for both columns is reported and lower than generation order (test or CI report).",
+    "Unsupported column types raise ValueError before writing (test)."
+  ],
+  "description": "## Problem\nMulti-column clustering (z-order, Hilbert) improves data skipping on several predicates at once and is a common layout in lakehouse benchmarks, but BenchBox can only approximate it in Python.\n\n## Outcome\nParquet tables can be clustered by z-order or Hilbert curve over two or more columns, with deterministic bytes and bounded memory.\n\n## Change\n- Map each clustering column to an order-preserving unsigned key (integers, decimals, dates, timestamps; strings by a fixed-length prefix), interleave bits (z-order) or compute the Hilbert index, and sort by it through the external sort from layout-sorted-output.\n- Record the curve, columns and key mapping in file metadata.\n- Report per-column min/max overlap across row groups as a quality measure.\n\n## Guardrails\n- Work in a ~/Developer/worktrees/benchbox-datagen.wt-<slug> worktree; CI builds and tests (no local cargo or maturin builds).\n- Default output (no layout requested) stays byte-identical: committed golden hashes must not change.\n- Layout output is deterministic: identical bytes across thread counts, hosts and reruns for the same layout spec.\n- Memory and time rows for new cells are approved by the owner before measuring; a miss blocks the option.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:99ccd0dca86484359f89f4f6",
+      "at": "2026-12-11T18:26:50Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "1306168c08fc47fca38e29474098e984",
+      "session_id": "ca0c283653624fc7973ee25091a00069"
+    }
+  ]
+}

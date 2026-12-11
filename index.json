@@ -29,6 +29,15 @@
       "status": "open",
       "title": "Add a layout specification to write_tables and record it in output identity"
     },
+    "layout-zorder-hilbert-clustering": {
+      "claim": null,
+      "needs": [
+        "layout-sorted-output"
+      ],
+      "priority": "medium",
+      "status": "open",
+      "title": "Cluster Parquet output by z-order or Hilbert curve over several columns"
+    },
     "omp-pin-19-4-8-20261211": {
       "claim": null,
       "needs": [
