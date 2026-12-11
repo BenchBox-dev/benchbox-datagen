@@ -758,7 +758,8 @@ maximum; the 100 query vectors share one block up to 65,536 dimensions and shrin
 the second normal of the last polar pair. Delimited output is the legacy file form: `|`
 delimiter, a header row, `.csv` extension, `[v1,v2,...]` vectors with each
 element at `%.6g`. `vector_queries` is a single small file and is never split
-into parts. The query vectors do not depend on the scale factor. The scale factor sizes the output,
+into parts. The query vectors do not depend on the scale factor. `scale_factor` means about 1 GB of raw output per SF at any dimension count: the formula is
+`vectors = max(1, floor(1,000,000 * 128 / dimensions * SF))`. It sizes the output,
 not the vector count: the vector count shrinks as `1 / D`, so raw output is about 1 GB per scale
 factor at any dimension (within about 25% across 64 to 1,048,576 dimensions) and the default
 128 dimensions are unchanged. The query table keeps its 100 vectors; it is a fixed, small side table.
