@@ -7,6 +7,13 @@
       "priority": "low",
       "status": "open",
       "title": "Commit .tractable/config.json for the new tracker"
+    },
+    "theseus-lock-0-3-7-20261211": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Move the Theseus lock from 0.2.20 to 0.3.7"
     }
   },
   "schema_version": 3
