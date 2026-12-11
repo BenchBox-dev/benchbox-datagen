@@ -735,3 +735,47 @@ fn delimited_text_matches_the_legacy_csv_layout() {
     let blank = fields.iter().filter(|field| field.is_empty()).count();
     assert!(blank == 0 || fields[16] == "1" || fields[23].is_empty());
 }
+
+#[test]
+fn bounded_parquet_equals_the_buffered_table_writer_bytes() {
+    use arrow::record_batch::RecordBatchReader;
+    use benchbox_datagen_writers::{Compression, ParquetTableWriter, ROW_GROUP_ROWS};
+
+    for (table, scale_factor) in [("flights", 0.01)] {
+        let dir = tempfile::tempdir().unwrap();
+        let stats = write_benchmark(&request(
+            dir.path(),
+            Format::Parquet,
+            None,
+            1,
+            scale_factor,
+            None,
+        ))
+        .unwrap();
+        let written = fs::read(&stats.iter().find(|s| s.table == table).unwrap().path).unwrap();
+        let reader = record_batches(&TableRequest {
+            benchmark: bench(),
+            table: table.into(),
+            scale_factor,
+            part: 1,
+            parts: 1,
+            seed: None,
+            options: GeneratorOptions::Default,
+        })
+        .unwrap();
+        let mut writer =
+            ParquetTableWriter::new(Vec::new(), reader.schema(), Compression::default(), 1)
+                .unwrap();
+        let mut rows = 0;
+        for batch in reader {
+            let batch = batch.unwrap();
+            rows += batch.num_rows();
+            writer.write(batch).unwrap();
+        }
+        assert!(
+            rows > ROW_GROUP_ROWS,
+            "{table} needs more than one row group"
+        );
+        assert!(writer.finish().unwrap().0 == written, "{table}");
+    }
+}
