@@ -292,6 +292,46 @@ mod tests {
     }
 
     #[test]
+    fn bounded_parquet_bytes_equal_the_table_writer_bytes() {
+        use benchbox_datagen_writers::{
+            Compression, IncrementalParquetWriter, ParquetTableWriter, ROW_GROUP_ROWS,
+        };
+
+        for (name, table, scale_factor) in [
+            ("nyctaxi", "trips", 0.2),
+            ("nyctaxi", "hvfhv_trips", 0.05),
+            ("flightdata", "flights", 0.01),
+        ] {
+            let generator = SyntheticId::of(name).generator();
+            assert!(generator.bounded_output(table));
+            let source = generator.open(
+                table,
+                scale_factor,
+                DEFAULT_SEED,
+                &GeneratorOptions::Default,
+            );
+            assert!(source.rows() > ROW_GROUP_ROWS as u64, "{name}.{table}");
+            let schema = source.schema();
+            let batches = || Reader::new(source.clone(), 0, source.rows()).map(Result::unwrap);
+            let mut bounded =
+                IncrementalParquetWriter::new(Vec::new(), schema.clone(), Compression::Snappy)
+                    .unwrap();
+            for batch in batches() {
+                bounded.write(&batch).unwrap();
+            }
+            let mut unbounded =
+                ParquetTableWriter::new(Vec::new(), schema, Compression::Snappy, 1).unwrap();
+            for batch in batches() {
+                unbounded.write(batch).unwrap();
+            }
+            assert!(
+                bounded.finish().unwrap().0 == unbounded.finish().unwrap().0,
+                "{name}.{table}"
+            );
+        }
+    }
+
+    #[test]
     fn parts_cover_every_row_exactly_once() {
         for rows in [1_u64, 7, 65_536, 65_537, 300_001] {
             for parts in [1, 2, 3, 8] {

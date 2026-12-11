@@ -278,6 +278,10 @@ impl Generator for Flightdata {
         )]
     }
 
+    fn bounded_output(&self, table: &str) -> bool {
+        table == "flights"
+    }
+
     fn text_format(&self, _table: &str) -> TextFormat {
         TextFormat::csv(b',', true)
     }
