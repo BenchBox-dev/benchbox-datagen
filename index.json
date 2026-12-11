@@ -22,6 +22,15 @@
       "status": "open",
       "title": "Write partitioned directory output by column values or transforms"
     },
+    "layout-parquet-indexes-and-physical-options": {
+      "claim": null,
+      "needs": [
+        "layout-spec-api-and-identity"
+      ],
+      "priority": "medium",
+      "status": "open",
+      "title": "Expose Parquet page indexes, bloom filters, statistics and physical tuning"
+    },
     "layout-sorted-output": {
       "claim": null,
       "needs": [

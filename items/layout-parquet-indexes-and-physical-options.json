@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "Each option is visible in the written file's metadata as read by pyarrow or parquet-rs (tests per option).",
+    "Bloom filters answer membership with no false negatives on sampled keys (test).",
+    "Defaults leave golden hashes unchanged (CI)."
+  ],
+  "description": "## Problem\nParquet output uses one fixed configuration (ROW_GROUP_ROWS, default statistics, no bloom filters, fixed encodings). Benchmarks of scan pruning and file-format tuning need these controls, and today they need a post-processing rewrite.\n\n## Outcome\nCallers control, per table and per column, the settings that affect pruning and size, and the defaults stay byte-identical.\n\n## Change\n- Row-group size in rows or bytes, data page size, and dictionary page limit.\n- Statistics level (none, chunk, page) and the column and offset page index.\n- Bloom filters per column with false-positive probability and NDV hint.\n- Per-column encoding (plain, dictionary, delta binary packed, delta byte array, byte stream split) and per-column compression codec and level.\n- Record the effective settings in file metadata.\n\n## Guardrails\n- Work in a ~/Developer/worktrees/benchbox-datagen.wt-<slug> worktree; CI builds and tests (no local cargo or maturin builds).\n- Default output (no layout requested) stays byte-identical: committed golden hashes must not change.\n- Layout output is deterministic: identical bytes across thread counts, hosts and reruns for the same layout spec.\n- Memory and time rows for new cells are approved by the owner before measuring; a miss blocks the option.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:99ccd0dca86484359f89f4f6",
+      "at": "2026-12-11T18:26:55Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "0f8cc57ad27b45caae8f05685d063d90",
+      "session_id": "ca0c283653624fc7973ee25091a00069"
+    }
+  ]
+}
