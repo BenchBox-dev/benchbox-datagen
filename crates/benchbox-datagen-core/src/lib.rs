@@ -373,7 +373,8 @@ pub fn write_refresh_sets(
     output_dir: &std::path::Path,
     cancel: &AtomicBool,
 ) -> Result<Vec<FileStats>, Error> {
-    validate_scale_factor(benchmark, &GeneratorOptions::Default, scale_factor)?;
+    validate_scale_range(benchmark, &GeneratorOptions::Default, scale_factor)?;
+    validate_supplier_links(benchmark, None, scale_factor)?;
     if sets < 1 {
         return Err(Error::RefreshUnsupported(format!(
             "sets must be at least 1, got {sets}"
@@ -453,7 +454,15 @@ pub(crate) fn validate_scale_factor(
     scale_factor: f64,
 ) -> Result<(), Error> {
     validate_scale_range(benchmark, options, scale_factor)?;
+    validate_generation_floor(benchmark, scale_factor)?;
     validate_supplier_links(benchmark, None, scale_factor)
+}
+
+fn validate_generation_floor(benchmark: Benchmark, scale_factor: f64) -> Result<(), Error> {
+    if benchmark == Benchmark::Tpcds && scale_factor < TPCDS_MIN_SCALE_FACTOR {
+        return Err(Error::TpcdsScaleFactorTooSmall(scale_factor));
+    }
+    Ok(())
 }
 
 fn validate_scale_range(
@@ -469,9 +478,6 @@ fn validate_scale_range(
         && !id.generator().valid_scale(scale_factor, options)
     {
         return Err(Error::InvalidScaleFactor(scale_factor));
-    }
-    if benchmark == Benchmark::Tpcds && scale_factor < TPCDS_MIN_SCALE_FACTOR {
-        return Err(Error::TpcdsScaleFactorTooSmall(scale_factor));
     }
     if benchmark == Benchmark::Tpcds && scale_factor >= 1.0 && scale_factor.fract() != 0.0 {
         return Err(Error::NonIntegerScaleFactor(scale_factor));
@@ -563,6 +569,7 @@ pub fn record_batches(request: &TableRequest) -> Result<BatchReader, Error> {
         options,
     } = request;
     validate_scale_range(*benchmark, options, *scale_factor)?;
+    validate_generation_floor(*benchmark, *scale_factor)?;
     if *parts < 1 || *part < 1 || part > parts {
         return Err(Error::InvalidPart {
             part: *part,
