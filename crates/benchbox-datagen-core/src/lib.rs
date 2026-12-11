@@ -47,6 +47,7 @@ pub use tpcds_obt::{OBT_TABLE_NAME, ObtFormat, TPCDS_OBT, TpcdsObtOptions};
 
 /// The smallest scale factor DIGen, and so TPC-DI generation, accepts.
 pub const TPCDI_MIN_SCALE_FACTOR: u32 = tpcdi::MIN_SCALE_FACTOR;
+pub const TPCDS_MIN_SCALE_FACTOR: f64 = 0.009;
 
 /// The name of the TPC-DI benchmark, which is generated as DIGen's source files.
 pub const TPCDI: &str = "tpcdi";
@@ -77,6 +78,10 @@ pub enum Error {
     InvalidScaleFactor(f64),
     #[error("tpcds scale factors of 1 or more must be whole numbers, got {0}")]
     NonIntegerScaleFactor(f64),
+    #[error(
+        "tpcds cannot generate scale factors below {TPCDS_MIN_SCALE_FACTOR}; the smallest supported scale factor is {TPCDS_MIN_SCALE_FACTOR}, got {0}"
+    )]
+    TpcdsScaleFactorTooSmall(f64),
     #[error(
         "tpcdi scale factors must be whole numbers of at least {TPCDI_MIN_SCALE_FACTOR}, got {0}"
     )]
@@ -464,6 +469,9 @@ fn validate_scale_range(
         && !id.generator().valid_scale(scale_factor, options)
     {
         return Err(Error::InvalidScaleFactor(scale_factor));
+    }
+    if benchmark == Benchmark::Tpcds && scale_factor < TPCDS_MIN_SCALE_FACTOR {
+        return Err(Error::TpcdsScaleFactorTooSmall(scale_factor));
     }
     if benchmark == Benchmark::Tpcds && scale_factor >= 1.0 && scale_factor.fract() != 0.0 {
         return Err(Error::NonIntegerScaleFactor(scale_factor));
@@ -857,6 +865,43 @@ mod tests {
             assert!(row_counts(Benchmark::Tpcds, scale_factor, &GeneratorOptions::Default).is_ok());
         }
         assert!(row_counts(Benchmark::Tpch, 1.5, &GeneratorOptions::Default).is_ok());
+    }
+
+    #[test]
+    fn tpcds_scale_factors_below_the_floor_are_refused_everywhere() {
+        for scale_factor in [
+            1e-9, 0.001, 0.002, 0.003, 0.004, 0.005, 0.006, 0.007, 0.008, 0.0089,
+        ] {
+            assert_eq!(
+                row_counts(Benchmark::Tpcds, scale_factor, &GeneratorOptions::Default),
+                Err(Error::TpcdsScaleFactorTooSmall(scale_factor))
+            );
+            assert_eq!(
+                table_scales(Benchmark::Tpcds, scale_factor, &GeneratorOptions::Default),
+                Err(Error::TpcdsScaleFactorTooSmall(scale_factor))
+            );
+            assert!(matches!(
+                record_batches(&TableRequest {
+                    benchmark: Benchmark::Tpcds,
+                    table: "date_dim".into(),
+                    scale_factor,
+                    part: 1,
+                    parts: 1,
+                    seed: None,
+                    options: GeneratorOptions::default(),
+                }),
+                Err(Error::TpcdsScaleFactorTooSmall(_))
+            ));
+        }
+        assert!(
+            row_counts(
+                Benchmark::Tpcds,
+                TPCDS_MIN_SCALE_FACTOR,
+                &GeneratorOptions::Default
+            )
+            .is_ok()
+        );
+        assert!(row_counts(Benchmark::Tpch, 0.001, &GeneratorOptions::Default).is_ok());
     }
 
     #[test]

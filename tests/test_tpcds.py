@@ -58,6 +58,24 @@ def test_stream_schemas_equal_the_benchbox_converter_schemas():
         assert [[f.name, str(f.type), f.nullable] for f in schema] == expected[table], table
 
 
+@pytest.mark.parametrize("scale", [1e-9, 0.001, 0.002, 0.003, 0.004, 0.005, 0.006, 0.007, 0.008, 0.0089])
+def test_scales_below_the_floor_raise_a_value_error_naming_the_smallest_scale(scale, tmp_path):
+    calls = [
+        lambda: benchbox_datagen.row_counts("tpcds", scale),
+        lambda: benchbox_datagen.table_scales("tpcds", scale),
+        lambda: benchbox_datagen.key_ranges("tpcds", scale),
+        lambda: benchbox_datagen.generate_table("tpcds", "date_dim", scale),
+        lambda: benchbox_datagen.write_tables("tpcds", scale, tmp_path),
+    ]
+    for call in calls:
+        with pytest.raises(ValueError, match="smallest supported scale factor is 0.009"):
+            call()
+
+
+def test_the_scale_floor_generates():
+    assert benchbox_datagen.row_counts("tpcds", 0.009)["date_dim"] == benchbox_datagen.row_counts("tpcds", 0.01)["date_dim"]
+
+
 @pytest.mark.parametrize("scale", [0.01, 0.5, 0.999])
 def test_fractional_scale_factors_generate_every_table(scale):
     counts = benchbox_datagen.row_counts("tpcds", scale)
