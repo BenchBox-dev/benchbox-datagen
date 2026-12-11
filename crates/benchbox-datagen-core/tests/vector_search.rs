@@ -655,12 +655,8 @@ fn dimensions_change_only_the_embedding_columns_and_not_the_counts() {
         let vectors = option_table("vectors", OPTION_SCALE, options);
         let plain = whole_table("vectors", OPTION_SCALE);
         let shared = vectors.num_rows().min(plain.num_rows());
-        for name in ["id", "category", "doc_id"] {
-            assert_eq!(
-                vectors.column_by_name(name).unwrap().slice(0, shared),
-                plain.column_by_name(name).unwrap().slice(0, shared)
-            );
-        }
+        let others = |batch: &RecordBatch| batch.slice(0, shared).project(&[0, 2, 3]).unwrap();
+        assert_eq!(others(&vectors), others(&plain));
     }
 }
 
@@ -865,7 +861,7 @@ fn wide_vectors_are_identical_across_thread_counts_and_split_parts() {
         Format::Parquet,
         Some(1),
         1,
-        1e-5,
+        1e-2,
         dimensions(width),
     ));
     let four = digests(&option_request(
@@ -873,11 +869,11 @@ fn wide_vectors_are_identical_across_thread_counts_and_split_parts() {
         Format::Parquet,
         Some(4),
         1,
-        1e-5,
+        1e-2,
         dimensions(width),
     ));
     assert_eq!(one, four);
-    let whole = option_table("vectors", 1e-5, dimensions(width));
+    let whole = option_table("vectors", 1e-2, dimensions(width));
     assert_eq!(whole.num_rows(), 18);
     assert_unit_rows(&whole, "embedding", width);
 }

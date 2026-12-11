@@ -137,7 +137,7 @@ def test_wide_vectors_write_and_do_not_depend_on_threads(tmp_path):
     for threads in (1, 4):
         stats = benchbox_datagen.write_tables(
             "vector_search",
-            1e-5,
+            1e-2,
             tmp_path / str(threads),
             format="parquet",
             threads=threads,
