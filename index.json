@@ -2,10 +2,15 @@
   "batches": {},
   "items": {
     "commit-tracker-config-20261211": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-12T18:02:40Z",
+        "generation": "0bdf51c98e114fe58dc975c46afeabe4",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5cd17d21e1427344a350a778"
+      },
       "needs": [],
       "priority": "low",
-      "status": "open",
+      "status": "active",
       "title": "Commit .tractable/config.json for the new tracker"
     },
     "omp-pin-19-4-8-20261211": {
