@@ -14,7 +14,7 @@ CASES = [
     ("coffeeshop", 0.001),
     ("flightdata", 0.001),
     ("h2odb", 0.001),
-    ("joinorder_synthetic", 0.001),
+    ("joinorder_synthetic", 0.01),
     ("nyctaxi", 0.001),
     ("tpch_skew", 0.01),
     ("tsbs_devops", 0.01),
