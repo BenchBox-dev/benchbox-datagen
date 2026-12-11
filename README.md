@@ -96,11 +96,18 @@ for file in files:
 `write_tables(benchmark, scale_factor, output_dir, format="parquet",
 compression=None, threads=None, parts=1, seed=None, options=None)` writes one `<table>.<format>` file per
 table (`format` is `"parquet"` or `"tbl"`; Parquet compression is `"none"`,
-`"snappy"` (default), `"gzip"` or `"zstd"`; `.tbl` is uncompressed). With
+`"snappy"` (default), `"gzip"` or `"zstd"`; `.tbl` is uncompressed unless `compression` is `"gzip"` or
+`"zstd"`). With
 `parts > 1` each table except `nation` and `region` is split into
 `<table>.<format>.<part>` files (for example `lineitem.tbl.3`, the same shard naming BenchBox uses). `threads=None` uses every available CPU.
 `generate_table` takes the same `seed`. Seeded synthetic benchmarks (such as `ssb`, `clickbench`, and the other seeded generators) default to 42;
 passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
+
+`.tbl` output (TPC-H, TPC-DS, SSB and the synthetic benchmarks) can be compressed as it is written, with no
+uncompressed staging: pass `compression="zstd"` or `compression={"codec": "zstd", "level": 9}`. The codec is
+`"gzip"` (levels 0-9, default 6) or `"zstd"` (any level the zstd library accepts, up to 22; default 3). Each file keeps its usual name with
+`.gz` or `.zst` appended (`lineitem.tbl.2.zst`), decodes to exactly the bytes of the uncompressed file, and
+`FileStat.bytes` is its compressed size. A `level` is rejected for Parquet and for uncompressed output.
 
 Per-benchmark options are passed as `options`, a dict, to `generate_table`, `write_tables`,
 `row_counts`, `table_scales` and `key_ranges`; every call that describes or generates the
