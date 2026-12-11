@@ -181,11 +181,42 @@ pub fn write_benchmark_cancellable(
     request: &OutputRequest,
     cancel: &AtomicBool,
 ) -> Result<Vec<FileStats>, Error> {
-    write_with(request, cancel, None)
+    write_with(request, None, cancel, None)
+}
+
+pub fn write_tables_cancellable(
+    request: &OutputRequest,
+    tables: &[String],
+    cancel: &AtomicBool,
+) -> Result<Vec<FileStats>, Error> {
+    write_with(request, Some(tables), cancel, None)
+}
+
+fn selected_tables(
+    benchmark: Benchmark,
+    tables: Option<&[String]>,
+) -> Result<Vec<&'static str>, Error> {
+    let Some(names) = tables else {
+        return Ok(benchmark.tables().to_vec());
+    };
+    if names.is_empty() {
+        return Err(Error::EmptyTableSelection);
+    }
+    let requested = names
+        .iter()
+        .map(|name| benchmark.table(name))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(benchmark
+        .tables()
+        .iter()
+        .copied()
+        .filter(|table| requested.contains(table))
+        .collect())
 }
 
 fn write_with(
     request: &OutputRequest,
+    tables: Option<&[String]>,
     cancel: &AtomicBool,
     chunk_rows: Option<u64>,
 ) -> Result<Vec<FileStats>, Error> {
@@ -198,6 +229,7 @@ fn write_with(
         Format::Tbl => Compression::None,
         Format::Parquet => request.compression.unwrap_or_default(),
     };
+    let tables = selected_tables(request.benchmark, tables)?;
     let seed = request.benchmark.resolve_seed(request.seed)?;
     let threads = request
         .threads
@@ -221,7 +253,7 @@ fn write_with(
     };
     let mut stats = Vec::new();
     let outcome = (|| {
-        for table in request.benchmark.tables() {
+        for table in tables {
             let split = request.parts > 1
                 && generate::splittable(request.benchmark, table, request.scale_factor);
             if split {
@@ -704,6 +736,56 @@ mod tests {
     }
 
     #[test]
+    fn a_table_selection_writes_only_those_tables_with_the_bytes_of_a_full_write() {
+        for (format, parts) in [(Format::Tbl, 1), (Format::Parquet, 1), (Format::Tbl, 3)] {
+            let (full, part) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+            let all = written(&request(full.path(), format, 2, parts, 0.01));
+            let names: Vec<String> = ["orders", "NATION", "orders"].map(String::from).into();
+            let stats = write_tables_cancellable(
+                &request(part.path(), format, 3, parts, 0.01),
+                &names,
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            let tables: Vec<_> = stats.iter().map(|stats| stats.table).collect();
+            assert!(
+                tables
+                    .iter()
+                    .all(|table| ["nation", "orders"].contains(table))
+            );
+            assert!(tables.contains(&"nation") && tables.contains(&"orders"));
+            let expected: Vec<_> = all
+                .iter()
+                .filter(|(stats, _)| ["nation", "orders"].contains(&stats.table))
+                .collect();
+            assert_eq!(stats.len(), expected.len());
+            for (stats, (full_stats, bytes)) in stats.iter().zip(expected) {
+                assert_eq!(stats.path.file_name(), full_stats.path.file_name());
+                assert_eq!(&fs::read(&stats.path).unwrap(), bytes, "{}", stats.table);
+                assert_eq!(stats.rows, full_stats.rows);
+            }
+            assert_eq!(fs::read_dir(part.path()).unwrap().count(), tables.len());
+        }
+    }
+
+    #[test]
+    fn an_invalid_table_selection_is_rejected_before_any_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let request = request(dir.path(), Format::Tbl, 1, 1, 0.01);
+        let cancel = AtomicBool::new(false);
+        assert_eq!(
+            write_tables_cancellable(&request, &[], &cancel).err(),
+            Some(Error::EmptyTableSelection)
+        );
+        let names = ["orders".to_owned(), "nope".to_owned()];
+        assert!(matches!(
+            write_tables_cancellable(&request, &names, &cancel),
+            Err(Error::UnknownTable { .. })
+        ));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
     fn part_files_follow_the_table_format_part_naming() {
         let dir = tempfile::tempdir().unwrap();
         write_benchmark(&request(dir.path(), Format::Tbl, 2, 3, 0.01)).unwrap();
@@ -719,12 +801,12 @@ mod tests {
             for threads in [1, 4] {
                 let (single, many) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
                 let request = request(single.path(), format, threads, 1, 0.01);
-                let whole =
-                    write_with(&request, &AtomicBool::new(false), Some(u64::MAX / 2)).unwrap();
+                let whole = write_with(&request, None, &AtomicBool::new(false), Some(u64::MAX / 2))
+                    .unwrap();
                 let mut chunked_request = request.clone();
                 chunked_request.output_dir = many.path().to_path_buf();
                 let chunked =
-                    write_with(&chunked_request, &AtomicBool::new(false), Some(97)).unwrap();
+                    write_with(&chunked_request, None, &AtomicBool::new(false), Some(97)).unwrap();
                 for (a, b) in whole.iter().zip(&chunked) {
                     assert_eq!(a.table, b.table);
                     assert_eq!(

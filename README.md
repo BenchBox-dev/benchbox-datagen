@@ -94,13 +94,16 @@ for file in files:
 ```
 
 `write_tables(benchmark, scale_factor, output_dir, format="parquet",
-compression=None, threads=None, parts=1, seed=None, options=None)` writes one `<table>.<format>` file per
+compression=None, threads=None, parts=1, seed=None, options=None, tables=None)` writes one `<table>.<format>` file per
 table (`format` is `"parquet"` or `"tbl"`; Parquet compression is `"none"`,
 `"snappy"` (default), `"gzip"` or `"zstd"`; `.tbl` is uncompressed unless `compression` is `"gzip"` or
 `"zstd"`). With
 `parts > 1` each table except `nation` and `region` is split into
 `<table>.<format>.<part>` files (for example `lineitem.tbl.3`, the same shard naming BenchBox uses). `threads=None` uses every available CPU.
-`generate_table` takes the same `seed`. Seeded synthetic benchmarks (such as `ssb`, `clickbench`, and the other seeded generators) default to 42;
+`tables` is a list of table names (matched case-insensitively, repeats ignored) that limits the
+write to those tables, for every benchmark; the files are byte-identical to the same files of a full
+write and come back in the benchmark's table order. An empty list or an unknown name raises
+`ValueError` before anything is written. `generate_table` takes the same `seed`. Seeded synthetic benchmarks (such as `ssb`, `clickbench`, and the other seeded generators) default to 42;
 passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
 
 `.tbl` output (TPC-H, TPC-DS, SSB and the synthetic benchmarks) can be compressed as it is written, with no
@@ -721,8 +724,13 @@ per series (rounded down). Without options they are 2 days and 10 seconds, the v
 the tables above use. Zero or out-of-range values raise `ValueError` where the legacy
 generator treated `0` as unset. The diurnal factor follows the hour of day of each
 timestamp, the garbage-collection drop of `mem` stays every 360 steps, and the memory
-trend scales with the position in the series. The legacy `start_time` override cannot be
-expressed.
+trend scales with the position in the series. The legacy `start_time` override is the
+`start_time` option: an ISO 8601 string (anything Python's `datetime.fromisoformat` reads,
+after stripping whitespace; a date alone is midnight) or a `datetime`. As in the legacy
+generator the wall-clock fields are used and a timezone or UTC offset is ignored. The
+default is `2024-01-01 00:00:00`, and the diurnal CPU factor follows the hour of day of each
+timestamp, so a start at another hour shifts the daily pattern. Every timestamp of the
+series must fall within years 1 to 9999, otherwise `ValueError`.
 The maximum scale factor is constrained by `floor(100 * SF)` hosts and the
 largest table's `34,560 * hosts` rows, with room for a final block boundary.
 
@@ -743,9 +751,10 @@ independent standard normal draws divided by the Euclidean norm of the row (unit
 length), drawn per block of 32,768 rows (`Table::block_rows`, 16 MiB of floats per block) from the `embedding` stream of its table.
 The normals come from the Marsaglia polar method; its logarithm is
 `libm::log`, so nothing depends on the platform's floating-point library. The
-dimension defaults to 128 and is the `dimensions` option (1 to 65,536); the schema,
+dimension defaults to 128 and is the `dimensions` option (1 to 1,048,576); the schema,
 the stream and the delimited output follow it, and blocks hold fewer rows than 32,768
-when `dimensions` exceeds 128 so a block stays about 16 MiB. An odd dimension discards
+when `dimensions` exceeds 128 so a block stays about 16 MiB (down to 4 rows per block at the
+maximum; the 100 query vectors share one block up to 65,536 dimensions and shrink beyond). An odd dimension discards
 the second normal of the last polar pair. Delimited output is the legacy file form: `|`
 delimiter, a header row, `.csv` extension, `[v1,v2,...]` vectors with each
 element at `%.6g`. `vector_queries` is a single small file and is never split

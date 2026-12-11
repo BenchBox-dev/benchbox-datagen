@@ -7,6 +7,7 @@ use arrow::array::{ArrayRef, Float64Array, Int64Array, StringBuilder, TimestampM
 use arrow::datatypes::SchemaRef;
 use arrow::record_batch::RecordBatch;
 
+use super::calendar::days_from_civil;
 use super::delimited::TextFormat;
 use super::rng::{Draw, Stream};
 use super::{BLOCK_ROWS, Generator, Table, block_len};
@@ -21,7 +22,11 @@ const DEFAULT_DURATION_DAYS: u64 = 2;
 const DEFAULT_INTERVAL_SECONDS: u64 = 10;
 const MAX_DURATION_DAYS: u64 = 36_500;
 const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
+const MICROS_PER_SECOND: i64 = 1_000_000;
+const MICROS_PER_DAY: i64 = SECONDS_PER_DAY as i64 * MICROS_PER_SECOND;
 const START_MICROS: i64 = 1_704_067_200_000_000;
+const FIRST_MICROS: i64 = -719_162 * MICROS_PER_DAY;
+const END_MICROS: i64 = 2_932_897 * MICROS_PER_DAY;
 const GC_PERIOD: u64 = 360;
 const GIB: i64 = 1 << 30;
 const CHECKPOINT_STEPS: u64 = BLOCK_ROWS;
@@ -31,6 +36,7 @@ pub struct TsbsDevopsOptions {
     pub num_hosts: Option<u64>,
     pub duration_days: u64,
     pub interval_seconds: u64,
+    pub start_micros: i64,
 }
 
 impl Default for TsbsDevopsOptions {
@@ -39,11 +45,27 @@ impl Default for TsbsDevopsOptions {
             num_hosts: None,
             duration_days: DEFAULT_DURATION_DAYS,
             interval_seconds: DEFAULT_INTERVAL_SECONDS,
+            start_micros: START_MICROS,
         }
     }
 }
 
 impl TsbsDevopsOptions {
+    #[allow(clippy::too_many_arguments)]
+    pub fn civil_micros(
+        year: i64,
+        month: i64,
+        day: i64,
+        hour: i64,
+        minute: i64,
+        second: i64,
+        microsecond: i64,
+    ) -> i64 {
+        days_from_civil(year, month, day) * MICROS_PER_DAY
+            + ((hour * 60 + minute) * 60 + second) * MICROS_PER_SECOND
+            + microsecond
+    }
+
     fn invalid(option: &str, message: String) -> Error {
         Error::InvalidOption {
             benchmark: BENCHMARK,
@@ -80,6 +102,14 @@ impl TsbsDevopsOptions {
                 ),
             ));
         }
+        let span =
+            ((self.shape().timestamps - 1) * self.interval_seconds) as i64 * MICROS_PER_SECOND;
+        if self.start_micros < FIRST_MICROS || self.start_micros + span >= END_MICROS {
+            return Err(Self::invalid(
+                "start_time",
+                "the first and last timestamps must fall within years 1 to 9999".into(),
+            ));
+        }
         if let Some(hosts) = self.num_hosts {
             let timestamps = self.shape().timestamps;
             if u128::from(hosts) * 2 * u128::from(timestamps) > u128::from(u64::MAX - BLOCK_ROWS) {
@@ -96,6 +126,7 @@ impl TsbsDevopsOptions {
         Shape {
             timestamps: self.duration_days * SECONDS_PER_DAY / self.interval_seconds,
             interval_seconds: self.interval_seconds,
+            start_micros: self.start_micros,
         }
     }
 
@@ -109,15 +140,20 @@ impl TsbsDevopsOptions {
 struct Shape {
     timestamps: u64,
     interval_seconds: u64,
+    start_micros: i64,
 }
 
 impl Shape {
     fn timestamp(&self, step: u64) -> i64 {
-        START_MICROS + (step * self.interval_seconds) as i64 * 1_000_000
+        self.start_micros + (step * self.interval_seconds) as i64 * MICROS_PER_SECOND
     }
 
     fn diurnal_factor(&self, step: u64) -> f64 {
-        let hour = (step * self.interval_seconds / 3_600 % 24) as usize;
+        let seconds = self
+            .timestamp(step)
+            .div_euclid(MICROS_PER_SECOND)
+            .rem_euclid(SECONDS_PER_DAY as i64);
+        let hour = (seconds / 3_600) as usize;
         if (6..=18).contains(&hour) {
             1.0 + 0.5 * SINES[hour - 6]
         } else {
@@ -891,6 +927,7 @@ mod tests {
             num_hosts: Some(1),
             duration_days: 3,
             interval_seconds: 1,
+            ..TsbsDevopsOptions::default()
         })
     }
 

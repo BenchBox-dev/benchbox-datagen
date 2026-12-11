@@ -2,6 +2,7 @@ import hashlib
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pytest
 
 import benchbox_datagen
@@ -78,8 +79,8 @@ def test_files_do_not_depend_on_threads(tmp_path):
 @pytest.mark.parametrize(
     ("options", "message"),
     [
-        ({"dimensions": 0}, "dimensions.*between 1 and 65536"),
-        ({"dimensions": 65537}, "between 1 and 65536"),
+        ({"dimensions": 0}, "dimensions.*between 1 and 1048576"),
+        ({"dimensions": 1048577}, "between 1 and 1048576"),
         ({"dimensions": -1}, "non-negative integer"),
         ({"dimensions": 1.5}, "non-negative integer"),
         ({"dimensions": "128"}, "non-negative integer"),
@@ -95,3 +96,36 @@ def test_invalid_dimensions_are_rejected_before_any_output(tmp_path, options, me
     with pytest.raises(ValueError, match=message):
         benchbox_datagen.write_tables("vector_search", 0.001, tmp_path, format="tbl", options=options)
     assert list(tmp_path.iterdir()) == []
+
+
+def first_batch(table, dimensions, scale):
+    stream = benchbox_datagen.generate_table("vector_search", table, scale, options={"dimensions": dimensions})
+    return next(iter(pa.RecordBatchReader.from_stream(stream)))
+
+
+@pytest.mark.parametrize("dimensions", [65_537, 131_072, 1_048_576])
+def test_dimensions_above_65536_on_small_row_counts(dimensions):
+    for table, column in (("vectors", "embedding"), ("vector_queries", "query_vector")):
+        batch = first_batch(table, dimensions, 1e-6)
+        assert batch.schema.field(column).type == pa.list_(pa.float32(), dimensions)
+        assert 1 <= batch.num_rows <= 100
+        values = batch.column(column).values
+        for row in range(batch.num_rows):
+            vector = values.slice(row * dimensions, dimensions).cast(pa.float64())
+            assert abs(pc.sum(pc.multiply(vector, vector)).as_py() - 1.0) < 1e-4
+
+
+def test_wide_vectors_write_and_do_not_depend_on_threads(tmp_path):
+    hashes = []
+    for threads in (1, 4):
+        stats = benchbox_datagen.write_tables(
+            "vector_search",
+            1e-5,
+            tmp_path / str(threads),
+            format="parquet",
+            threads=threads,
+            options={"dimensions": 70_000},
+        )
+        assert {stat.table: stat.rows for stat in stats} == {"vectors": 10, "vector_queries": 100}
+        hashes.append([sha256(stat.path) for stat in stats])
+    assert hashes[0] == hashes[1]
