@@ -101,6 +101,15 @@ pub enum Error {
         format: Format,
         compression: &'static str,
     },
+    #[error("{format:?} output takes a compression level only with gzip or zstd text compression", format = format.name())]
+    UnsupportedCompressionLevel { format: Format },
+    #[error("{codec} compression level {level} is outside {min}..={max}")]
+    InvalidCompressionLevel {
+        codec: &'static str,
+        level: i32,
+        min: i32,
+        max: i32,
+    },
     #[error("{0}")]
     Write(String),
     #[error("{0}")]

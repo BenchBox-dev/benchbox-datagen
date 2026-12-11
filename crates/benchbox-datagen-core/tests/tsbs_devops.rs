@@ -152,6 +152,7 @@ fn request(
         scale_factor,
         format,
         compression: None,
+        compression_level: None,
         threads: threads.and_then(NonZeroUsize::new),
         parts,
         seed,

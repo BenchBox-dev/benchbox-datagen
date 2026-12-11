@@ -44,6 +44,13 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked -- --nocapture
 
+  compressed-text-sf1:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --locked --release -p benchbox-datagen-core --test compressed_text -- --ignored --nocapture
+
   licences:
     runs-on: ubuntu-latest
     steps:

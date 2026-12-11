@@ -9,8 +9,10 @@ repository.workspace = true
 
 [dependencies]
 arrow.workspace = true
+flate2 = "1"
 parquet.workspace = true
 thiserror.workspace = true
+zstd = "0.14"
 
 [lints]
 workspace = true

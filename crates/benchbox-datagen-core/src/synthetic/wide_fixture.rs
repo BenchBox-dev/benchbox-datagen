@@ -218,6 +218,7 @@ mod tests {
             scale_factor: scale,
             format,
             compression: None,
+            compression_level: None,
             threads: NonZeroUsize::new(threads),
             parts,
             seed: Some(7),
