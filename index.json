@@ -82,10 +82,15 @@
       "title": "Move the Theseus lock from 0.2.20 to 0.3.7"
     },
     "vector-search-constant-size-scale": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-13T03:34:28Z",
+        "generation": "236a9f09cc5a4b239b1e7c677b05d91d",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Scale Vector Search by output size instead of vector count"
     }
   },
