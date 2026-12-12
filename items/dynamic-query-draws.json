@@ -3,7 +3,7 @@
     "Reproduce inventory fixtures including TSBS windows, hosts, regions and duration overrides; deterministic across threads and repeated seeds. Negative invalid parameter tests. No changed existing goldens.",
     "Publish reviewed release with wheel hashes and parity evidence consumed by BenchBox native-query-draws-integration."
   ],
-  "context": "BenchBox #5034 merged 343985dcc17c6b4fba086cc99a50d52be9212142, frozen corpus and cases approved. Preserve TSBS, NYC Taxi and stream ordering exactly. Coordinate release after byte cap #63.\n\nLibrary PR #65 d7705cd3cba87946628c3a4c1425b72edfcf5fd0: independent NumPy-compatible SeedSequence/PCG64, Python shuffle and seeded standard swaps, typed PyO3 draw APIs. Standalone rustfmt and Python AST passed; required CI and hosted review pending. No release or core switch. Coordinate release with #63.",
+  "context": "BenchBox #5034 merged 343985dcc17c6b4fba086cc99a50d52be9212142, frozen corpus and cases approved. Preserve TSBS, NYC Taxi and stream ordering exactly. Coordinate release after byte cap #63.\n\nLibrary PR #65 d7705cd3cba87946628c3a4c1425b72edfcf5fd0: independent NumPy-compatible SeedSequence/PCG64, Python shuffle and seeded standard swaps, typed PyO3 draw APIs. Standalone rustfmt and Python AST passed; required CI and hosted review pending. No release or core switch. Coordinate release with #63.\n\n29c4f82f55 fixes one transcribed test literal: both Linux and Mac Rust returned the same 6246161733169487717 and 9 as an independent NumPy 1.26.4 draw on [42, crc32(top-routes)], upper bound 2^63. No runtime change. Waiting on CI and hosted review.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -64,6 +64,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "ebb5dce85f63441da8175fcb7892faa2",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T17:04:51Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "c6cc6d4756154c43b797e7262d029c38",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
