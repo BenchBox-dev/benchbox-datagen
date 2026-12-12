@@ -14,6 +14,15 @@
       "session": "62603c62b3044e9182c158e73b049fe0",
       "source": "Owner choice dialog 2026-12-12",
       "text": "move_open_keep_receipts"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-12T14:07:33Z",
+      "session": "62603c62b3044e9182c158e73b049fe0",
+      "source": "Owner choice dialog 2026-12-12: released",
+      "text": "Published 0.3.0 on both hosts, source equivalence and prior profile supersede rebuilding the #43 merge. Record results in a new reviewed library change and tracker. All timing, memory, parity and eight-platform checks stand."
     }
   ],
   "description": "Rust port shipped (#38 and #43). Verify released artifacts and missing oracle/throughput evidence, not a new port. Preserve per-scale hash evidence, no new runtime Java.\n\nSource and all prior decisions: BenchBox todo-state a29cd92dd5d187aea7033727376fc21d8970243b item datagen-lib-tpcdi-digen-port. Reuse valid receipts. No speculative reruns or gate changes.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
@@ -32,6 +41,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "a23a265bb88b41088563d30e369680e8",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T14:07:33Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "a891b5795ce14d23a14e8148240ac7f9",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
