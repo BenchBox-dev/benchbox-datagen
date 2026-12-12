@@ -43,7 +43,9 @@ import json, resource, sys, time
 import benchbox_datagen
 benchmark, scale, fmt, out, threads = sys.argv[1], float(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
 start = time.monotonic()
-stats = benchbox_datagen.write_tables(benchmark, scale, out, format=fmt, threads=None if threads == "default" else int(threads))
+options = {"dimensions": int(sys.argv[6])} if len(sys.argv) > 6 else None
+kwargs = {"options": options} if options is not None else {}
+stats = benchbox_datagen.write_tables(benchmark, scale, out, format=fmt, threads=None if threads == "default" else int(threads), **kwargs)
 wall = time.monotonic() - start
 peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 if sys.platform != "darwin":
@@ -68,11 +70,16 @@ def measure_driver(driver: str, scale: float, fmt: str, threads: str, workdir: P
         shutil.rmtree(out, ignore_errors=True)
 
 
-def measure(benchmark: str, scale: float, fmt: str, threads: str, workdir: Path) -> dict[str, float]:
+def measure(
+    benchmark: str, scale: float, fmt: str, threads: str, workdir: Path, dimensions: int | None = None
+) -> dict[str, float]:
     out = Path(tempfile.mkdtemp(prefix="bench-", dir=workdir))
     try:
+        cmd = [sys.executable, "-c", CHILD, benchmark, str(scale), fmt, str(out), threads]
+        if dimensions is not None:
+            cmd.append(str(dimensions))
         completed = subprocess.run(
-            [sys.executable, "-c", CHILD, benchmark, str(scale), fmt, str(out), threads],
+            cmd,
             check=True,
             capture_output=True,
             text=True,
@@ -91,7 +98,10 @@ def main() -> int:
     parser.add_argument("--threads", default="default")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--driver")
+    parser.add_argument("--dimensions", type=int)
     args = parser.parse_args()
+    if args.dimensions is not None and (args.benchmark != "vector_search" or args.driver):
+        parser.error("--dimensions requires the Vector Search wheel")
     report: dict[str, object] = {
         "host": {
             "platform": platform.platform(),
@@ -110,7 +120,10 @@ def main() -> int:
             if args.driver:
                 runs = [measure_driver(args.driver, scale, fmt, args.threads, Path(args.workdir)) for _ in range(args.runs)]
             else:
-                runs = [measure(args.benchmark, scale, fmt, args.threads, Path(args.workdir)) for _ in range(args.runs)]
+                runs = [
+                    measure(args.benchmark, scale, fmt, args.threads, Path(args.workdir), args.dimensions)
+                    for _ in range(args.runs)
+                ]
             wall_budget, rss_budget = BUDGETS[(args.benchmark, scale, fmt)]
             wall = statistics.median(run["wall_s"] for run in runs)
             rss = statistics.median(run["peak_rss_mib"] for run in runs)
