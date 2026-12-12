@@ -1,0 +1,16 @@
+{
+  "acceptance": [
+    "Record delivered hashes, CI and release for bounded memory and row parity, published 0.4.1, consumer #4996 and #5019. Fail on missing evidence; historical data and oracle files stay intact."
+  ],
+  "description": "Historical evidence only for core datagen-library-tracker-bootstrap-20261209. Verify #53 and release #56 without duplicating implementation or changing released artifacts.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T13:38:50Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "5a0017c0596f4ce788bb587350c9cdeb",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    }
+  ]
+}

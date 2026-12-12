@@ -1,6 +1,13 @@
 {
   "batches": {},
   "items": {
+    "bounded-synthetic-writer-release": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Verify historical nyctaxi and flightdata writer delivery"
+    },
     "commit-tracker-config-20261211": {
       "claim": null,
       "needs": [],
