@@ -3,6 +3,17 @@
     "Reproduce inventory fixtures including TSBS windows, hosts, regions and duration overrides; deterministic across threads and repeated seeds. Negative invalid parameter tests. No changed existing goldens.",
     "Publish reviewed release with wheel hashes and parity evidence consumed by BenchBox native-query-draws-integration."
   ],
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-12T13:36:43Z",
+      "session": "62603c62b3044e9182c158e73b049fe0",
+      "source": "Owner choice dialog 2026-12-12",
+      "text": "all_dynamic"
+    }
+  ],
   "description": "Owner 2026-12-12 all_dynamic: Rust generates all dynamic benchmark draws/parameters; preserve seeds, overrides, static SQL, translation and execution in BenchBox. Cross-store gate: wait for BenchBox native-dynamic-query-inventory accepted case list. Extend PyO3 query interfaces, not SQL translation.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
   "sessions": [
     {
@@ -11,6 +22,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "aceeb25a460446bfb7a400cf09239659",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T13:36:43Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "0466bf9c1a2d48c9a152616f4ae6edd3",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
