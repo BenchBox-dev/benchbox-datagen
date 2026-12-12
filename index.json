@@ -8,6 +8,13 @@
       "status": "done",
       "title": "Commit .tractable/config.json for the new tracker"
     },
+    "dynamic-query-draws": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Implement remaining dynamic benchmark parameter draws in Rust"
+    },
     "layout-hive-partitioning": {
       "claim": null,
       "needs": [
