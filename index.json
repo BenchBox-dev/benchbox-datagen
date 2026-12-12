@@ -125,6 +125,13 @@
       "status": "open",
       "title": "Make benchbox-datagen TPC-DI generation no slower than DIGen at SF 100 on macOS arm64 and hosted Linux"
     },
+    "upstream-contributions-followup": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Follow up tpcgen-rs contributions and remove carried or own code when upstream releases them"
+    },
     "vector-search-constant-size-scale": {
       "claim": null,
       "needs": [],
