@@ -7,6 +7,8 @@ mod options;
 mod output;
 mod pipeline;
 mod qgen;
+mod query_draws;
+mod query_order;
 mod refresh;
 mod schema;
 mod synthetic;
@@ -41,6 +43,8 @@ pub use output::{
     write_tables_cancellable,
 };
 pub use qgen::{GeneratedQuery, QgenError, QueryRequest, generate_query};
+pub use query_draws::{nyctaxi_query_draw, tsbs_query_draw};
+pub use query_order::tpcds_query_order;
 pub use synthetic::{
     SkewDistribution, SkewPreset, SyntheticId, TpchSkewOptions, TsbsDevopsOptions,
     VectorSearchOptions,

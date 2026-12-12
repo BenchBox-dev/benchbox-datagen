@@ -854,6 +854,49 @@ fn generate_tpcds_streams(
     Ok((output.log, streams))
 }
 
+#[pyfunction]
+fn tsbs_query_draw(
+    seed: u64,
+    query_id: &str,
+    dataset_hours: u64,
+    duration_hours: u64,
+    hosts: u64,
+    regions: u64,
+) -> PyResult<(u64, u64, u64)> {
+    benchbox_datagen_core::tsbs_query_draw(
+        seed,
+        query_id,
+        dataset_hours,
+        duration_hours,
+        hosts,
+        regions,
+    )
+    .map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
+fn nyctaxi_query_draw(
+    seed: u64,
+    query_id: &str,
+    dataset_days: u64,
+    duration_days: u64,
+    zones: u64,
+) -> PyResult<(u64, u64)> {
+    benchbox_datagen_core::nyctaxi_query_draw(seed, query_id, dataset_days, duration_days, zones)
+        .map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
+#[pyo3(signature = (items, *, standard, seed, random_seed))]
+fn tpcds_query_order(
+    items: Vec<i64>,
+    standard: bool,
+    seed: Option<i64>,
+    random_seed: i64,
+) -> Vec<i64> {
+    benchbox_datagen_core::tpcds_query_order(items, standard, seed, random_seed)
+}
+
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
@@ -870,5 +913,8 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(write_source_files, module)?)?;
     module.add_function(wrap_pyfunction!(generate_query, module)?)?;
     module.add_function(wrap_pyfunction!(generate_tpcds_streams, module)?)?;
+    module.add_function(wrap_pyfunction!(tsbs_query_draw, module)?)?;
+    module.add_function(wrap_pyfunction!(nyctaxi_query_draw, module)?)?;
+    module.add_function(wrap_pyfunction!(tpcds_query_order, module)?)?;
     Ok(())
 }

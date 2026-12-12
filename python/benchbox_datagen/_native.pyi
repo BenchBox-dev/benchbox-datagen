@@ -104,6 +104,15 @@ def generate_query(
     dialect_text: str,
     parameters: Sequence[tuple[str, str]] | None = None,
 ) -> tuple[str, dict[str, str], bool]: ...
+def tsbs_query_draw(
+    seed: int, query_id: str, dataset_hours: int, duration_hours: int, hosts: int, regions: int
+) -> tuple[int, int, int]: ...
+def nyctaxi_query_draw(
+    seed: int, query_id: str, dataset_days: int, duration_days: int, zones: int
+) -> tuple[int, int]: ...
+def tpcds_query_order(
+    items: Sequence[int], *, standard: bool, seed: int | None, random_seed: int
+) -> list[int]: ...
 def generate_tpcds_streams(
     templates: Sequence[tuple[str, str]],
     dialect_text: str,
