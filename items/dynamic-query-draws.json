@@ -3,7 +3,7 @@
     "Reproduce inventory fixtures including TSBS windows, hosts, regions and duration overrides; deterministic across threads and repeated seeds. Negative invalid parameter tests. No changed existing goldens.",
     "Publish reviewed release with wheel hashes and parity evidence consumed by BenchBox native-query-draws-integration."
   ],
-  "blocked_reason": "Await accepted BenchBox native-dynamic-query-inventory fixtures.",
+  "context": "BenchBox #5034 merged 343985dcc17c6b4fba086cc99a50d52be9212142, frozen corpus and cases approved. Preserve TSBS, NYC Taxi and stream ordering exactly. Coordinate release after byte cap #63.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -39,6 +39,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "3f67d85c69774deea1c867f957c7f57a",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T16:17:39Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "4e68c0ac022b4f57bea6a5b4ac31281d",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
