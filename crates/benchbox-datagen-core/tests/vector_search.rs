@@ -877,3 +877,80 @@ fn wide_vectors_are_identical_across_thread_counts_and_split_parts() {
     assert_eq!(whole.num_rows(), 18);
     assert_unit_rows(&whole, "embedding", width);
 }
+
+fn row_group_sizes(path: &Path) -> (Vec<usize>, Vec<i64>, bool) {
+    use parquet::file::reader::{FileReader, SerializedFileReader};
+    let reader = SerializedFileReader::new(fs::File::open(path).unwrap()).unwrap();
+    let metadata = reader.metadata();
+    let rows = metadata
+        .row_groups()
+        .iter()
+        .map(|group| group.num_rows() as usize)
+        .collect();
+    let bytes = metadata
+        .row_groups()
+        .iter()
+        .map(|group| group.compressed_size())
+        .collect();
+    let recorded = metadata
+        .file_metadata()
+        .key_value_metadata()
+        .is_some_and(|entries| {
+            entries
+                .iter()
+                .any(|entry| entry.key == "benchbox.parquet_row_group_bytes")
+        });
+    (rows, bytes, recorded)
+}
+
+#[test]
+fn wide_vectors_write_row_groups_under_the_byte_cap_with_identical_rows() {
+    const CAP: i64 = 256 << 20;
+    const SLACK: i64 = 64 << 20;
+    for (width, vectors) in [(131_072_usize, 976_usize), (1_048_576, 122)] {
+        let mut digests = Vec::new();
+        for threads in [Some(1), Some(4)] {
+            let dir = tempfile::tempdir().unwrap();
+            let stats = write_benchmark(&option_request(
+                dir.path(),
+                Format::Parquet,
+                threads,
+                1,
+                1.0,
+                dimensions(width),
+            ))
+            .unwrap();
+            let file = stats.iter().find(|stats| stats.table == "vectors").unwrap();
+            assert_eq!(file.rows as usize, vectors, "{width}");
+            let (rows, bytes, recorded) = row_group_sizes(&file.path);
+            assert_eq!(rows.iter().sum::<usize>(), vectors, "{width}");
+            assert!(rows.len() >= 2, "{width}: {rows:?}");
+            assert!(recorded, "{width}");
+            assert!(
+                bytes.iter().all(|bytes| *bytes <= CAP + SLACK),
+                "{width}: {bytes:?}"
+            );
+            digests.push(Sha256::digest(fs::read(&file.path).unwrap()).to_vec());
+        }
+        assert_eq!(digests[0], digests[1], "{width}");
+    }
+}
+
+#[test]
+fn row_groups_that_stay_under_the_cap_carry_no_cap_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let stats = write_benchmark(&option_request(
+        dir.path(),
+        Format::Parquet,
+        Some(2),
+        1,
+        0.001,
+        dimensions(1_536),
+    ))
+    .unwrap();
+    for file in stats {
+        let (rows, _, recorded) = row_group_sizes(&file.path);
+        assert_eq!(rows.len(), 1, "{}", file.table);
+        assert!(!recorded, "{}", file.table);
+    }
+}

@@ -26,6 +26,9 @@ use parquet::file::writer::SerializedFileWriter;
 
 pub const ROW_GROUP_ROWS: usize = 122_880;
 pub const PARQUET_WRITER_KEY: &str = "benchbox.parquet_writer";
+pub const ROW_GROUP_BYTES_KEY: &str = "benchbox.parquet_row_group_bytes";
+/// Estimated encoded size at which a streamed row group closes before it reaches [`ROW_GROUP_ROWS`] rows.
+pub const ROW_GROUP_BYTES: usize = 256 << 20;
 
 /// Identity recorded in every Parquet file. It carries only the major version,
 /// so Parquet bytes change only when generation changes, not on every release.
@@ -215,9 +218,14 @@ impl Drop for EncodePool {
 }
 
 fn properties(compression: Compression) -> WriterProperties {
+    properties_capped(compression, None)
+}
+
+fn properties_capped(compression: Compression, max_bytes: Option<usize>) -> WriterProperties {
     WriterProperties::builder()
         .set_compression(compression.parquet())
         .set_max_row_group_row_count(Some(ROW_GROUP_ROWS))
+        .set_max_row_group_bytes(max_bytes)
         .set_created_by(parquet_writer_identity())
         .set_key_value_metadata(Some(vec![KeyValue::new(
             PARQUET_WRITER_KEY.to_owned(),
@@ -226,16 +234,36 @@ fn properties(compression: Compression) -> WriterProperties {
         .build()
 }
 
+/// Streams batches through one Arrow writer. A row group closes at [`ROW_GROUP_ROWS`] rows or when its estimated
+/// encoded size reaches the byte cap, whichever comes first, so wide rows keep memory bounded. The cap is recorded in
+/// the file metadata under [`ROW_GROUP_BYTES_KEY`] only when it closed a row group early, so files whose row groups
+/// stay under the cap are byte-identical to files written without one.
 pub struct IncrementalParquetWriter<W: Write + Send> {
     writer: ArrowWriter<W>,
     rows: u64,
+    max_bytes: usize,
 }
 
 impl<W: Write + Send> IncrementalParquetWriter<W> {
     pub fn new(sink: W, schema: SchemaRef, compression: Compression) -> Result<Self, Error> {
+        Self::with_row_group_bytes(sink, schema, compression, ROW_GROUP_BYTES)
+    }
+
+    pub fn with_row_group_bytes(
+        sink: W,
+        schema: SchemaRef,
+        compression: Compression,
+        max_bytes: usize,
+    ) -> Result<Self, Error> {
+        let max_bytes = max_bytes.max(1);
         Ok(Self {
-            writer: ArrowWriter::try_new(sink, schema, Some(properties(compression)))?,
+            writer: ArrowWriter::try_new(
+                sink,
+                schema,
+                Some(properties_capped(compression, Some(max_bytes))),
+            )?,
             rows: 0,
+            max_bytes,
         })
     }
 
@@ -245,7 +273,19 @@ impl<W: Write + Send> IncrementalParquetWriter<W> {
         Ok(())
     }
 
-    pub fn finish(self) -> Result<(W, u64), Error> {
+    pub fn finish(mut self) -> Result<(W, u64), Error> {
+        self.writer.flush()?;
+        let groups = self.writer.flushed_row_groups();
+        let capped = groups.split_last().is_some_and(|(_, full)| {
+            full.iter()
+                .any(|group| group.num_rows() as usize != ROW_GROUP_ROWS)
+        });
+        if capped {
+            self.writer.append_key_value_metadata(KeyValue::new(
+                ROW_GROUP_BYTES_KEY.to_owned(),
+                self.max_bytes.to_string(),
+            ));
+        }
         Ok((self.writer.into_inner()?, self.rows))
     }
 }
@@ -721,6 +761,60 @@ mod tests {
             .find(|entry| entry.key == PARQUET_WRITER_KEY)
             .and_then(|entry| entry.value.clone());
         assert_eq!(writer, Some(parquet_writer_identity()));
+    }
+
+    fn capped_groups(max_bytes: usize, total: i64) -> (Vec<u8>, Vec<usize>, bool) {
+        let mut writer = IncrementalParquetWriter::with_row_group_bytes(
+            Vec::new(),
+            schema(),
+            Compression::None,
+            max_bytes,
+        )
+        .unwrap();
+        for start in (0..total).step_by(1_000) {
+            writer
+                .write(&batch(start..(start + 1_000).min(total)))
+                .unwrap();
+        }
+        let (bytes, rows) = writer.finish().unwrap();
+        assert_eq!(rows, total as u64);
+        let builder = ParquetRecordBatchReaderBuilder::try_new(Bytes::from(bytes.clone())).unwrap();
+        let groups = builder
+            .metadata()
+            .row_groups()
+            .iter()
+            .map(|group| group.num_rows() as usize)
+            .collect();
+        let recorded = builder
+            .metadata()
+            .file_metadata()
+            .key_value_metadata()
+            .unwrap()
+            .iter()
+            .any(|entry| entry.key == ROW_GROUP_BYTES_KEY);
+        (bytes, groups, recorded)
+    }
+
+    #[test]
+    fn the_byte_cap_closes_row_groups_early_and_is_recorded_only_then() {
+        let total = 50_000;
+        let (small, groups, recorded) = capped_groups(64 << 10, total);
+        assert!(groups.len() > 2, "{groups:?}");
+        assert!(groups.iter().all(|rows| *rows < ROW_GROUP_ROWS));
+        assert_eq!(groups.iter().sum::<usize>(), total as usize);
+        assert!(recorded);
+        let (again, _, _) = capped_groups(64 << 10, total);
+        assert_eq!(small, again);
+
+        let (default, groups, recorded) = capped_groups(ROW_GROUP_BYTES, total);
+        assert_eq!(groups, [total as usize]);
+        assert!(!recorded);
+        let mut plain =
+            IncrementalParquetWriter::new(Vec::new(), schema(), Compression::None).unwrap();
+        for start in (0..total).step_by(1_000) {
+            plain.write(&batch(start..start + 1_000)).unwrap();
+        }
+        assert_eq!(plain.finish().unwrap().0, default);
     }
 
     #[test]
