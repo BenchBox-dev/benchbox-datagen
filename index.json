@@ -23,10 +23,15 @@
       "title": "Verify historical compressed writer delivery"
     },
     "dynamic-query-draws": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-13T16:17:41Z",
+        "generation": "3d499fa3959c45928c8777ea00c52247",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Implement remaining dynamic benchmark parameter draws in Rust"
     },
     "layout-hive-partitioning": {
