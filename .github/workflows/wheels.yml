@@ -1,6 +1,12 @@
 name: wheels
 
 on:
+  workflow_dispatch:
+    inputs:
+      wheel_version:
+        description: Published version to verify against the TPC-DI goldens
+        required: true
+        type: string
   pull_request:
   push:
     branches: [main]
@@ -10,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: wheels-${{ github.ref }}
+  group: wheels-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
@@ -18,9 +24,10 @@ env:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
-      matrix:
+      matrix: &platforms
         include:
           - { name: linux-x86_64-glibc, runner: ubuntu-latest, target: x86_64-unknown-linux-gnu, manylinux: "2_28", test: pyarrow }
           - { name: linux-aarch64-glibc, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, manylinux: "2_28", test: pyarrow }
@@ -64,6 +71,7 @@ jobs:
           if [ -d .wheel-test/Scripts ]; then bin=.wheel-test/Scripts; else bin=.wheel-test/bin; fi
           "$bin/python" -m pip install --quiet pyarrow pytest dist/*.whl
           "$bin/python" -m pytest tests
+          "$bin/python" tools/verify_tpcdi_wheel.py
           "$bin/python" tools/verify_wheel_no_pyarrow.py --dist-only --dist dist/*.whl --notice THIRD_PARTY_LICENSES
       - name: Verify the wheel on musl (no pyarrow)
         if: matrix.test == 'no-pyarrow' && contains(matrix.target, 'musl')
@@ -76,20 +84,60 @@ jobs:
             -v "$BENCHBOX_CHECKOUT:/benchbox:ro" \
             -e BENCHBOX_CHECKOUT=/benchbox \
             python:3.11-alpine sh -c \
-            'pip install --quiet --no-deps /dist/*.whl && python /work/tools/verify_wheel_no_pyarrow.py --dist /dist/*.whl --data-dir /work/tests/data --notice /work/THIRD_PARTY_LICENSES --benchbox-checkout /benchbox'
+            'pip install --quiet --no-deps /dist/*.whl && python /work/tools/verify_tpcdi_wheel.py && python /work/tools/verify_wheel_no_pyarrow.py --dist /dist/*.whl --data-dir /work/tests/data --notice /work/THIRD_PARTY_LICENSES --benchbox-checkout /benchbox'
       - name: Verify the wheel natively (no pyarrow)
         if: matrix.test == 'no-pyarrow' && !contains(matrix.target, 'musl')
         shell: bash
         run: |
           python -m venv .wheel-test
           .wheel-test/Scripts/python -m pip install --quiet --no-deps dist/*.whl
+          .wheel-test/Scripts/python tools/verify_tpcdi_wheel.py
           .wheel-test/Scripts/python tools/verify_wheel_no_pyarrow.py --dist dist/*.whl --data-dir tests/data --notice THIRD_PARTY_LICENSES --benchbox-checkout "$BENCHBOX_CHECKOUT"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: wheel-${{ matrix.name }}
           path: dist/*.whl
 
+  released-tpcdi:
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix: *platforms
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      RELEASE: ${{ inputs.wheel_version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        if: "!contains(matrix.target, 'musl')"
+        with:
+          python-version: "3.11"
+      - name: Verify the published wheel
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          [[ "$RELEASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+          if [[ "$TARGET" == *musl ]]; then
+            docker run --rm -v "$PWD:/work:ro" -w /work -e RELEASE python:3.11-alpine sh -ec '
+              pip install --only-binary :all: --no-deps "benchbox-datagen==$RELEASE" --report /tmp/install.json
+              cat /tmp/install.json
+              python tools/verify_tpcdi_wheel.py --version "$RELEASE"'
+          else
+            python -m pip install --only-binary :all: --no-deps "benchbox-datagen==$RELEASE" --report install.json
+            cat install.json
+            args=()
+            if [[ "$TARGET" == x86_64-unknown-linux-gnu || "$TARGET" == aarch64-apple-darwin ]]; then
+              args+=(--full)
+            fi
+            python tools/verify_tpcdi_wheel.py --version "$RELEASE" "${args[@]}"
+          fi
+
   sdist:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
