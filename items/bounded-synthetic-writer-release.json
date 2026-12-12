@@ -2,6 +2,7 @@
   "acceptance": [
     "Record delivered hashes, CI and release for bounded memory and row parity, published 0.4.1, consumer #4996 and #5019. Fail on missing evidence; historical data and oracle files stay intact."
   ],
+  "closing_note": "Library #53 a1bd2984d8 macOS/Linux Rust CI including bounded_parquet_equals_the_buffered_table_writer_bytes; #56 c540e0f9fd. Verified all eight wheel and sdist hashes from PyPI 0.4.1 against BenchBox #4982 7219b8f702 lock, Mac f97685f29e8f74f1c63a8b60b6400ad74d83ed9538b4bfd28cbcdfd47d3c29d6. Consumer #4996 004d285183 and #5019 59a0822785 merged.",
   "description": "Historical evidence only for core datagen-library-tracker-bootstrap-20261209. Verify #53 and release #56 without duplicating implementation or changing released artifacts.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
   "sessions": [
     {
@@ -19,6 +20,15 @@
       "generation": "374b42e336bc4023bd312e8a2125a73b",
       "op": "take",
       "op_id": "0e324c8093804a9d99d8acb0490e4b33",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T13:54:08Z",
+      "client": "omp-coding-agent",
+      "generation": "374b42e336bc4023bd312e8a2125a73b",
+      "op": "finish",
+      "op_id": "4433d22bc49142af94642e470c6e4111",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]

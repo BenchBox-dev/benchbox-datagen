@@ -2,15 +2,10 @@
   "batches": {},
   "items": {
     "bounded-synthetic-writer-release": {
-      "claim": {
-        "expires_at": "2026-12-13T13:54:06Z",
-        "generation": "374b42e336bc4023bd312e8a2125a73b",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Verify historical nyctaxi and flightdata writer delivery"
     },
     "commit-tracker-config-20261211": {
