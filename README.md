@@ -49,12 +49,11 @@ Parquet output is written in Rust with 122,880-row row groups and the
 `benchbox.parquet_writer=benchbox-datagen-<major>` key-value entry. The file's
 `created_by` carries the same `benchbox-datagen-<major>` identity, so Parquet bytes
 stay stable across releases that do not change generation. Neither
-format's bytes depend on the thread count. Tables written through the incremental
-Parquet writer (the bounded synthetic tables such as `vector_search`, `amplab` and `clickbench`) also close a
-row group at an estimated 256 MiB. For fixed-width float vectors, the limit is
-128 MiB, calculated using the uncompressed vector width plus a 128-byte allowance per row.
-Other incremental tables use the writer's encoded-size estimate. Files record
-the limit as `benchbox.parquet_row_group_bytes` when it changes the row-group layout.
+format's bytes depend on the thread count. For fixed-width float vectors written
+through the incremental Parquet writer, the row ceiling also keeps each group at
+an estimated 128 MiB, calculated using the uncompressed vector width plus a
+128-byte allowance per row. Files record the limit as
+`benchbox.parquet_row_group_bytes` when it changes the row-group layout.
 Files whose row groups stay under the cap are unchanged. SSB output is described under
 [Deterministic synthetic generators](#deterministic-synthetic-generators).
 
