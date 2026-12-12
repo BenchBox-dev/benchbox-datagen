@@ -1,9 +1,10 @@
 {
   "acceptance": [
     "Each upstream PR and issue (#675, #676, #677, the refresh-set proposal) has a recorded outcome or last action date in context, checked at least at every library release.",
-    "The wrapper-clamp bug is filed upstream with a failing example.",
+    "File an Arrow clamp issue only for a verified violation of the documented row-count contract. If the observed bound is intentional, cite the exact implementation and track the custom scaling request without filing a duplicate.",
     "tpcgen-rs issue #678 and PR #679 (tpchgen supplier bridge) are tracked with their state recorded."
   ],
+  "context": "2026-12-12: tpcgen-rs main 7490bbd3; latest release v4.0.0 predates #677. #675 open approved, use case answered. #676 maintainer accepts small localized change in principle; #677 still changes requested, responded https://github.com/datafusion-contrib/tpcgen-rs/pull/677#issuecomment-7652908195 . #678 is the open refresh-set proposal. #679 open, responded https://github.com/datafusion-contrib/tpcgen-rs/pull/679#issuecomment-7652908424 (confirmed 2,36,70,2 -> 2,37,72,5). No separate Arrow bug: tpcdsgen-arrow/src/tables/{customer_address,web_page}.rs explicitly document clamping ending row to the session row count. Custom counts need #677, not a violation of with_source_row_range. No upstream changes assumed or required. Recheck at the next release.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -48,6 +49,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "ceab096b066b4ee2b7c1c8a3bcb109b4",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T14:02:53Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "f010638da1d84e4eb46066957d633768",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
