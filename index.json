@@ -12,7 +12,7 @@
       "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "blocked",
       "title": "Implement remaining dynamic benchmark parameter draws in Rust"
     },
     "layout-hive-partitioning": {
