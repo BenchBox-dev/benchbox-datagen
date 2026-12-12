@@ -8,6 +8,7 @@
     "If the owner declines the Actions policy, the /review fallback is documented in the library repository and the owner's acceptance is recorded here.",
     "Guardrail: if the policy cannot be created (permissions or API refusal), stop and report; do not fall back to editing the callers to a different trigger."
   ],
+  "context": "2026-12-07 owner dialog: “Authorize the agent to install and verify that exact scoped repository policy (recommended).” Original recorded on BenchBox datagen-lib-review-gate-and-publishing-setup at 1f1da0541cb98b9a742be617a20fc97c82d4eb0d.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -19,7 +20,7 @@
       "text": "move_open_keep_receipts"
     }
   ],
-  "description": "Already configured by owner authorization: policy 26272. No settings writes. Verify scopes and genuine current-head app verdict on a recent merged release PR, not a body-only event. chBox-dev/benchbox-datagen, scoped exactly to review-gate.yml and review-verdict.yml with the approved events. No other settings changed. Follow-up needed: observe automatic pull_request_target caller and genuine hosted verdict for a live library PR; #47 remains independently pending.\n\nVerified the newly allowed event on the live library PR: after a factual #47 evidence wording correction, pull_request_target started gate run 47907680337 and verdict run 47907680357. These are no longer startup_failure. The verdict runner intentionally treats a body-only edit as a no-review event; same-head hosted SHIP and genuine app evidence are still outstanding, so do not close this receipt yet.\n\nSource and all prior decisions: BenchBox todo-state 1f1da0541cb98b9a742be617a20fc97c82d4eb0d item datagen-lib-review-gate-and-publishing-setup. Reuse valid receipts. No speculative reruns or gate changes.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
+  "description": "Verify existing policy 26272 scoped to the two approved review callers. No settings changes. Require genuine verdicts and a negative blocked result. Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
   "sessions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -35,6 +36,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "cb829e3e88e94b61b459c0bcd068b594",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T13:53:39Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "14c8764de8ba4c43b87b8f7c740a3668",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
