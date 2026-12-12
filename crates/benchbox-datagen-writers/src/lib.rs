@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 use arrow::compute::concat_batches;
-use arrow::datatypes::SchemaRef;
+use arrow::datatypes::{DataType, SchemaRef};
 use arrow::error::ArrowError;
 use arrow::record_batch::RecordBatch;
 use parquet::arrow::ArrowWriter;
@@ -218,13 +218,17 @@ impl Drop for EncodePool {
 }
 
 fn properties(compression: Compression) -> WriterProperties {
-    properties_capped(compression, None)
+    properties_capped(compression, ROW_GROUP_ROWS, None)
 }
 
-fn properties_capped(compression: Compression, max_bytes: Option<usize>) -> WriterProperties {
+fn properties_capped(
+    compression: Compression,
+    max_rows: usize,
+    max_bytes: Option<usize>,
+) -> WriterProperties {
     WriterProperties::builder()
         .set_compression(compression.parquet())
-        .set_max_row_group_row_count(Some(ROW_GROUP_ROWS))
+        .set_max_row_group_row_count(Some(max_rows))
         .set_max_row_group_bytes(max_bytes)
         .set_created_by(parquet_writer_identity())
         .set_key_value_metadata(Some(vec![KeyValue::new(
@@ -256,11 +260,27 @@ impl<W: Write + Send> IncrementalParquetWriter<W> {
         max_bytes: usize,
     ) -> Result<Self, Error> {
         let max_bytes = max_bytes.max(1);
+        let vector_bytes: usize = schema
+            .fields()
+            .iter()
+            .filter_map(|field| match field.data_type() {
+                DataType::FixedSizeList(item, width) if item.data_type() == &DataType::Float32 => {
+                    Some(*width as usize * size_of::<f32>())
+                }
+                _ => None,
+            })
+            .sum();
+        let (max_rows, encoded_cap) = if vector_bytes == 0 {
+            (ROW_GROUP_ROWS, Some(max_bytes))
+        } else {
+            let row_bytes = vector_bytes + 128;
+            ((max_bytes / row_bytes).clamp(1, ROW_GROUP_ROWS), None)
+        };
         Ok(Self {
             writer: ArrowWriter::try_new(
                 sink,
                 schema,
-                Some(properties_capped(compression, Some(max_bytes))),
+                Some(properties_capped(compression, max_rows, encoded_cap)),
             )?,
             rows: 0,
             max_bytes,

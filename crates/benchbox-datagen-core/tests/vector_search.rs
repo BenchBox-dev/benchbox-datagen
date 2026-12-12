@@ -906,7 +906,7 @@ fn row_group_sizes(path: &Path) -> (Vec<usize>, Vec<i64>, bool) {
 #[test]
 fn wide_vectors_write_row_groups_under_the_byte_cap_with_identical_rows() {
     const CAP: i64 = 256 << 20;
-    const SLACK: i64 = 64 << 20;
+    const PAGE_OVERHEAD: i64 = 16 << 20;
     for (width, vectors) in [(131_072_usize, 976_usize), (1_048_576, 122)] {
         let mut digests = Vec::new();
         for threads in [Some(1), Some(4)] {
@@ -927,10 +927,16 @@ fn wide_vectors_write_row_groups_under_the_byte_cap_with_identical_rows() {
             assert!(rows.len() >= 2, "{width}: {rows:?}");
             assert!(recorded, "{width}");
             assert!(
-                bytes.iter().all(|bytes| *bytes <= CAP + SLACK),
+                bytes.iter().all(|bytes| *bytes <= CAP + PAGE_OVERHEAD),
                 "{width}: {bytes:?}"
             );
-            digests.push(Sha256::digest(fs::read(&file.path).unwrap()).to_vec());
+            assert!(
+                rows.iter().all(|rows| *rows * (width * size_of::<f32>() + 128) <= CAP as usize),
+                "{width}: {rows:?}"
+            );
+            let mut digest = Sha256::new();
+            std::io::copy(&mut fs::File::open(&file.path).unwrap(), &mut digest).unwrap();
+            digests.push(digest.finalize());
         }
         assert_eq!(digests[0], digests[1], "{width}");
     }
