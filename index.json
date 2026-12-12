@@ -83,6 +83,13 @@
       "status": "open",
       "title": "Cap Parquet row groups by bytes so wide rows stay within memory"
     },
+    "remove-carried-scaling-patches": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Return tpcdsgen to the crates.io pin when upstream releases the Scaling override"
+    },
     "review-gate-publishing-proof": {
       "claim": null,
       "needs": [],
