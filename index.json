@@ -16,10 +16,15 @@
       "title": "Commit .tractable/config.json for the new tracker"
     },
     "compressed-text-native-release": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-13T13:54:10Z",
+        "generation": "5869936c0dc54b50872936c954ad59e1",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Verify historical compressed writer delivery"
     },
     "dynamic-query-draws": {
