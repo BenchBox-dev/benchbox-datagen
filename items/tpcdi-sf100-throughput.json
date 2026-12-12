@@ -5,7 +5,7 @@
     "Medians of 3 on macOS arm64 (under make heavy-run) and on hosted Linux x86_64, native against DIGen 1.1.0 at 10 workers on the same host: native is no slower at SF 3, 10 and 100, and peak memory stays within 512 MiB, 1 GiB and 10 GiB. macOS runs start with 5-minute load below 3.0; load is recorded before and after.",
     "Confirmed #43 hosted SHIP and merge; document source equivalence and all published 0.3.0 medians in new reviewed library change and tracker."
   ],
-  "context": "Linux N=3 published wheel 0.3.0 vs DIGen started https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983526157 . #43 source-wheel receipts are diagnostics only. Mac reserved for SSB first.\n\nPublished 0.3.0 via https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983526157 on 4 CPU Linux x86_64, N=3 per arm, DIGen 1.1.0 Zulu 8 10 workers. SF3/10/100 native medians 3.02/7.97/122.95 s vs DIGen 11.01/18.49/146.82 s, native max RSS 175.61/451.22/4501.10 MiB. Artifacts 16621655975, 16620843772, 16622160463. All three Linux rows clear; not Mac evidence. Source equivalence 12f2ad5 to v0.3.0 on TPC-DI sources, goldens and harness. #64 adds no-Java parity at all targets. Run 48983865585 macos-arm64 150662724398 passed all 12 combinations, including report; hosted Mac is not a maintainer timing run.",
+  "context": "Linux N=3 published wheel 0.3.0 vs DIGen started https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983526157 . #43 source-wheel receipts are diagnostics only. Mac reserved for SSB first.\n\nPublished 0.3.0 via https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983526157 on 4 CPU Linux x86_64, N=3 per arm, DIGen 1.1.0 Zulu 8 10 workers. SF3/10/100 native medians 3.02/7.97/122.95 s vs DIGen 11.01/18.49/146.82 s, native max RSS 175.61/451.22/4501.10 MiB. Artifacts 16621655975, 16620843772, 16622160463. All three Linux rows clear; not Mac evidence. Source equivalence 12f2ad5 to v0.3.0 on TPC-DI sources, goldens and harness. #64 adds no-Java parity at all targets. Run 48983865585 macos-arm64 150662724398 passed all 12 combinations, including report; hosted Mac is not a maintainer timing run.\n\n[All eight published 0.3.0 wheels](https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983865585) matched the SHA-256 digests on PyPI and generated the DIGen golden file tree without Java. Linux x86-64 glibc and macOS arm64 passed all 12 scale/thread combinations each; the other six wheels passed SF 3 at default threads. All 30 comparisons include the normalized report. Linux budget summary 150670643837 passed.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -75,6 +75,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "70e3e9f07e2e406cb6b190ffb42f6bfa",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T15:07:37Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "69f59b3641bb45f28e873726c34f0afe",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
