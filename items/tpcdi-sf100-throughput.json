@@ -3,8 +3,9 @@
     "SF 10 profile on macOS arm64 names the limiting stage(s) with per-family timings, recorded in the PR body.",
     "TPC-DI golden digests at SF 3, 5, 10 and 100 are unchanged at 1, 4 and default threads (library CI on ubuntu and macOS; SF 100 via the oracle workflow).",
     "Medians of 3 on macOS arm64 (under make heavy-run) and on hosted Linux x86_64, native against DIGen 1.1.0 at 10 workers on the same host: native is no slower at SF 3, 10 and 100, and peak memory stays within 512 MiB, 1 GiB and 10 GiB. macOS runs start with 5-minute load below 3.0; load is recorded before and after.",
-    "Library PR merged through the hosted review gate; the PR body records SF 10 and SF 100 medians of 3 on both hosts from a wheel built at the merge commit and names the release that will carry the fix. Released-wheel confirmation is datagen-lib-tpcdi-digen-port acceptance 3."
+    "Confirmed #43 hosted SHIP and merge; document source equivalence and all published 0.3.0 medians in new reviewed library change and tracker."
   ],
+  "context": "Linux N=3 published wheel 0.3.0 vs DIGen started https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983526157 . #43 source-wheel receipts are diagnostics only. Mac reserved for SSB first.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -49,6 +50,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "53d043d8b97449c1867ef4bdf064e88a",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T14:07:35Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "3d405fbd76464cbea592068885924041",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
