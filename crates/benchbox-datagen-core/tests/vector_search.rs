@@ -133,7 +133,7 @@ fn whole_table(table: &str, scale_factor: f64) -> arrow::record_batch::RecordBat
 }
 
 #[test]
-fn row_counts_follow_the_legacy_scale_rules() {
+fn row_counts_at_the_default_dimension_follow_the_legacy_scale_rules() {
     let expected = [
         (0.0001, [100, 100]),
         (0.01, [10_000, 100]),
@@ -153,6 +153,60 @@ fn row_counts_follow_the_legacy_scale_rules() {
             counts.iter().map(|(_, rows)| *rows).collect::<Vec<_>>(),
             rows
         );
+    }
+}
+
+#[test]
+fn vector_counts_scale_by_output_size_and_queries_keep_their_count() {
+    let expected = [
+        (1, 128_000_000),
+        (127, 1_007_874),
+        (128, 1_000_000),
+        (129, 992_248),
+        (1_536, 83_333),
+        (65_537, 1_953),
+        (1_048_576, 122),
+    ];
+    for (width, vectors) in expected {
+        let counts = row_counts(vector_search(), 1.0, &dimensions(width)).unwrap();
+        assert_eq!(
+            counts,
+            [("vectors", vectors), ("vector_queries", 100)],
+            "{width}"
+        );
+        let ranges = key_ranges(vector_search(), 1.0, &dimensions(width)).unwrap();
+        let id = ranges.iter().find(|r| r.column == "id").unwrap();
+        assert_eq!((id.min, id.max), (1, vectors as i64), "{width}");
+    }
+    let tiny = row_counts(vector_search(), 1e-9, &dimensions(1_048_576)).unwrap();
+    assert_eq!(tiny, [("vectors", 1), ("vector_queries", 100)]);
+}
+
+#[test]
+fn raw_bytes_per_scale_factor_stay_within_a_quarter_across_dimensions() {
+    let scale_factor = 0.05;
+    let bytes = |width: usize| -> f64 {
+        let dir = tempfile::tempdir().unwrap();
+        let stats = write_benchmark(&option_request(
+            dir.path(),
+            Format::Tbl,
+            Some(2),
+            1,
+            scale_factor,
+            dimensions(width),
+        ))
+        .unwrap();
+        stats
+            .iter()
+            .filter(|stats| stats.table == "vectors")
+            .map(|stats| stats.bytes as f64)
+            .sum::<f64>()
+            / scale_factor
+    };
+    let reference = bytes(128);
+    for width in [64, 129, 1_536, 65_536, 1_048_576] {
+        let ratio = bytes(width) / reference;
+        assert!((0.75..=1.25).contains(&ratio), "{width}: {ratio}");
     }
 }
 
@@ -402,8 +456,8 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         1,
         "tbl",
         "vectors",
-        1000,
-        "314c6901753a8e22b9408d37541f6e687c682498857c006a7d66b0e38b291ad2",
+        128000,
+        "36ab3ef589f408c2d7b934aa6dd8db48a037305ce2914d6c0079876cf8213582",
     ),
     (
         1,
@@ -416,8 +470,8 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         1,
         "parquet",
         "vectors",
-        1000,
-        "597802ac094b10390f46cbc3e5df576c21d4ad922eb29bf827dae2909b0c4909",
+        128000,
+        "be6475cb996b49a3c8d2328f867dbcbc271e39123855e76739f965cfc7aab972",
     ),
     (
         1,
@@ -458,8 +512,8 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         1536,
         "tbl",
         "vectors",
-        1000,
-        "b99e10765d222d021594565136d96d92967a6bfaa7e68eb12f245942d849ed64",
+        83,
+        "8424e0b926ec20046be3df467bafdced424bb0b47dd2a802c10cbd61d57f40d9",
     ),
     (
         1536,
@@ -472,8 +526,8 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         1536,
         "parquet",
         "vectors",
-        1000,
-        "d4557457fc7c34f63d0020d9ae0dc1a99fd21bcecbb8fc84541652fe730cca06",
+        83,
+        "5aa6f5591086f3b358b061ef3fe7bcf2db9c0311e80517c0690e4b87cb41ada8",
     ),
     (
         1536,
@@ -564,9 +618,10 @@ fn dimensions_set_the_schema_the_row_shape_and_unit_length() {
                 .downcast_ref::<FixedSizeListArray>()
                 .unwrap();
             assert_eq!(list.value_length() as usize, width);
+            let expected = row_counts(vector_search(), OPTION_SCALE, &dimensions(width)).unwrap();
             assert_eq!(
                 list.len() as u64,
-                if table == "vectors" { 1_000 } else { 100 }
+                expected.iter().find(|(name, _)| *name == table).unwrap().1
             );
             let values = list
                 .values()
@@ -594,19 +649,14 @@ fn dimensions_set_the_schema_the_row_shape_and_unit_length() {
 fn dimensions_change_only_the_embedding_columns_and_not_the_counts() {
     for width in OPTION_DIMENSIONS {
         let options = dimensions(width);
-        assert_eq!(
-            row_counts(vector_search(), 0.01, &options).unwrap(),
-            row_counts(vector_search(), 0.01, &GeneratorOptions::Default).unwrap()
-        );
-        assert_eq!(
-            key_ranges(vector_search(), 0.01, &options).unwrap(),
-            key_ranges(vector_search(), 0.01, &GeneratorOptions::Default).unwrap()
-        );
+        let counts = row_counts(vector_search(), 0.01, &options).unwrap();
+        let plain_counts = row_counts(vector_search(), 0.01, &GeneratorOptions::Default).unwrap();
+        assert_eq!(counts[1], plain_counts[1]);
         let vectors = option_table("vectors", OPTION_SCALE, options);
         let plain = whole_table("vectors", OPTION_SCALE);
-        for name in ["id", "category", "doc_id"] {
-            assert_eq!(vectors.column_by_name(name), plain.column_by_name(name));
-        }
+        let shared = vectors.num_rows().min(plain.num_rows());
+        let others = |batch: &RecordBatch| batch.slice(0, shared).project(&[0, 2, 3]).unwrap();
+        assert_eq!(others(&vectors), others(&plain));
     }
 }
 
@@ -811,7 +861,7 @@ fn wide_vectors_are_identical_across_thread_counts_and_split_parts() {
         Format::Parquet,
         Some(1),
         1,
-        1e-5,
+        1e-2,
         dimensions(width),
     ));
     let four = digests(&option_request(
@@ -819,11 +869,11 @@ fn wide_vectors_are_identical_across_thread_counts_and_split_parts() {
         Format::Parquet,
         Some(4),
         1,
-        1e-5,
+        1e-2,
         dimensions(width),
     ));
     assert_eq!(one, four);
-    let whole = option_table("vectors", 1e-5, dimensions(width));
-    assert_eq!(whole.num_rows(), 10);
+    let whole = option_table("vectors", 1e-2, dimensions(width));
+    assert_eq!(whole.num_rows(), 18);
     assert_unit_rows(&whole, "embedding", width);
 }

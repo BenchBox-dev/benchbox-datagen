@@ -5,6 +5,9 @@ from typing import Literal, final, overload
 
 Compression = dict[str, str | int]
 Options = dict[str, bool | float | int | str | datetime]
+"""Per-benchmark options. For vector_search, scale_factor means about 1 GB of raw output per SF
+at any `dimensions`: vectors = max(1, floor(1_000_000 * 128 / dimensions * scale_factor)); the
+100-row vector_queries table keeps its count."""
 ObtOptions = dict[str, bool | str | Sequence[str]]
 
 __version__: str

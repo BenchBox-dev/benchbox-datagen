@@ -39,16 +39,33 @@ def test_vectors_have_the_requested_width_and_unit_norm(dimensions):
             assert abs(sum(value * value for value in row) - 1.0) < 1e-5
 
 
-@pytest.mark.parametrize("dimensions", [1, 1536])
-def test_row_counts_and_other_columns_do_not_depend_on_the_dimension(dimensions):
+@pytest.mark.parametrize(
+    ("dimensions", "vectors"),
+    [(1, 128_000_000), (127, 1_007_874), (128, 1_000_000), (129, 992_248), (1_536, 83_333), (65_537, 1_953), (1_048_576, 122)],
+)
+def test_vector_counts_scale_by_output_size_and_queries_keep_their_count(dimensions, vectors):
     options = {"dimensions": dimensions}
-    assert benchbox_datagen.row_counts("vector_search", 0.001, options=options) == benchbox_datagen.row_counts(
-        "vector_search", 0.001
-    )
-    assert benchbox_datagen.key_ranges("vector_search", 0.001, options=options) == benchbox_datagen.key_ranges(
-        "vector_search", 0.001
-    )
-    assert read("vectors", dimensions).column("doc_id").to_pylist() == read("vectors").column("doc_id").to_pylist()
+    assert benchbox_datagen.row_counts("vector_search", 1.0, options=options) == {
+        "vectors": vectors,
+        "vector_queries": 100,
+    }
+    assert benchbox_datagen.key_ranges("vector_search", 1.0, options=options)["vectors"]["id"] == (1, vectors)
+
+
+def test_the_default_dimension_keeps_the_legacy_counts():
+    assert benchbox_datagen.row_counts("vector_search", 0.001) == {"vectors": 1000, "vector_queries": 100}
+    assert benchbox_datagen.row_counts("vector_search", 0.001, options={"dimensions": 128}) == {
+        "vectors": 1000,
+        "vector_queries": 100,
+    }
+
+
+@pytest.mark.parametrize("dimensions", [1, 1536])
+def test_other_columns_do_not_depend_on_the_dimension(dimensions):
+    wide = read("vectors", dimensions).column("doc_id").to_pylist()
+    plain = read("vectors").column("doc_id").to_pylist()
+    shared = min(len(wide), len(plain))
+    assert wide[:shared] == plain[:shared]
 
 
 def test_delimited_output_and_parquet_follow_the_dimension(tmp_path):
@@ -57,7 +74,7 @@ def test_delimited_output_and_parquet_follow_the_dimension(tmp_path):
     first = (tmp_path / "tbl" / "vectors.csv").read_text().splitlines()[1].split("|")[1]
     assert first.startswith("[") and first.endswith("]") and len(first.split(",")) == 5
     stats = benchbox_datagen.write_tables("vector_search", 0.001, tmp_path / "pq", format="parquet", options=options)
-    assert {stat.table: stat.rows for stat in stats} == {"vectors": 1000, "vector_queries": 100}
+    assert {stat.table: stat.rows for stat in stats} == {"vectors": 25_600, "vector_queries": 100}
 
 
 def test_files_do_not_depend_on_threads(tmp_path):
@@ -120,12 +137,12 @@ def test_wide_vectors_write_and_do_not_depend_on_threads(tmp_path):
     for threads in (1, 4):
         stats = benchbox_datagen.write_tables(
             "vector_search",
-            1e-5,
+            1e-2,
             tmp_path / str(threads),
             format="parquet",
             threads=threads,
             options={"dimensions": 70_000},
         )
-        assert {stat.table: stat.rows for stat in stats} == {"vectors": 10, "vector_queries": 100}
+        assert {stat.table: stat.rows for stat in stats} == {"vectors": 18, "vector_queries": 100}
         hashes.append([sha256(stat.path) for stat in stats])
     assert hashes[0] == hashes[1]
