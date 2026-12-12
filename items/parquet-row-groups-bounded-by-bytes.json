@@ -6,6 +6,7 @@
     "Released as 0.4.4 with 9 PyPI files.",
     "Prove deterministic boundaries across thread counts and batch splits; preserve ordinary group bytes. Emit binding policy for core native-vector-byte-cap-adoption. Measure 1,536 SF1, record exception if needed."
   ],
+  "context": "PR #63 153c27c8, golden suite passed unchanged. Source-wheel run 48984092649 at 131072 dimensions passed SF1/10; peak RSS Linux 206.4/234.4 MiB, hosted Mac 487.2/756.5. Not published evidence. Missing hosted review (provider quota after /review); no stand-in. 0.4.4 version commit c84d1d1d is unpushed. Coordinate with #65.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -41,6 +42,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "f4cad73451b54078bb272f7a1d930f71",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T16:22:10Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "09a9769e659c4c56a91d6861e4faee21",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
