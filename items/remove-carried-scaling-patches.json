@@ -4,6 +4,7 @@
     "TPC-DS parity at SF 0.01, 0.05, 0.1, 0.25, 0.5 and 1 passes for all 24 tables; README carried-patch list is empty.",
     "The tpchgen carried patch (upstream #679) is returned to crates.io when released, and the ADR byte-identity exception is removed with TPC-H parity re-run."
   ],
+  "blocked_reason": "Wait for upstream crates.io releases containing the required fixes; not a migration prerequisite.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -31,6 +32,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "f266201b8d094496955fa986c7715df4",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T13:38:27Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "d56654a47e2849f8824cd406522df816",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
