@@ -1,0 +1,16 @@
+{
+  "acceptance": [
+    "Record delivered hashes, CI and release for gzip/zstd round-trip to identical delimited bytes, deterministic chunks, published 0.4.2 and consumer #4994. Fail on missing evidence; historical data and oracle files stay intact."
+  ],
+  "description": "Historical evidence only for core datagen-library-tracker-bootstrap-20261209. Verify #54, #59 and release #60 without duplicating implementation or changing released artifacts.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T13:38:48Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "f5ead2def0c64b5d97042c6edaae4a5d",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    }
+  ]
+}
