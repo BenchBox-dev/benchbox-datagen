@@ -270,11 +270,16 @@ impl<W: Write + Send> IncrementalParquetWriter<W> {
                 _ => None,
             })
             .sum();
-        let (max_rows, encoded_cap) = if vector_bytes == 0 {
-            (ROW_GROUP_ROWS, Some(max_bytes))
+        let (max_rows, encoded_cap, max_bytes) = if vector_bytes == 0 {
+            (ROW_GROUP_ROWS, Some(max_bytes), max_bytes)
         } else {
+            let max_bytes = max_bytes.min(128 << 20);
             let row_bytes = vector_bytes + 128;
-            ((max_bytes / row_bytes).clamp(1, ROW_GROUP_ROWS), None)
+            (
+                (max_bytes / row_bytes).clamp(1, ROW_GROUP_ROWS),
+                None,
+                max_bytes,
+            )
         };
         Ok(Self {
             writer: ArrowWriter::try_new(

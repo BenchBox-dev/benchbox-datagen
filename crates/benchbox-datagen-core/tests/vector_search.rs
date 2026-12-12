@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::Read;
 use std::num::NonZeroUsize;
 use std::path::Path;
 
@@ -905,7 +906,7 @@ fn row_group_sizes(path: &Path) -> (Vec<usize>, Vec<i64>, bool) {
 
 #[test]
 fn wide_vectors_write_row_groups_under_the_byte_cap_with_identical_rows() {
-    const CAP: i64 = 256 << 20;
+    const CAP: i64 = 128 << 20;
     const PAGE_OVERHEAD: i64 = 16 << 20;
     for (width, vectors) in [(131_072_usize, 976_usize), (1_048_576, 122)] {
         let mut digests = Vec::new();
@@ -931,11 +932,20 @@ fn wide_vectors_write_row_groups_under_the_byte_cap_with_identical_rows() {
                 "{width}: {bytes:?}"
             );
             assert!(
-                rows.iter().all(|rows| *rows * (width * size_of::<f32>() + 128) <= CAP as usize),
+                rows.iter()
+                    .all(|rows| *rows * (width * size_of::<f32>() + 128) <= CAP as usize),
                 "{width}: {rows:?}"
             );
             let mut digest = Sha256::new();
-            std::io::copy(&mut fs::File::open(&file.path).unwrap(), &mut digest).unwrap();
+            let mut input = fs::File::open(&file.path).unwrap();
+            let mut buffer = [0; 16 * 1024];
+            loop {
+                let read = input.read(&mut buffer).unwrap();
+                if read == 0 {
+                    break;
+                }
+                digest.update(&buffer[..read]);
+            }
             digests.push(digest.finalize());
         }
         assert_eq!(digests[0], digests[1], "{width}");
