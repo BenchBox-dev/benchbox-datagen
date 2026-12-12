@@ -14,6 +14,15 @@
       "session": "62603c62b3044e9182c158e73b049fe0",
       "source": "Owner choice dialog 2026-12-12",
       "text": "move_open_keep_receipts"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-12T14:07:31Z",
+      "session": "62603c62b3044e9182c158e73b049fe0",
+      "source": "Owner choice dialog 2026-12-12: released",
+      "text": "Published 0.3.0 on both hosts, source equivalence and prior profile supersede rebuilding the #43 merge. Record results in a new reviewed library change and tracker. All timing, memory, parity and eight-platform checks stand."
     }
   ],
   "description": "Measurement protocol fixed by #42: tools/bench_tpcdi_budgets.py; DIGen through tools/oracle_tpcdi.sh (Java 8, 10 workers, -Xmx1g; on 4-vCPU Linux pinned with -XX:ActiveProcessorCount=10); native through write_source_files('tpcdi', sf, out) with default threads; max RSS from /usr/bin/time (largest single process).\n\n2026-12-04: library PR #43 merged (152e267). Bottlenecks: idle cores from serial FINWIRE planning and per-family write tails, 128-bit permutation arithmetic and repeated history walks (~45% of samples), per-row hash maps. Goldens at SF 3, 5, 10, 100 unchanged (CI plus a local wheel digest comparison). Medians of 3, native vs DIGen on the same host:\n- hosted Linux (runs 47399343909, 47428442858): SF 3 3.99/13.90 and 2.48/9.65 s; SF 10 10.13/19.48 and 10.52/23.80 s; SF 100 123.77/164.38 and 108.83/129.13 s; memory SF 3 175-180 MiB, SF 100 4.5-5.1 GiB.\n- macOS M4: SF 3 1.29/5.37 s; SF 10 3.90/8.30 and 4.22/9.00 s; SF 100 43.43/57.12 and 50.36/57.57 s; memory SF 100 3.5-3.8 GiB.\nWall and memory pass on every run. Gap: the macOS quiet-host rule (5-minute load below 3.0 at start) was met only for SF 3 (2.91); SF 10 and SF 100 started at 4.01-8.90 under other agents' load, and the first final run's load record was overwritten. This item stays open until the released-wheel measurement for datagen-lib-tpcdi-digen-port acceptance 3 runs on macOS with load below 3.0 at start and passes.\n\nSource and all prior decisions: BenchBox todo-state a29cd92dd5d187aea7033727376fc21d8970243b item datagen-lib-tpcdi-sf100-throughput. Reuse valid receipts. No speculative reruns or gate changes.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
@@ -32,6 +41,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "5c1b3f94e8854d0ca2049b65853bfb72",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T14:07:31Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "53d043d8b97449c1867ef4bdf064e88a",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
