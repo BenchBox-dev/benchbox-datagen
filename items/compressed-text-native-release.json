@@ -2,6 +2,7 @@
   "acceptance": [
     "Record delivered hashes, CI and release for gzip/zstd round-trip to identical delimited bytes, deterministic chunks, published 0.4.2 and consumer #4994. Fail on missing evidence; historical data and oracle files stay intact."
   ],
+  "closing_note": "Library #54 119ee8acdf and #59 03b3907a07 ordered gzip members/zstd frames; Rust CI green on Linux/macOS including compressed_text.rs decoded equality, both codecs and parts. Release #60 b6f997e17e. Verified 8 wheels + sdist against PyPI and BenchBox #4994 1e12afdc5 lock; 0.4.2 Mac f57781f3e3aaa737ad62ba0668fa4f66cde6d23f9d58cde8f7208f3488f76608.",
   "description": "Historical evidence only for core datagen-library-tracker-bootstrap-20261209. Verify #54, #59 and release #60 without duplicating implementation or changing released artifacts.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
   "sessions": [
     {
@@ -19,6 +20,15 @@
       "generation": "5869936c0dc54b50872936c954ad59e1",
       "op": "take",
       "op_id": "1a4d496b8c3c4d5f9cc5da119d50f3b1",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T13:54:13Z",
+      "client": "omp-coding-agent",
+      "generation": "5869936c0dc54b50872936c954ad59e1",
+      "op": "finish",
+      "op_id": "b8ab68d03b4245cf8da12daacc5cc6c0",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
