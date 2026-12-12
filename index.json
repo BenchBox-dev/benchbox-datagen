@@ -95,6 +95,15 @@
       "status": "active",
       "title": "Move the Theseus lock from 0.2.20 to 0.3.7"
     },
+    "tpcdi-released-wheel-parity": {
+      "claim": null,
+      "needs": [
+        "tpcdi-sf100-throughput"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Confirm shipped TPC-DI byte parity and released-wheel budgets"
+    },
     "tpcdi-sf100-throughput": {
       "claim": null,
       "needs": [],
