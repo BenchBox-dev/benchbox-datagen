@@ -5,6 +5,17 @@
     "Released wheel (all 8 platforms) generates TPC-DI with no Java. In the first release carrying datagen-lib-tpcdi-sf100-throughput, N=3 medians on macOS arm64 (heavy-run) and hosted Linux x86_64 meet the owner rows of 2026-12-04: no slower than DIGen 1.1.0 at 10 workers on the same host at SF 3, 10 and 100, and peak memory at most 512 MiB, 1 GiB and 10 GiB.",
     "Library PR merged through the hosted review gate and the version published to PyPI."
   ],
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-12T13:38:02Z",
+      "session": "62603c62b3044e9182c158e73b049fe0",
+      "source": "Owner choice dialog 2026-12-12",
+      "text": "move_open_keep_receipts"
+    }
+  ],
   "description": "Rust port shipped (#38 and #43). Verify released artifacts and missing oracle/throughput evidence, not a new port. Preserve per-scale hash evidence, no new runtime Java.\n\nSource and all prior decisions: BenchBox todo-state a29cd92dd5d187aea7033727376fc21d8970243b item datagen-lib-tpcdi-digen-port. Reuse valid receipts. No speculative reruns or gate changes.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
   "sessions": [
     {
@@ -13,6 +24,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "7b49419a2721420c9000b75ebdcb7775",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T13:38:02Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "a23a265bb88b41088563d30e369680e8",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
