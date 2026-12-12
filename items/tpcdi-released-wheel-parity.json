@@ -5,7 +5,7 @@
     "Released wheel (all 8 platforms) generates TPC-DI with no Java. In the first release carrying datagen-lib-tpcdi-sf100-throughput, N=3 medians on macOS arm64 (heavy-run) and hosted Linux x86_64 meet the owner rows of 2026-12-04: no slower than DIGen 1.1.0 at 10 workers on the same host at SF 3, 10 and 100, and peak memory at most 512 MiB, 1 GiB and 10 GiB.",
     "Library PR merged through the hosted review gate and the version published to PyPI."
   ],
-  "context": "0.3.0 release run 47655645883 covered SF3 on five platforms. Add actual no-Java parity for the remaining two musl and Windows arm64 jobs. Existing Mac native 0.3.0 default-thread SF10 and SF100 gen-{a,b}.digests.json match 475/475 nonreport files; not performance evidence.",
+  "context": "0.3.0 release run 47655645883 covered SF3 on five platforms. Add actual no-Java parity for the remaining two musl and Windows arm64 jobs. Existing Mac native 0.3.0 default-thread SF10 and SF100 gen-{a,b}.digests.json match 475/475 nonreport files; not performance evidence.\n\n[All eight published 0.3.0 wheels](https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983865585) matched the SHA-256 digests on PyPI and generated the DIGen golden file tree without Java. Linux x86-64 glibc and macOS arm64 passed all 12 scale/thread combinations each; the other six wheels passed SF 3 at default threads. All 30 comparisons include the normalized report. Published 0.3.0 via https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983526157 on 4 CPU Linux x86_64, N=3 per arm, DIGen 1.1.0 Zulu 8 10 workers. SF3/10/100 native medians 3.02/7.97/122.95 s vs DIGen 11.01/18.49/146.82 s, native max RSS 175.61/451.22/4501.10 MiB. Artifacts 16621655975, 16620843772, 16622160463. All three Linux rows clear; not Mac evidence. Source equivalence 12f2ad5 to v0.3.0 on TPC-DI sources, goldens and harness. #64 adds no-Java parity at all targets. Run 48983865585 macos-arm64 150662724398 passed all 12 combinations, including report; hosted Mac is not a maintainer timing run.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -58,6 +58,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "79aae52502094af498c53257f4da6ad3",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T15:07:35Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "bc003dc6973841078961713f5de576f9",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
