@@ -1,0 +1,19 @@
+{
+  "acceptance": [
+    "All existing goldens unchanged (CI).",
+    "Vector Search 131,072 and 1,048,576 dimensions write row groups at or under the cap with identical rows (tests); output identical across thread counts.",
+    "CI measurement shows SF 1 and SF 10 peak RSS for 131,072-dimension Parquet within 512 and 1,024 MiB.",
+    "Released as 0.4.4 with 9 PyPI files."
+  ],
+  "description": "## Problem\nParquet row groups are a fixed 122,880 rows. For Vector Search at 131,072 dimensions one row group holds gigabytes: SF 10 Parquet peaked at 4,968 MiB against a 1,024 MiB row (BenchBox #5021 evidence on 0.4.3).\n\n## Outcome\nA row group closes at 122,880 rows or at a byte cap, whichever comes first, so peak memory is bounded for wide rows; tables whose row groups stay under the cap are byte-identical to 0.4.3.\n\n## Change\n- Add a per-row-group byte cap (estimated uncompressed size) to the Parquet writers and record it in the writer identity metadata only when it binds.\n- Choose the cap so every existing golden is unchanged; document it.\n- Release as 0.4.4.\n\n## Owner decision\n2026-12-12 \"lib_rowgroup_bytes_then_measure\" (BenchBox tracker vector-search-constant-size-scale-adoption).\n\n## Guardrails\n- Library worktree under ~/Developer/worktrees/benchbox-datagen.wt-<slug>; CI builds and tests, no local cargo or maturin builds.\n- Existing golden hashes unchanged.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T12:38:41Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "d2840bb506204ec28c20301c14c725af",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    }
+  ]
+}

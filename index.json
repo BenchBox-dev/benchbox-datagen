@@ -69,6 +69,13 @@
       "status": "open",
       "title": "Pin omp 19.4.8 so the GPT-6.2 fallbacks resolve"
     },
+    "parquet-row-groups-bounded-by-bytes": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Cap Parquet row groups by bytes so wide rows stay within memory"
+    },
     "theseus-lock-0-3-7-20261211": {
       "claim": {
         "expires_at": "2026-12-12T19:13:28Z",
