@@ -105,15 +105,10 @@
       "title": "Return tpcdsgen to the crates.io pin when upstream releases the Scaling override"
     },
     "review-gate-publishing-proof": {
-      "claim": {
-        "expires_at": "2026-12-13T13:53:41Z",
-        "generation": "ca49a0669a244ad3a59f56f13a014168",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Verify hosted review policy and genuine verdict on library releases"
     },
     "theseus-lock-0-3-7-20261211": {

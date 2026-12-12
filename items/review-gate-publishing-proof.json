@@ -8,6 +8,7 @@
     "If the owner declines the Actions policy, the /review fallback is documented in the library repository and the owner's acceptance is recorded here.",
     "Guardrail: if the policy cannot be created (permissions or API refusal), stop and report; do not fall back to editing the callers to a different trigger."
   ],
+  "closing_note": "Authorized scoped install by owner on 2026-12-07. GET policy 26272 active, only review-gate.yml and review-verdict.yml, six matching events; unrelated workflows excluded. #61 pull_request_target verdict 48904618630 and gate 48904618666 started automatically; no /review. Genuine bot SHIP and both successful statuses on 49b511c; 3bda669 earlier blocked with 4 High and both failure statuses. No bypass or policy edits.",
   "context": "2026-12-07 owner dialog: “Authorize the agent to install and verify that exact scoped repository policy (recommended).” Original recorded on BenchBox datagen-lib-review-gate-and-publishing-setup at 1f1da0541cb98b9a742be617a20fc97c82d4eb0d.",
   "decisions": [
     {
@@ -53,6 +54,15 @@
       "generation": "ca49a0669a244ad3a59f56f13a014168",
       "op": "take",
       "op_id": "ec7721fad52d40f79175e75c6be8ed0e",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-12T13:53:44Z",
+      "client": "omp-coding-agent",
+      "generation": "ca49a0669a244ad3a59f56f13a014168",
+      "op": "finish",
+      "op_id": "ba696d924bc04bc38cfc59429b9dd758",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
