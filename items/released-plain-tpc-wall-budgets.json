@@ -4,7 +4,7 @@
     "Require strict memory on both hosts and absolute wall on quiet locked Mac arm64. A Linux wall-only miss requires a documented faster-than-legacy result under ADR owner rule; no cross-runner comparisons or cherry-picked retries.",
     "Only if the gate still fails, profile and fix the measured bottleneck with parity coverage, hosted review, CI and released-wheel remeasurement. Record proof for core native-organized-certified-evidence before C retirement."
   ],
-  "context": "49016535692: TPC-H TBL SF1 3.602s >3. TPC-DS TBL SF1 4.672s >3, SF10 43.286s >30, Parquet SF1 4.313s >4. Peak memory inside limits. Artifact 16635440915. Not evidence of an organized output regression.",
+  "context": "49016535692: TPC-H TBL SF1 3.602s >3. TPC-DS TBL SF1 4.672s >3, SF10 43.286s >30, Parquet SF1 4.313s >4. Peak memory inside limits. Artifact 16635440915. Not evidence of an organized output regression.\n\nBenchBox #5036 c184b0883a: Linux run 49061036222 artifact 16653793461 (four CPUs, default threads N=3) all eight peak RSS within caps. Repeated wall misses: SF1 TPC-H TBL 3.603/3 s, TPC-DS TBL 4.713/3 s and Parquet 4.279/4 s, SF10 TPC-DS TBL 43.346/30 s. Legacy converter passed on separate job 150912499067; not a same-host comparison. No waiver or certification.",
   "description": "Diagnose repeated real misses on BenchBox #5036 runs 48983258936 and 49016535692 using the released wheel. Follow the published ADR Linux wall-only rule before changing the library: a same-runner win clears that default without an absolute pass. Do not alter the reported result, hardware classes, thread defaults, budgets, parity, or required checks.",
   "links": [
     "https://github.com/BenchBox-dev/benchbox/actions/runs/49016535692",
@@ -25,6 +25,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "857080a68dd942989f06141918bd61cd",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-13T04:06:13Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "a5d7d35cd4e74bd6bf7973a7f430c3a6",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
