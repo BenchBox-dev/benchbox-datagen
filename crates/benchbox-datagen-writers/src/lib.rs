@@ -23,6 +23,7 @@ use parquet::errors::ParquetError;
 use parquet::file::metadata::KeyValue;
 use parquet::file::properties::WriterProperties;
 use parquet::file::writer::SerializedFileWriter;
+pub use parquet::format::SortingColumn;
 
 pub const ROW_GROUP_ROWS: usize = 122_880;
 pub const PARQUET_WRITER_KEY: &str = "benchbox.parquet_writer";
@@ -216,7 +217,11 @@ impl Drop for EncodePool {
     }
 }
 
-fn properties(compression: Compression, extra_metadata: &[(String, String)]) -> WriterProperties {
+fn properties(
+    compression: Compression,
+    extra_metadata: &[(String, String)],
+    sorting_columns: Option<Vec<SortingColumn>>,
+) -> WriterProperties {
     let mut metadata = Vec::with_capacity(1 + extra_metadata.len());
     metadata.push(KeyValue::new(
         PARQUET_WRITER_KEY.to_owned(),
@@ -225,12 +230,15 @@ fn properties(compression: Compression, extra_metadata: &[(String, String)]) -> 
     for (key, value) in extra_metadata {
         metadata.push(KeyValue::new(key.clone(), value.clone()));
     }
-    WriterProperties::builder()
+    let mut builder = WriterProperties::builder()
         .set_compression(compression.parquet())
         .set_max_row_group_row_count(Some(ROW_GROUP_ROWS))
         .set_created_by(parquet_writer_identity())
-        .set_key_value_metadata(Some(metadata))
-        .build()
+        .set_key_value_metadata(Some(metadata));
+    if let Some(columns) = sorting_columns {
+        builder = builder.set_sorting_columns(Some(columns));
+    }
+    builder.build()
 }
 
 pub struct IncrementalParquetWriter<W: Write + Send> {
@@ -240,7 +248,7 @@ pub struct IncrementalParquetWriter<W: Write + Send> {
 
 impl<W: Write + Send> IncrementalParquetWriter<W> {
     pub fn new(sink: W, schema: SchemaRef, compression: Compression) -> Result<Self, Error> {
-        Self::with_metadata(sink, schema, compression, &[])
+        Self::with_options(sink, schema, compression, &[], None)
     }
 
     pub fn with_metadata(
@@ -249,11 +257,21 @@ impl<W: Write + Send> IncrementalParquetWriter<W> {
         compression: Compression,
         extra_metadata: &[(String, String)],
     ) -> Result<Self, Error> {
+        Self::with_options(sink, schema, compression, extra_metadata, None)
+    }
+
+    pub fn with_options(
+        sink: W,
+        schema: SchemaRef,
+        compression: Compression,
+        extra_metadata: &[(String, String)],
+        sorting_columns: Option<Vec<SortingColumn>>,
+    ) -> Result<Self, Error> {
         Ok(Self {
             writer: ArrowWriter::try_new(
                 sink,
                 schema,
-                Some(properties(compression, extra_metadata)),
+                Some(properties(compression, extra_metadata, sorting_columns)),
             )?,
             rows: 0,
         })
@@ -290,7 +308,7 @@ impl<W: Write + Send> ParquetTableWriter<W> {
         compression: Compression,
         threads: usize,
     ) -> Result<Self, Error> {
-        Self::with_metadata(sink, schema, compression, threads, &[])
+        Self::with_options(sink, schema, compression, threads, &[], None)
     }
 
     pub fn with_metadata(
@@ -300,7 +318,18 @@ impl<W: Write + Send> ParquetTableWriter<W> {
         threads: usize,
         extra_metadata: &[(String, String)],
     ) -> Result<Self, Error> {
-        let properties = properties(compression, extra_metadata);
+        Self::with_options(sink, schema, compression, threads, extra_metadata, None)
+    }
+
+    pub fn with_options(
+        sink: W,
+        schema: SchemaRef,
+        compression: Compression,
+        threads: usize,
+        extra_metadata: &[(String, String)],
+        sorting_columns: Option<Vec<SortingColumn>>,
+    ) -> Result<Self, Error> {
+        let properties = properties(compression, extra_metadata, sorting_columns);
         let (file, factory) = ArrowWriter::try_new(sink, schema.clone(), Some(properties))?
             .into_serialized_writer()?;
         let factory = Arc::new(factory);
@@ -426,9 +455,12 @@ impl<W: Write + Send> BoundedParquetWriter<W> {
         compression: Compression,
         threads: usize,
     ) -> Result<Self, Error> {
-        let (file, factory) =
-            ArrowWriter::try_new(sink, schema.clone(), Some(properties(compression, &[])))?
-                .into_serialized_writer()?;
+        let (file, factory) = ArrowWriter::try_new(
+            sink,
+            schema.clone(),
+            Some(properties(compression, &[], None)),
+        )?
+        .into_serialized_writer()?;
         Ok(Self {
             file,
             factory,

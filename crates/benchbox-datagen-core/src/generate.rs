@@ -79,6 +79,13 @@ pub(crate) fn delimited_extension(benchmark: Benchmark, table: &str) -> &'static
     }
 }
 
+pub(crate) fn text_format(benchmark: Benchmark, table: &str) -> synthetic::delimited::TextFormat {
+    match benchmark {
+        Benchmark::Synthetic(id) => id.generator().text_format(table),
+        Benchmark::Tpch | Benchmark::Tpcds => synthetic::delimited::TextFormat::tbl(),
+    }
+}
+
 pub(crate) fn part_slice(
     benchmark: Benchmark,
     table: &str,

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use arrow::datatypes::SchemaRef;
+use benchbox_datagen_writers::SortingColumn;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -294,8 +295,52 @@ impl LayoutSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NormalizedTableLayout {
     pub table: &'static str,
+    pub sort: Vec<SortKey>,
     pub spec_json: String,
     pub hash: String,
+}
+
+pub(crate) fn is_generation_order(benchmark: Benchmark, table: &str, sort: &[SortKey]) -> bool {
+    if sort.is_empty() {
+        return false;
+    }
+    let natural: &[&str] = match (benchmark, table) {
+        (Benchmark::Tpch, "nation") => &["n_nationkey"],
+        (Benchmark::Tpch, "region") => &["r_regionkey"],
+        (Benchmark::Tpch, "part") => &["p_partkey"],
+        (Benchmark::Tpch, "supplier") => &["s_suppkey"],
+        (Benchmark::Tpch, "partsupp") => &["ps_partkey", "ps_suppkey"],
+        (Benchmark::Tpch, "customer") => &["c_custkey"],
+        (Benchmark::Tpch, "orders") => &["o_orderkey"],
+        (Benchmark::Tpch, "lineitem") => &["l_orderkey", "l_linenumber"],
+        _ => return false,
+    };
+    if sort.len() > natural.len() {
+        return false;
+    }
+    sort.iter()
+        .zip(natural.iter())
+        .all(|(key, &col)| key.column == col && key.direction == SortDirection::Asc)
+}
+
+pub(crate) fn parquet_sorting_columns(
+    schema: &SchemaRef,
+    sort: &[SortKey],
+) -> Option<Vec<SortingColumn>> {
+    if sort.is_empty() {
+        return None;
+    }
+    let cols = sort
+        .iter()
+        .filter_map(|key| {
+            schema.index_of(&key.column).ok().map(|idx| SortingColumn {
+                column_idx: idx as i32,
+                descending: key.direction == SortDirection::Desc,
+                nulls_first: key.nulls == NullOrder::First,
+            })
+        })
+        .collect::<Vec<_>>();
+    (!cols.is_empty()).then_some(cols)
 }
 
 fn invalid_layout(message: impl Into<String>) -> Error {
@@ -334,6 +379,7 @@ fn normalize_table_layout(
 
     let mut root = Map::new();
     root.insert("version".to_owned(), Value::from(1));
+    let mut normalized_sort = Vec::with_capacity(spec.sort.len());
 
     if !spec.sort.is_empty() {
         let mut seen = BTreeSet::new();
@@ -345,6 +391,11 @@ fn normalize_table_layout(
                     "duplicate sort column {canonical:?} for table {table:?}"
                 )));
             }
+            normalized_sort.push(SortKey {
+                column: canonical.to_owned(),
+                direction: key.direction,
+                nulls: key.nulls,
+            });
             let mut entry = Map::new();
             entry.insert("column".to_owned(), Value::String(canonical.to_owned()));
             entry.insert(
@@ -504,6 +555,7 @@ fn normalize_table_layout(
 
     Ok(NormalizedTableLayout {
         table,
+        sort: normalized_sort,
         spec_json,
         hash,
     })
