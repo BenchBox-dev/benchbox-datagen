@@ -964,6 +964,7 @@ mod tests {
         let write = |table: &'static str, format: Format, chunk_rows: u64| {
             let dir = tempfile::tempdir().unwrap();
             let cancel = AtomicBool::new(false);
+            let empty_layouts = BTreeMap::new();
             let job = TableJob {
                 benchmark: Benchmark::Tpcds,
                 seed: 0,
@@ -972,6 +973,7 @@ mod tests {
                 format,
                 compression: Compression::None,
                 text: None,
+                layouts: &empty_layouts,
                 workers: 4,
                 buffered: 2,
                 chunk_rows: Some(chunk_rows),

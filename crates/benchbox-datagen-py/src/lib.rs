@@ -14,11 +14,11 @@ use benchbox_datagen_core::{
     ParquetLayoutOptions, PartitionKey, PartitionTransform, QueryRequest, SkewDistribution,
     SkewPreset, SortDirection, SortKey, SourceFile, StatisticsLevel, StreamsRequest, TPCDS_OBT,
     TableLayoutSpec, TableRequest, TemplateSource, TpcdsObtOptions, TpchSkewOptions,
-    TsbsDevopsOptions, VectorSearchOptions, active_locations, generate_query as core_generate_query,
-    generate_streams, generate_tpcds_query, key_ranges, record_batches, row_counts_cancellable,
-    source_files_benchmark, table_scales, tpcdi_row_counts, write_benchmark_cancellable,
-    write_refresh_sets, write_tables_cancellable, write_tpcdi_source_files,
-    write_tpcds_obt_source_files,
+    TsbsDevopsOptions, VectorSearchOptions, active_locations,
+    generate_query as core_generate_query, generate_streams, generate_tpcds_query, key_ranges,
+    record_batches, row_counts_cancellable, source_files_benchmark, table_scales, tpcdi_row_counts,
+    write_benchmark_cancellable, write_refresh_sets, write_tables_cancellable,
+    write_tpcdi_source_files, write_tpcds_obt_source_files,
 };
 use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -371,9 +371,11 @@ fn layout_usize(name: &str, value: &Bound<'_, PyAny>) -> PyResult<usize> {
             "layout option {name} must be an integer, got a bool"
         )));
     }
-    value
-        .extract::<usize>()
-        .map_err(|_| PyValueError::new_err(format!("layout option {name} must be a non-negative integer")))
+    value.extract::<usize>().map_err(|_| {
+        PyValueError::new_err(format!(
+            "layout option {name} must be a non-negative integer"
+        ))
+    })
 }
 
 fn layout_bool(name: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
@@ -397,9 +399,11 @@ fn layout_string_list(name: &str, value: &Bound<'_, PyAny>) -> PyResult<Vec<Stri
             "layout option {name} must be a sequence of strings, not a string"
         )));
     }
-    let seq = value
-        .cast::<PySequence>()
-        .map_err(|_| PyValueError::new_err(format!("layout option {name} must be a sequence of strings")))?;
+    let seq = value.cast::<PySequence>().map_err(|_| {
+        PyValueError::new_err(format!(
+            "layout option {name} must be a sequence of strings"
+        ))
+    })?;
     let mut out = Vec::with_capacity(seq.len()?);
     for item in seq.try_iter()? {
         let item = item?;
@@ -578,7 +582,9 @@ fn parse_parquet_layout(value: &Bound<'_, PyAny>) -> PyResult<ParquetLayoutOptio
                     let col_name = layout_string("parquet.column_encodings key", &col)?;
                     let enc_name = layout_string("parquet.column_encodings value", &enc)?;
                     let parsed = ColumnEncoding::parse(&enc_name).ok_or_else(|| {
-                        PyValueError::new_err(format!("invalid parquet column encoding {enc_name:?}"))
+                        PyValueError::new_err(format!(
+                            "invalid parquet column encoding {enc_name:?}"
+                        ))
                     })?;
                     map.insert(col_name, parsed);
                 }

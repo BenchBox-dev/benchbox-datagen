@@ -122,11 +122,25 @@ impl PartitionTransform {
             "day" => Some(PartitionTransform::Day),
             "hour" => Some(PartitionTransform::Hour),
             _ => {
-                if let Some(rest) = lower.strip_prefix("bucket(").and_then(|s| s.strip_suffix(')')) {
-                    return rest.trim().parse::<u32>().ok().map(PartitionTransform::Bucket);
+                if let Some(rest) = lower
+                    .strip_prefix("bucket(")
+                    .and_then(|s| s.strip_suffix(')'))
+                {
+                    return rest
+                        .trim()
+                        .parse::<u32>()
+                        .ok()
+                        .map(PartitionTransform::Bucket);
                 }
-                if let Some(rest) = lower.strip_prefix("truncate(").and_then(|s| s.strip_suffix(')')) {
-                    return rest.trim().parse::<u32>().ok().map(PartitionTransform::Truncate);
+                if let Some(rest) = lower
+                    .strip_prefix("truncate(")
+                    .and_then(|s| s.strip_suffix(')'))
+                {
+                    return rest
+                        .trim()
+                        .parse::<u32>()
+                        .ok()
+                        .map(PartitionTransform::Truncate);
                 }
                 None
             }
@@ -585,10 +599,20 @@ mod tests {
                 },
             )]),
         };
-        let norm_a = validate_layout(Benchmark::Tpch, Format::Parquet, &GeneratorOptions::Default, &a)
-            .unwrap();
-        let norm_b = validate_layout(Benchmark::Tpch, Format::Parquet, &GeneratorOptions::Default, &b)
-            .unwrap();
+        let norm_a = validate_layout(
+            Benchmark::Tpch,
+            Format::Parquet,
+            &GeneratorOptions::Default,
+            &a,
+        )
+        .unwrap();
+        let norm_b = validate_layout(
+            Benchmark::Tpch,
+            Format::Parquet,
+            &GeneratorOptions::Default,
+            &b,
+        )
+        .unwrap();
         assert_eq!(norm_a["orders"].spec_json, norm_b["orders"].spec_json);
         assert_eq!(norm_a["orders"].hash, norm_b["orders"].hash);
     }
@@ -599,12 +623,22 @@ mod tests {
         let desc = tpch_orders_sort("o_orderdate", SortDirection::Desc, NullOrder::Last);
         let nulls_first = tpch_orders_sort("o_orderdate", SortDirection::Asc, NullOrder::First);
 
-        let h_asc = validate_layout(Benchmark::Tpch, Format::Parquet, &GeneratorOptions::Default, &asc)
-            .unwrap()["orders"]
+        let h_asc = validate_layout(
+            Benchmark::Tpch,
+            Format::Parquet,
+            &GeneratorOptions::Default,
+            &asc,
+        )
+        .unwrap()["orders"]
             .hash
             .clone();
-        let h_desc = validate_layout(Benchmark::Tpch, Format::Parquet, &GeneratorOptions::Default, &desc)
-            .unwrap()["orders"]
+        let h_desc = validate_layout(
+            Benchmark::Tpch,
+            Format::Parquet,
+            &GeneratorOptions::Default,
+            &desc,
+        )
+        .unwrap()["orders"]
             .hash
             .clone();
         let h_nulls = validate_layout(
