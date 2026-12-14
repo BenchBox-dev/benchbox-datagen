@@ -624,10 +624,8 @@ fn parse_layout(layout: Option<&Bound<'_, PyDict>>) -> PyResult<LayoutSpec> {
         })?;
         let mut spec = TableLayoutSpec::default();
         for (k, v) in table_dict.iter() {
-            if v.is_none() {
-                continue;
-            }
             match layout_string("table layout key", &k)?.as_str() {
+                "sort" | "clustering" | "partition_by" | "parquet" if v.is_none() => continue,
                 "sort" => spec.sort = parse_sort_keys(&v)?,
                 "clustering" => spec.clustering = Some(parse_clustering(&v)?),
                 "partition_by" => spec.partition_by = parse_partition_by(&v)?,

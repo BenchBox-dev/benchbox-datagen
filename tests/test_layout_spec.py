@@ -37,6 +37,8 @@ def test_empty_and_absent_layout_are_byte_identical(tmp_path):
     "layout",
     [
         {"not_a_table": {"sort": ["n_nationkey"]}},
+        {"orders": {}, "ORDERS": {}},
+        {"orders": {"srot": None}},
         {"orders": {"sort": ["no_such_column"]}},
         {
             "orders": {
@@ -106,6 +108,7 @@ def test_layout_hash_normalizes_equivalent_specs_and_records_metadata(tmp_path):
     meta = pq.read_metadata(dir_a / "orders.parquet").metadata
     assert meta is not None
     assert meta[b"benchbox.layout_hash"].decode() == hash_a
+    assert hashlib.sha256(meta[b"benchbox.layout_spec"]).hexdigest() == hash_a
     recorded_spec = json.loads(meta[b"benchbox.layout_spec"].decode())
     assert recorded_spec["version"] == 1
     assert recorded_spec["sort"] == [{"column": "o_orderdate", "direction": "asc", "nulls": "last"}]

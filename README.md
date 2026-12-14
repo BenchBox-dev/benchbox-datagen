@@ -106,7 +106,9 @@ write and come back in the benchmark's table order. An empty list or an unknown 
 `ValueError` before anything is written. `generate_table` takes the same `seed`. Seeded synthetic benchmarks (such as `ssb`, `clickbench`, and the other seeded generators) default to 42;
 passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
 
-`layout` is an optional per-table dict (`{table_name: {...}}`) specifying Parquet physical layout options:
+`layout` is an optional per-table dict (`{table_name: {...}}`) describing the requested layout.
+The hash identifies the request, not proof that the file has been physically reorganized.
+The specification accepts:
 `sort` (sequence of column names or `{"column": ..., "direction": "asc"|"desc", "nulls": "first"|"last"}`),
 `clustering` (`{"method": "zorder"|"hilbert", "columns": [...]}`),
 `partition_by` (sequence of column names or `{"column": ..., "transform": "identity"|"year"|"month"|"day"|"hour"|"bucket(N)"|"truncate(W)"}`),
