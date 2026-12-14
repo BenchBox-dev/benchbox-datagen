@@ -16,6 +16,15 @@
       "session": "62603c62b3044e9182c158e73b049fe0",
       "source": "Owner choice dialog 2026-12-12",
       "text": "align_rows"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-14T23:38:56Z",
+      "session": "62603c62b3044e9182c158e73b049fe0",
+      "source": "Owner choice dialog, 2026-12-14: yes, include datagen. publish a release if needed",
+      "text": "Include BenchBox-dev/benchbox-datagen in the ongoing cutover; publish a release if needed for the BenchBox pin after the required changes land."
     }
   ],
   "description": "## Problem\nParquet row groups are a fixed 122,880 rows. For Vector Search at 131,072 dimensions one row group holds gigabytes: SF 10 Parquet peaked at 4,968 MiB against a 1,024 MiB row (BenchBox #5021 evidence on 0.4.3).\n\n## Outcome\nA row group closes at 122,880 rows or at a byte cap, whichever comes first, so peak memory is bounded for wide rows; tables whose row groups stay under the cap are byte-identical to 0.4.3.\n\n## Change\n- Add a per-row-group byte cap (estimated uncompressed size) to the Parquet writers and record it in the writer identity metadata only when it binds.\n- Choose the cap so every existing golden is unchanged; document it.\n- Release as 0.4.4.\n\n## Owner decision\n2026-12-12 \"lib_rowgroup_bytes_then_measure\" (BenchBox tracker vector-search-constant-size-scale-adoption).\n\n## Guardrails\n- Library worktree under ~/Developer/worktrees/benchbox-datagen.wt-<slug>; CI builds and tests, no local cargo or maturin builds.\n- Existing golden hashes unchanged.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
@@ -50,6 +59,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "09a9769e659c4c56a91d6861e4faee21",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-14T23:38:56Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "73406d4e946649f09ed7151e40726d87",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
