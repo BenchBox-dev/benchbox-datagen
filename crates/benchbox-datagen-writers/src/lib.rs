@@ -26,6 +26,8 @@ use parquet::file::writer::SerializedFileWriter;
 
 pub const ROW_GROUP_ROWS: usize = 122_880;
 pub const PARQUET_WRITER_KEY: &str = "benchbox.parquet_writer";
+pub const LAYOUT_SPEC_KEY: &str = "benchbox.layout_spec";
+pub const LAYOUT_HASH_KEY: &str = "benchbox.layout_hash";
 
 /// Identity recorded in every Parquet file. It carries only the major version,
 /// so Parquet bytes change only when generation changes, not on every release.
@@ -214,15 +216,20 @@ impl Drop for EncodePool {
     }
 }
 
-fn properties(compression: Compression) -> WriterProperties {
+fn properties(compression: Compression, extra_metadata: &[(String, String)]) -> WriterProperties {
+    let mut metadata = Vec::with_capacity(1 + extra_metadata.len());
+    metadata.push(KeyValue::new(
+        PARQUET_WRITER_KEY.to_owned(),
+        parquet_writer_identity(),
+    ));
+    for (key, value) in extra_metadata {
+        metadata.push(KeyValue::new(key.clone(), value.clone()));
+    }
     WriterProperties::builder()
         .set_compression(compression.parquet())
         .set_max_row_group_row_count(Some(ROW_GROUP_ROWS))
         .set_created_by(parquet_writer_identity())
-        .set_key_value_metadata(Some(vec![KeyValue::new(
-            PARQUET_WRITER_KEY.to_owned(),
-            parquet_writer_identity(),
-        )]))
+        .set_key_value_metadata(Some(metadata))
         .build()
 }
 
@@ -233,8 +240,21 @@ pub struct IncrementalParquetWriter<W: Write + Send> {
 
 impl<W: Write + Send> IncrementalParquetWriter<W> {
     pub fn new(sink: W, schema: SchemaRef, compression: Compression) -> Result<Self, Error> {
+        Self::with_metadata(sink, schema, compression, &[])
+    }
+
+    pub fn with_metadata(
+        sink: W,
+        schema: SchemaRef,
+        compression: Compression,
+        extra_metadata: &[(String, String)],
+    ) -> Result<Self, Error> {
         Ok(Self {
-            writer: ArrowWriter::try_new(sink, schema, Some(properties(compression)))?,
+            writer: ArrowWriter::try_new(
+                sink,
+                schema,
+                Some(properties(compression, extra_metadata)),
+            )?,
             rows: 0,
         })
     }
@@ -270,7 +290,17 @@ impl<W: Write + Send> ParquetTableWriter<W> {
         compression: Compression,
         threads: usize,
     ) -> Result<Self, Error> {
-        let properties = properties(compression);
+        Self::with_metadata(sink, schema, compression, threads, &[])
+    }
+
+    pub fn with_metadata(
+        sink: W,
+        schema: SchemaRef,
+        compression: Compression,
+        threads: usize,
+        extra_metadata: &[(String, String)],
+    ) -> Result<Self, Error> {
+        let properties = properties(compression, extra_metadata);
         let (file, factory) = ArrowWriter::try_new(sink, schema.clone(), Some(properties))?
             .into_serialized_writer()?;
         let factory = Arc::new(factory);
@@ -397,7 +427,7 @@ impl<W: Write + Send> BoundedParquetWriter<W> {
         threads: usize,
     ) -> Result<Self, Error> {
         let (file, factory) =
-            ArrowWriter::try_new(sink, schema.clone(), Some(properties(compression)))?
+            ArrowWriter::try_new(sink, schema.clone(), Some(properties(compression, &[])))?
                 .into_serialized_writer()?;
         Ok(Self {
             file,

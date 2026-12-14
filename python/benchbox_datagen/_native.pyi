@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 from os import PathLike
-from typing import Literal, final, overload
+from typing import Literal, TypedDict, final, overload
 
 Compression = dict[str, str | int]
 Options = dict[str, bool | float | int | str | datetime]
@@ -9,6 +9,36 @@ Options = dict[str, bool | float | int | str | datetime]
 at any `dimensions`: vectors = max(1, floor(1_000_000 * 128 / dimensions * scale_factor)); the
 100-row vector_queries table keeps its count."""
 ObtOptions = dict[str, bool | str | Sequence[str]]
+
+class SortKeySpec(TypedDict, total=False):
+    column: str
+    direction: Literal["asc", "desc"]
+    nulls: Literal["first", "last"]
+
+class ClusteringSpec(TypedDict):
+    method: Literal["zorder", "hilbert"]
+    columns: Sequence[str]
+
+class PartitionKeySpec(TypedDict, total=False):
+    column: str
+    transform: str
+
+class ParquetLayoutSpec(TypedDict, total=False):
+    row_group_rows: int
+    data_page_size_bytes: int
+    statistics: Literal["none", "chunk", "page"]
+    page_index: bool
+    bloom_filters: Sequence[str]
+    column_encodings: dict[str, str]
+    dictionary_columns: dict[str, bool]
+
+class TableLayoutSpec(TypedDict, total=False):
+    sort: Sequence[str | SortKeySpec]
+    clustering: ClusteringSpec
+    partition_by: Sequence[str | PartitionKeySpec]
+    parquet: ParquetLayoutSpec
+
+Layout = dict[str, TableLayoutSpec]
 
 __version__: str
 
@@ -22,6 +52,7 @@ class FileStat:
     path: str
     rows: int
     bytes: int
+    layout_hash: str | None
 
 def generate_table(
     benchmark: str,
@@ -54,6 +85,7 @@ def write_tables(
     seed: int | None = None,
     options: Options | None = None,
     tables: Sequence[str] | None = None,
+    layout: Layout | None = None,
 ) -> list[FileStat]: ...
 def write_refresh(
     benchmark: str,

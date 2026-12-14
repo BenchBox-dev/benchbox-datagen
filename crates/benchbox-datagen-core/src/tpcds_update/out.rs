@@ -156,6 +156,7 @@ impl<'a> Out<'a> {
             path: self.path,
             rows: self.rows,
             bytes: self.bytes,
+            layout_hash: None,
         })
     }
 }

@@ -94,7 +94,7 @@ for file in files:
 ```
 
 `write_tables(benchmark, scale_factor, output_dir, format="parquet",
-compression=None, threads=None, parts=1, seed=None, options=None, tables=None)` writes one `<table>.<format>` file per
+compression=None, threads=None, parts=1, seed=None, options=None, tables=None, layout=None)` writes one `<table>.<format>` file per
 table (`format` is `"parquet"` or `"tbl"`; Parquet compression is `"none"`,
 `"snappy"` (default), `"gzip"` or `"zstd"`; `.tbl` is uncompressed unless `compression` is `"gzip"` or
 `"zstd"`). With
@@ -105,6 +105,15 @@ write to those tables, for every benchmark; the files are byte-identical to the 
 write and come back in the benchmark's table order. An empty list or an unknown name raises
 `ValueError` before anything is written. `generate_table` takes the same `seed`. Seeded synthetic benchmarks (such as `ssb`, `clickbench`, and the other seeded generators) default to 42;
 passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
+
+`layout` is an optional per-table dict (`{table_name: {...}}`) specifying Parquet physical layout options:
+`sort` (sequence of column names or `{"column": ..., "direction": "asc"|"desc", "nulls": "first"|"last"}`),
+`clustering` (`{"method": "zorder"|"hilbert", "columns": [...]}`),
+`partition_by` (sequence of column names or `{"column": ..., "transform": "identity"|"year"|"month"|"day"|"hour"|"bucket(N)"|"truncate(W)"}`),
+and `parquet` (`row_group_rows`, `data_page_size_bytes`, `statistics`, `page_index`, `bloom_filters`, `column_encodings`, `dictionary_columns`).
+Absent or empty `layout` leaves output bytes unchanged and `FileStat.layout_hash` as `None`.
+Invalid specs (unknown table or column, specifying both `sort` and `clustering` on one table, non-positive sizes or buckets, or `format="tbl"` with a non-empty layout) raise `ValueError` before any output directory or file is created.
+When a non-empty layout applies to a table, the canonical JSON spec and its SHA-256 hex digest are recorded in Parquet key-value metadata (`benchbox.layout_spec`, `benchbox.layout_hash`) and exposed on `FileStat.layout_hash`.
 
 `.tbl` output (TPC-H, TPC-DS, SSB and the synthetic benchmarks) can be compressed as it is written, with no
 uncompressed staging: pass `compression="zstd"` or `compression={"codec": "zstd", "level": 9}`. The codec is
