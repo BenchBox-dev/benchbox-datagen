@@ -30,7 +30,7 @@ fn sha256_hex(input: &[u8]) -> String {
     }
     padded.extend_from_slice(&bit_len.to_be_bytes());
 
-    for chunk in padded.chunks_exact(64) {
+    for chunk in padded.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -592,12 +592,6 @@ pub fn validate_layout(
         }
         return Ok(BTreeMap::new());
     }
-    if format != Format::Parquet {
-        return Err(invalid_layout(format!(
-            "layout is only supported for parquet output, got {}",
-            format.name()
-        )));
-    }
     let mut normalized = BTreeMap::new();
     let mut seen_tables = BTreeSet::new();
     for (table_name, table_spec) in &layout.tables {
@@ -609,6 +603,12 @@ pub fn validate_layout(
         }
         if table_spec.is_empty() {
             continue;
+        }
+        if format != Format::Parquet && !table_spec.parquet.is_empty() {
+            return Err(invalid_layout(format!(
+                "parquet layout options for table {canonical:?} require format=\"parquet\", got {}",
+                format.name()
+            )));
         }
         let schema = generate::schema(benchmark, canonical, options);
         let entry = normalize_table_layout(canonical, &schema, table_spec)?;

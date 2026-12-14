@@ -112,7 +112,7 @@ passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
 `partition_by` (sequence of column names or `{"column": ..., "transform": "identity"|"year"|"month"|"day"|"hour"|"bucket(N)"|"truncate(W)"}`),
 and `parquet` (`row_group_rows`, `data_page_size_bytes`, `statistics`, `page_index`, `bloom_filters`, `column_encodings`, `dictionary_columns`).
 Absent or empty `layout` leaves output bytes unchanged and `FileStat.layout_hash` as `None`.
-Invalid specs (unknown table or column, specifying both `sort` and `clustering` on one table, non-positive sizes or buckets, or `format="tbl"` with a non-empty layout) raise `ValueError` before any output directory or file is created.
+Invalid specs (unknown table or column, specifying both `sort` and `clustering` on one table, non-positive sizes or buckets, or `parquet` options with `format="tbl"`) raise `ValueError` before any output directory or file is created.
 When a non-empty layout applies to a table, the canonical JSON spec and its SHA-256 hex digest are recorded in Parquet key-value metadata (`benchbox.layout_spec`, `benchbox.layout_hash`) and exposed on `FileStat.layout_hash`.
 
 `.tbl` output (TPC-H, TPC-DS, SSB and the synthetic benchmarks) can be compressed as it is written, with no
