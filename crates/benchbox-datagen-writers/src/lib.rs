@@ -21,9 +21,9 @@ use parquet::arrow::arrow_writer::{
 use parquet::basic::{Compression as ParquetCompression, GzipLevel, ZstdLevel};
 use parquet::errors::ParquetError;
 use parquet::file::metadata::KeyValue;
+pub use parquet::file::metadata::SortingColumn;
 use parquet::file::properties::WriterProperties;
 use parquet::file::writer::SerializedFileWriter;
-pub use parquet::format::SortingColumn;
 
 pub const ROW_GROUP_ROWS: usize = 122_880;
 pub const PARQUET_WRITER_KEY: &str = "benchbox.parquet_writer";
