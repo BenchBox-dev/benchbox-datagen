@@ -1,17 +1,18 @@
 use std::cmp::{Ordering as CmpOrdering, Reverse};
 use std::collections::BinaryHeap;
 use std::fs::{self, File};
-use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use arrow::array::{ArrayRef, UInt32Array};
 use arrow::compute::{SortOptions, concat_batches, take};
-use arrow::datatypes::SchemaRef;
+use arrow::datatypes::{DataType, SchemaRef};
 use arrow::record_batch::RecordBatch;
 use arrow::row::{OwnedRow, RowConverter, Rows, SortField};
-use benchbox_datagen_writers::{Compression, IncrementalParquetWriter};
+use parquet::arrow::ArrowWriter;
 use parquet::arrow::arrow_reader::{ParquetRecordBatchReader, ParquetRecordBatchReaderBuilder};
+use parquet::basic::Compression;
+use parquet::file::properties::WriterProperties;
 
 use crate::generate::{self, Slice};
 use crate::layout::{NullOrder, SortDirection, SortKey};
@@ -34,7 +35,7 @@ impl SpillDir {
         let pid = std::process::id();
         let seq = SPILL_COUNTER.fetch_add(1, Ordering::Relaxed);
         let path = parent.join(format!(".benchbox-sort-{table}-{pid}-{seq}"));
-        fs::create_dir_all(&path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
+        fs::create_dir(&path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
         Ok(Self { path, next_file: 0 })
     }
 
@@ -95,7 +96,7 @@ fn sort_batch(
         .convert_columns(&cols)
         .map_err(|e| Error::Encode(format!("failed to encode sort keys: {e}")))?;
     let mut order: Vec<u32> = (0..n as u32).collect();
-    order.sort_by(|&a, &b| {
+    order.sort_unstable_by(|&a, &b| {
         rows.row(a as usize)
             .cmp(&rows.row(b as usize))
             .then_with(|| a.cmp(&b))
@@ -111,14 +112,37 @@ fn sort_batch(
         .map_err(|e| Error::Encode(format!("failed to build sorted batch: {e}")))
 }
 
+fn batch_rows(schema: &SchemaRef) -> usize {
+    let bytes_per_row: usize = schema
+        .fields()
+        .iter()
+        .map(|field| match field.data_type() {
+            DataType::FixedSizeList(_, width) => *width as usize * size_of::<f32>(),
+            DataType::Utf8 => 64,
+            _ => 16,
+        })
+        .sum();
+    (DEFAULT_RUN_BYTE_LIMIT / MERGE_FAN_IN / bytes_per_row.max(1)).clamp(1, OUTPUT_BATCH_ROWS)
+}
+
+fn spill_writer(path: &Path, schema: &SchemaRef) -> Result<ArrowWriter<File>, Error> {
+    let file =
+        File::create_new(path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
+    let props = WriterProperties::builder()
+        .set_compression(Compression::SNAPPY)
+        .set_max_row_group_row_count(Some(batch_rows(schema)))
+        .set_max_row_group_bytes(Some(DEFAULT_RUN_BYTE_LIMIT / MERGE_FAN_IN))
+        .build();
+    ArrowWriter::try_new(file, schema.clone(), Some(props))
+        .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))
+}
+
 fn spill_sorted_batch(path: &Path, schema: &SchemaRef, batch: &RecordBatch) -> Result<(), Error> {
-    let file = File::create(path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
-    let mut writer =
-        IncrementalParquetWriter::new(BufWriter::new(file), schema.clone(), Compression::Snappy)
-            .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?;
+    let mut writer = spill_writer(path, schema)?;
+    let rows = batch_rows(schema);
     let mut offset = 0;
     while offset < batch.num_rows() {
-        let len = (batch.num_rows() - offset).min(OUTPUT_BATCH_ROWS);
+        let len = (batch.num_rows() - offset).min(rows);
         writer
             .write(&batch.slice(offset, len))
             .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?;
@@ -165,12 +189,17 @@ struct RunCursor {
 }
 
 impl RunCursor {
-    fn open(path: &Path, converter: &RowConverter, key_indices: &[usize]) -> Result<Self, Error> {
+    fn open(
+        path: &Path,
+        converter: &RowConverter,
+        key_indices: &[usize],
+        batch_size: usize,
+    ) -> Result<Self, Error> {
         let file =
             File::open(path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
         let reader = ParquetRecordBatchReaderBuilder::try_new(file)
             .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?
-            .with_batch_size(OUTPUT_BATCH_ROWS)
+            .with_batch_size(batch_size)
             .build()
             .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?;
         let mut cursor = Self {
@@ -270,13 +299,14 @@ fn merge_runs<F>(
 where
     F: FnMut(RecordBatch) -> Result<(), Error>,
 {
+    let batch_size = batch_rows(schema);
     let mut cursors = Vec::with_capacity(run_paths.len());
     let mut heap: BinaryHeap<Reverse<HeapItem>> = BinaryHeap::with_capacity(run_paths.len());
     for (run_idx, path) in run_paths.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
-        let cursor = RunCursor::open(path, converter, key_indices)?;
+        let cursor = RunCursor::open(path, converter, key_indices, batch_size)?;
         if let Some(key) = cursor.current_key() {
             heap.push(Reverse(HeapItem { key, run_idx }));
         }
@@ -292,7 +322,7 @@ where
             return Err(Error::Cancelled);
         }
         let limit = heap.peek().map(|Reverse(item)| item);
-        let budget = OUTPUT_BATCH_ROWS.saturating_sub(pending_rows).max(1);
+        let budget = batch_size - pending_rows;
         let (slice, next_key) = cursors[top.run_idx].take_while_le(
             limit,
             top.run_idx,
@@ -308,7 +338,7 @@ where
         }
         pending_rows += slice.num_rows();
         pending.push(slice);
-        if pending_rows >= OUTPUT_BATCH_ROWS {
+        if pending_rows == batch_size {
             let merged = concat_batches(schema, &pending)
                 .map_err(|e| Error::Encode(format!("failed to concat merged batches: {e}")))?;
             pending.clear();
@@ -415,17 +445,29 @@ where
                     continue;
                 }
                 total_input_rows += batch.num_rows() as u64;
-                pending_rows += batch.num_rows();
-                pending_bytes += batch.get_array_memory_size();
-                pending.push(batch);
-                if pending_rows >= run_row_limit || pending_bytes >= run_byte_limit {
-                    flush_run(
-                        &mut pending,
-                        &mut pending_rows,
-                        &mut pending_bytes,
-                        &mut spill_dir,
-                        &mut spill_runs,
-                    )?;
+                let row_bytes = batch
+                    .get_array_memory_size()
+                    .div_ceil(batch.num_rows())
+                    .max(1);
+                let mut offset = 0;
+                while offset < batch.num_rows() {
+                    let room = (run_row_limit - pending_rows)
+                        .min(run_byte_limit.saturating_sub(pending_bytes) / row_bytes);
+                    if room == 0 && pending_rows > 0 {
+                        flush_run(
+                            &mut pending,
+                            &mut pending_rows,
+                            &mut pending_bytes,
+                            &mut spill_dir,
+                            &mut spill_runs,
+                        )?;
+                        continue;
+                    }
+                    let len = (batch.num_rows() - offset).min(room.max(1));
+                    pending_rows += len;
+                    pending_bytes += len * row_bytes;
+                    pending.push(batch.slice(offset, len));
+                    offset += len;
                 }
             }
             Ok(())
@@ -441,11 +483,12 @@ where
         let sorted = sort_batch(&merged, &converter, &key_indices)?;
         let mut total = 0u64;
         let mut offset = 0;
+        let batch_size = batch_rows(&schema);
         while offset < sorted.num_rows() {
             if config.cancel.load(Ordering::Relaxed) {
                 return Err(Error::Cancelled);
             }
-            let len = (sorted.num_rows() - offset).min(OUTPUT_BATCH_ROWS);
+            let len = (sorted.num_rows() - offset).min(batch_size);
             let piece = sorted.slice(offset, len);
             total += piece.num_rows() as u64;
             sink(total_input_rows, piece)?;
@@ -474,14 +517,7 @@ where
                 return Err(Error::Cancelled);
             }
             let out_path = dir.next_run_path();
-            let file = File::create(&out_path)
-                .map_err(|e| Error::Write(format!("{}: {e}", out_path.display())))?;
-            let mut writer = IncrementalParquetWriter::new(
-                BufWriter::new(file),
-                schema.clone(),
-                Compression::Snappy,
-            )
-            .map_err(|e| Error::Encode(format!("{}: {e}", out_path.display())))?;
+            let mut writer = spill_writer(&out_path, &schema)?;
             merge_runs(
                 group,
                 &schema,
@@ -556,9 +592,61 @@ mod tests {
         })
         .unwrap();
         assert_eq!(total, 15_000);
+        let schema = collected[0].schema();
+        let spilled = concat_batches(&schema, &collected).unwrap();
+        let mut in_memory = Vec::new();
+        sort_table_with_limits(&config, 20_000, usize::MAX, |_, batch| {
+            in_memory.push(batch);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(spilled, concat_batches(&schema, &in_memory).unwrap());
+        let failed = sort_table_with_limits(&config, 500, usize::MAX, |_, _| {
+            Err(Error::Write("sink failed".into()))
+        });
+        assert_eq!(failed, Err(Error::Write("sink failed".into())));
 
         let leftover: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
         assert!(leftover.is_empty(), "spill directory was not cleaned up");
+    }
+
+    #[test]
+    fn merge_bounds_wide_vector_batches_without_losing_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let benchmark = "vector_search".parse::<Benchmark>().unwrap();
+        let dimensions = 131_072;
+        let options = GeneratorOptions::VectorSearch(crate::VectorSearchOptions { dimensions });
+        let slices = generate::plan(benchmark, "vectors", 0.02, None, 42, &options);
+        let config = SortConfig {
+            benchmark,
+            table: "vectors",
+            scale_factor: 0.02,
+            options: &options,
+            slices: &slices,
+            sort_keys: &[SortKey::new("id")],
+            spill_parent: dir.path(),
+            workers: 1,
+            window: 1,
+            cancel: &AtomicBool::new(false),
+        };
+        let mut ids = Vec::new();
+        let total = sort_table_with_limits(&config, 4, usize::MAX, |_, batch| {
+            assert!(
+                batch.num_rows() * dimensions * size_of::<f32>()
+                    <= DEFAULT_RUN_BYTE_LIMIT / MERGE_FAN_IN
+            );
+            let column = batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<arrow::array::Int64Array>()
+                .unwrap();
+            ids.extend_from_slice(column.values());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(total, 19);
+        assert_eq!(ids.len(), 19);
+        assert!(ids.windows(2).all(|pair| pair[1] == pair[0] + 1));
     }
 
     #[test]

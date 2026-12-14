@@ -246,6 +246,13 @@ fn write_with(
         &request.options,
         &request.layout,
     )?;
+    for (name, spec) in &request.layout.tables {
+        if spec.clustering.is_some() || !spec.partition_by.is_empty() || !spec.parquet.is_empty() {
+            return Err(Error::InvalidLayout(format!(
+                "only sorting is supported when writing table {name:?}"
+            )));
+        }
+    }
     let threads = request
         .threads
         .or_else(|| thread::available_parallelism().ok())
@@ -431,123 +438,39 @@ impl TableJob<'_> {
             window,
             cancel: self.cancel,
         };
-        if parts == 1 {
-            let path = file_path(
-                self.dir,
-                self.benchmark,
-                table,
-                None,
-                self.format,
-                self.text,
-            );
-            let rows = self.write_sorted_single(table, &schema, &config, &path)?;
-            stats.push(self.stats(table, path, rows)?);
-            return Ok(());
-        }
-        self.write_sorted_parts(table, &schema, &config, parts, stats)
-    }
-
-    fn write_sorted_single(
-        &self,
-        table: &'static str,
-        schema: &arrow::datatypes::SchemaRef,
-        config: &SortConfig<'_>,
-        path: &Path,
-    ) -> Result<u64, Error> {
-        let file = self.create(path)?;
-        match self.format {
-            Format::Parquet => {
-                let extra_metadata = self.layout_metadata(table);
-                let sorting = self.sorting_columns(table, schema);
-                let encoders = if self.bounded(table) {
-                    1
-                } else {
-                    self.buffered
-                };
-                let mut writer = ParquetTableWriter::with_options(
-                    BufWriter::new(file),
-                    schema.clone(),
-                    self.compression,
-                    encoders,
-                    &extra_metadata,
-                    sorting,
-                )
-                .map_err(|e| writer_error(path, e))?;
-                sort_table_into(config, |_total, batch| {
-                    writer.write(batch).map_err(|e| writer_error(path, e))
-                })?;
-                let (mut sink, rows) = writer.finish().map_err(|e| writer_error(path, e))?;
-                sink.flush().map_err(|e| io_error(path, e))?;
-                Ok(rows)
-            }
-            Format::Tbl => {
-                let text_format = generate::text_format(self.benchmark, table);
-                synthetic::delimited::check(schema).map_err(|e| io_error(path, e))?;
-                let mut sink = Cancellable {
-                    inner: TextEncoder::new(BufWriter::new(file), self.text)
-                        .map_err(|e| io_error(path, e))?,
-                    cancel: self.cancel,
-                };
-                let mut buf = Vec::new();
-                if text_format.header {
-                    synthetic::delimited::encode_header(schema, &text_format, &mut buf);
-                    sink.write_all(&buf).map_err(|e| io_error(path, e))?;
-                    buf.clear();
-                }
-                let rows = sort_table_into(config, |_total, batch| {
-                    buf.clear();
-                    synthetic::delimited::encode(&batch, &text_format, &mut buf)
-                        .map_err(|e| io_error(path, e))?;
-                    sink.write_all(&buf).map_err(|e| io_error(path, e))
-                })?;
-                sink.inner.finish().map_err(|e| io_error(path, e))?;
-                Ok(rows)
-            }
-        }
-    }
-
-    fn write_sorted_parts(
-        &self,
-        table: &'static str,
-        schema: &arrow::datatypes::SchemaRef,
-        config: &SortConfig<'_>,
-        parts: i32,
-        stats: &mut Vec<FileStats>,
-    ) -> Result<(), Error> {
         enum PartSink<'a> {
-            Parquet(ParquetTableWriter<BufWriter<File>>),
-            Tbl(Cancellable<'a, TextEncoder<BufWriter<File>>>),
+            Parquet(Box<IncrementalParquetWriter<BufWriter<File>>>),
+            Tbl(Box<Cancellable<'a, TextEncoder<BufWriter<File>>>>),
         }
 
         let text_format = generate::text_format(self.benchmark, table);
         if self.format == Format::Tbl {
-            synthetic::delimited::check(schema).map_err(|e| io_error(self.dir, e))?;
+            synthetic::delimited::check(&schema).map_err(|e| io_error(self.dir, e))?;
         }
         let extra_metadata = self.layout_metadata(table);
-        let sorting = self.sorting_columns(table, schema);
+        let sorting = self.sorting_columns(table, &schema);
 
         let open_part = |part: i32| -> Result<(PathBuf, PartSink<'_>), Error> {
             let path = file_path(
                 self.dir,
                 self.benchmark,
                 table,
-                Some(part),
+                (parts > 1).then_some(part),
                 self.format,
                 self.text,
             );
             let file = self.create(&path)?;
             let sink = match self.format {
-                Format::Parquet => PartSink::Parquet(
-                    ParquetTableWriter::with_options(
+                Format::Parquet => PartSink::Parquet(Box::new(
+                    IncrementalParquetWriter::with_options(
                         BufWriter::new(file),
                         schema.clone(),
                         self.compression,
-                        1,
                         &extra_metadata,
                         sorting.clone(),
                     )
                     .map_err(|e| writer_error(&path, e))?,
-                ),
+                )),
                 Format::Tbl => {
                     let mut sink = Cancellable {
                         inner: TextEncoder::new(BufWriter::new(file), self.text)
@@ -556,10 +479,10 @@ impl TableJob<'_> {
                     };
                     if text_format.header && part == 1 {
                         let mut header = Vec::new();
-                        synthetic::delimited::encode_header(schema, &text_format, &mut header);
+                        synthetic::delimited::encode_header(&schema, &text_format, &mut header);
                         sink.write_all(&header).map_err(|e| io_error(&path, e))?;
                     }
-                    PartSink::Tbl(sink)
+                    PartSink::Tbl(Box::new(sink))
                 }
             };
             Ok((path, sink))
@@ -587,7 +510,7 @@ impl TableJob<'_> {
         let mut active: Option<(PathBuf, PartSink<'_>, u64)> = None;
         let mut buf = Vec::new();
 
-        sort_table_into(config, |total_rows, batch| {
+        sort_table_into(&config, |total_rows, batch| {
             let mut offset = 0usize;
             while offset < batch.num_rows() {
                 if active.is_none() {
@@ -612,7 +535,7 @@ impl TableJob<'_> {
                 let (path, sink, rows) = active.as_mut().expect("active part is open");
                 match sink {
                     PartSink::Parquet(writer) => {
-                        writer.write(piece).map_err(|e| writer_error(path, e))?;
+                        writer.write(&piece).map_err(|e| writer_error(path, e))?;
                     }
                     PartSink::Tbl(out) => {
                         buf.clear();

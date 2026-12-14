@@ -1,5 +1,7 @@
 import hashlib
+from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
@@ -15,10 +17,20 @@ def _sha256(path):
     ("benchmark", "table", "sort_col"),
     [
         ("tpch", "orders", "o_orderdate"),
+        ("tpch", "lineitem", "l_shipdate"),
         ("tpcds", "call_center", "cc_name"),
+        ("tpcds", "customer_address", "ca_gmt_offset"),
         ("ssb", "customer", "c_city"),
-        ("h2odb", "trips", "id1"),
+        ("h2odb", "trips", "vendor_id"),
         ("coffeeshop", "dim_locations", "location_id"),
+        ("amplab", "rankings", "pageRank"),
+        ("clickbench", "hits", "HasGCLID"),
+        ("flightdata", "airlines", "code"),
+        ("joinorder_synthetic", "kind_type", "id"),
+        ("nyctaxi", "taxi_zones", "location_id"),
+        ("tpch_skew", "orders", "o_orderdate"),
+        ("tsbs_devops", "tags", "hostname"),
+        ("vector_search", "vectors", "category"),
     ],
 )
 def test_sorted_parquet_matches_unsorted_table_sorted_by_key(tmp_path, benchmark, table, sort_col):
@@ -38,11 +50,22 @@ def test_sorted_parquet_matches_unsorted_table_sorted_by_key(tmp_path, benchmark
     assert stats[0].layout_hash is not None
 
     unsorted = pq.read_table(unsorted_dir / f"{table}.parquet")
-    expected = unsorted.sort_by([(sort_col, "descending")])
+    order = pc.sort_indices(unsorted, sort_keys=[(sort_col, "descending")])
+    expected = unsorted.take(order)
     actual = pq.read_table(sorted_dir / f"{table}.parquet")
 
-    assert actual.num_rows == expected.num_rows
-    assert actual.column(sort_col).to_pylist() == expected.column(sort_col).to_pylist()
+    assert expected.num_rows > 0
+    assert actual.equals(expected)
+
+    (plain,) = bd.write_tables(benchmark, 0.01, tmp_path / "text", tables=[table], format="tbl")
+    (ordered,) = bd.write_tables(
+        benchmark, 0.01, tmp_path / "ordered", tables=[table], format="tbl",
+        layout={table: {"sort": [{"column": sort_col, "direction": "desc"}]}},
+    )
+    lines = Path(plain.path).read_bytes().splitlines(keepends=True)
+    header = len(lines) - unsorted.num_rows
+    assert header in (0, 1)
+    assert Path(ordered.path).read_bytes() == b"".join(lines[:header] + [lines[header + i] for i in order.to_pylist()])
 
     meta = pq.read_metadata(sorted_dir / f"{table}.parquet")
     if meta.num_row_groups > 0:
@@ -104,4 +127,33 @@ def test_sorted_delimited_output_matches_sorted_parquet(tmp_path):
     orderkeys_from_pq = pq.read_table(pq_dir / "orders.parquet").column("o_orderkey").to_pylist()
     assert orderkeys_from_tbl == orderkeys_from_pq
 
-    assert pc.all(pc.equal(pq.read_table(pq_dir / "orders.parquet").column("o_orderkey"), orderkeys_from_tbl)).as_py()
+    (plain,) = bd.write_tables("tpch", 0.01, tmp_path / "plain", format="tbl", tables=["orders"])
+    assert sorted(lines) == sorted(Path(plain.path).read_text(encoding="utf-8").splitlines())
+
+
+def test_partsupp_supplier_wraparound_requires_a_real_secondary_sort(tmp_path):
+    keys = ["ps_partkey", "ps_suppkey"]
+    (plain,) = bd.write_tables("tpch", 0.0102, tmp_path / "plain", tables=["partsupp"])
+    expected = pq.read_table(plain.path).sort_by([(key, "ascending") for key in keys])
+    parts = bd.write_tables(
+        "tpch", 0.0102, tmp_path / "sorted", tables=["partsupp"], parts=12, layout={"partsupp": {"sort": keys}}
+    )
+    assert len(parts) == 12
+    assert pa.concat_tables([pq.read_table(part.path) for part in parts]).equals(expected)
+    for part in parts:
+        metadata = pq.read_metadata(part.path)
+        for index in range(metadata.num_row_groups):
+            assert [col.column_index for col in metadata.row_group(index).sorting_columns] == [0, 1]
+
+
+@pytest.mark.parametrize("option", [
+    {"sort": ["embedding"]},
+    {"partition_by": ["category"]},
+    {"clustering": {"method": "zorder", "columns": ["id", "category"]}},
+    {"parquet": {"row_group_rows": 10}},
+])
+def test_unimplemented_layout_is_rejected_before_publication(tmp_path, option):
+    output = tmp_path / "data"
+    with pytest.raises(ValueError):
+        bd.write_tables("vector_search", 0.01, output, tables=["vectors"], layout={"vectors": option})
+    assert not output.exists()

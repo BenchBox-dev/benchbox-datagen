@@ -55,6 +55,7 @@ enum Column<'a> {
     Bool(&'a BooleanArray),
     Timestamp(&'a TimestampMicrosecondArray),
     Decimal(&'a Decimal128Array, usize),
+    IntegralDecimal(&'a Decimal128Array, i128),
     TrimmedDecimal(&'a Decimal128Array, usize),
     Vector(&'a FixedSizeListArray, &'a Float32Array, usize),
 }
@@ -101,6 +102,8 @@ fn column<'a>(field: &Field, array: &'a dyn Array) -> io::Result<Column<'a>> {
         DataType::Decimal128(_, scale) if *scale >= 0 => any.downcast_ref().map(|array| {
             if trimmed {
                 Column::TrimmedDecimal(array, *scale as usize)
+            } else if name == "l_quantity" || name.ends_with("_gmt_offset") {
+                Column::IntegralDecimal(array, 10_i128.pow(*scale as u32))
             } else {
                 Column::Decimal(array, *scale as usize)
             }
@@ -430,9 +433,9 @@ fn upper_bound(columns: &[Column<'_>], rows: usize, format: &TextFormat) -> usiz
             Column::Fixed(_, scale) => rows * (24 + scale),
             Column::Bool(_) => rows * 5,
             Column::Timestamp(_) => rows * 27,
-            Column::Decimal(array, _) | Column::TrimmedDecimal(array, _) => {
-                rows * (array.precision() as usize + 6)
-            }
+            Column::Decimal(array, _)
+            | Column::IntegralDecimal(array, _)
+            | Column::TrimmedDecimal(array, _) => rows * (array.precision() as usize + 6),
             Column::Vector(_, _, length) => rows * (length * 14 + 4),
         })
         .sum();
@@ -497,6 +500,16 @@ pub(crate) fn encode(
                 }
                 Column::Decimal(array, scale) if array.is_valid(row) => {
                     push_decimal(out, array.value(row), *scale);
+                }
+                Column::IntegralDecimal(array, divisor) if array.is_valid(row) => {
+                    let value = array.value(row);
+                    if value % divisor != 0 {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "fractional value in integral TPC field",
+                        ));
+                    }
+                    out.extend_from_slice(digits.format(value / divisor).as_bytes());
                 }
                 Column::TrimmedDecimal(array, scale) if array.is_valid(row) => {
                     push_trimmed_decimal(out, &mut scratch, array.value(row), *scale);

@@ -309,7 +309,7 @@ pub(crate) fn is_generation_order(benchmark: Benchmark, table: &str, sort: &[Sor
         (Benchmark::Tpch, "region") => &["r_regionkey"],
         (Benchmark::Tpch, "part") => &["p_partkey"],
         (Benchmark::Tpch, "supplier") => &["s_suppkey"],
-        (Benchmark::Tpch, "partsupp") => &["ps_partkey", "ps_suppkey"],
+        (Benchmark::Tpch, "partsupp") => &["ps_partkey"],
         (Benchmark::Tpch, "customer") => &["c_custkey"],
         (Benchmark::Tpch, "orders") => &["o_orderkey"],
         (Benchmark::Tpch, "lineitem") => &["l_orderkey", "l_linenumber"],
@@ -386,6 +386,16 @@ fn normalize_table_layout(
         let mut keys = Vec::with_capacity(spec.sort.len());
         for key in &spec.sort {
             let canonical = resolve_column(table, schema, &key.column)?;
+            if schema
+                .field_with_name(canonical)
+                .map_err(|e| invalid_layout(e.to_string()))?
+                .data_type()
+                .is_nested()
+            {
+                return Err(invalid_layout(format!(
+                    "sort key {table}.{canonical} must be a scalar column"
+                )));
+            }
             if !seen.insert(canonical) {
                 return Err(invalid_layout(format!(
                     "duplicate sort column {canonical:?} for table {table:?}"

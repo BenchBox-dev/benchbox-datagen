@@ -236,7 +236,9 @@ fn properties(
         .set_created_by(parquet_writer_identity())
         .set_key_value_metadata(Some(metadata));
     if let Some(columns) = sorting_columns {
-        builder = builder.set_sorting_columns(Some(columns));
+        builder = builder
+            .set_sorting_columns(Some(columns))
+            .set_max_row_group_bytes(Some(64 * 1024 * 1024));
     }
     builder.build()
 }

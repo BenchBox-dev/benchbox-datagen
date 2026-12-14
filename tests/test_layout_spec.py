@@ -67,28 +67,16 @@ def test_layout_hash_normalizes_equivalent_specs_and_records_metadata(tmp_path):
     spec_a = {
         "ORDERS": {
             "sort": ["O_ORDERDATE"],
-            "parquet": {
-                "bloom_filters": ["O_CUSTKEY", "o_orderkey"],
-                "page_index": True,
-            },
         }
     }
     spec_b = {
         "orders": {
             "sort": [{"column": "o_orderdate", "direction": "asc", "nulls": "last"}],
-            "parquet": {
-                "bloom_filters": ["o_orderkey", "o_custkey"],
-                "page_index": True,
-            },
         }
     }
     spec_c = {
         "orders": {
             "sort": [{"column": "o_orderdate", "direction": "desc", "nulls": "last"}],
-            "parquet": {
-                "bloom_filters": ["o_orderkey", "o_custkey"],
-                "page_index": True,
-            },
         }
     }
 
@@ -112,4 +100,3 @@ def test_layout_hash_normalizes_equivalent_specs_and_records_metadata(tmp_path):
     recorded_spec = json.loads(meta[b"benchbox.layout_spec"].decode())
     assert recorded_spec["version"] == 1
     assert recorded_spec["sort"] == [{"column": "o_orderdate", "direction": "asc", "nulls": "last"}]
-    assert recorded_spec["parquet"]["bloom_filters"] == ["o_custkey", "o_orderkey"]
