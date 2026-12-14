@@ -62,10 +62,15 @@
       "title": "Write tables sorted by chosen keys with bounded memory"
     },
     "layout-spec-api-and-identity": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-15T23:39:16Z",
+        "generation": "8afdd7cb1c8b48f699859fc9c0d23b16",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Add a layout specification to write_tables and record it in output identity"
     },
     "layout-table-format-metadata": {
