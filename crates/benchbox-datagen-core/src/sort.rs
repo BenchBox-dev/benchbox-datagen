@@ -376,7 +376,7 @@ where
         if *pending_rows == 0 {
             return Ok(());
         }
-        let merged = concat_batches(&schema, pending)
+        let merged = concat_batches(&schema, &*pending)
             .map_err(|e| Error::Encode(format!("failed to concat run batches: {e}")))?;
         pending.clear();
         *pending_rows = 0;
