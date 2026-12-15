@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -136,6 +137,7 @@ def test_budget_report_records_dimensions(monkeypatch, capsys, tmp_path, dimensi
         argv += ["--dimensions", str(dimensions)]
     monkeypatch.setattr(sys, "argv", argv)
     monkeypatch.setattr(bench_budgets, "measure", fake_measure)
+    monkeypatch.setattr(os, "getloadavg", lambda: (0.0, 0.0, 0.0), raising=False)
     bench_budgets.main()
     report = json.loads(capsys.readouterr().out)
     assert seen == [dimensions]
