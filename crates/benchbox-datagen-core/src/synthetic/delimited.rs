@@ -21,6 +21,7 @@ pub(crate) struct TextFormat {
     pub(crate) header: bool,
     pub(crate) quote: bool,
     pub(crate) extension: &'static str,
+    pub(crate) native_tpc: bool,
 }
 
 #[allow(dead_code)]
@@ -31,6 +32,7 @@ impl TextFormat {
             header: false,
             quote: false,
             extension: "tbl",
+            native_tpc: false,
         }
     }
 
@@ -40,6 +42,7 @@ impl TextFormat {
             header,
             quote: true,
             extension: "csv",
+            native_tpc: false,
         }
     }
 }
@@ -67,7 +70,7 @@ fn unsupported(name: &str, data_type: &DataType) -> io::Error {
     )
 }
 
-fn column<'a>(field: &Field, array: &'a dyn Array) -> io::Result<Column<'a>> {
+fn column<'a>(field: &Field, array: &'a dyn Array, native_tpc: bool) -> io::Result<Column<'a>> {
     let name = field.name();
     let data_type = array.data_type();
     let fixed = match field.metadata().get(FIXED_SCALE_KEY) {
@@ -102,7 +105,7 @@ fn column<'a>(field: &Field, array: &'a dyn Array) -> io::Result<Column<'a>> {
         DataType::Decimal128(_, scale) if *scale >= 0 => any.downcast_ref().map(|array| {
             if trimmed {
                 Column::TrimmedDecimal(array, *scale as usize)
-            } else if name == "l_quantity" || name.ends_with("_gmt_offset") {
+            } else if native_tpc && (name == "l_quantity" || name.ends_with("_gmt_offset")) {
                 Column::IntegralDecimal(array, 10_i128.pow(*scale as u32))
             } else {
                 Column::Decimal(array, *scale as usize)
@@ -123,20 +126,20 @@ fn column<'a>(field: &Field, array: &'a dyn Array) -> io::Result<Column<'a>> {
     column.ok_or_else(|| unsupported(name, data_type))
 }
 
-fn columns(batch: &RecordBatch) -> io::Result<Vec<Column<'_>>> {
+fn columns(batch: &RecordBatch, native_tpc: bool) -> io::Result<Vec<Column<'_>>> {
     batch
         .schema()
         .fields()
         .iter()
         .zip(batch.columns())
-        .map(|(field, array)| column(field, array.as_ref()))
+        .map(|(field, array)| column(field, array.as_ref(), native_tpc))
         .collect()
 }
 
 pub(crate) fn check(schema: &arrow::datatypes::Schema) -> io::Result<()> {
     schema.fields().iter().try_for_each(|field| {
         let empty = arrow::array::new_empty_array(field.data_type());
-        column(field, empty.as_ref()).map(drop)
+        column(field, empty.as_ref(), false).map(drop)
     })
 }
 
@@ -461,7 +464,7 @@ pub(crate) fn encode(
     format: &TextFormat,
     out: &mut Vec<u8>,
 ) -> io::Result<()> {
-    let columns = columns(batch)?;
+    let columns = columns(batch, format.native_tpc)?;
     out.reserve(upper_bound(&columns, batch.num_rows(), format));
     let mut digits = itoa::Buffer::new();
     let mut scratch = Scratch::new();

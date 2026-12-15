@@ -82,7 +82,10 @@ pub(crate) fn delimited_extension(benchmark: Benchmark, table: &str) -> &'static
 pub(crate) fn text_format(benchmark: Benchmark, table: &str) -> synthetic::delimited::TextFormat {
     match benchmark {
         Benchmark::Synthetic(id) => id.generator().text_format(table),
-        Benchmark::Tpch | Benchmark::Tpcds => synthetic::delimited::TextFormat::tbl(),
+        Benchmark::Tpch | Benchmark::Tpcds => synthetic::delimited::TextFormat {
+            native_tpc: true,
+            ..synthetic::delimited::TextFormat::tbl()
+        },
     }
 }
 
