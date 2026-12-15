@@ -6,7 +6,7 @@
     "Released as 0.4.4 with 9 PyPI files.",
     "Prove deterministic boundaries across thread counts and batch splits; preserve ordinary group bytes. Emit binding policy for core native-vector-byte-cap-adoption. Measure 1,536 SF1, record exception if needed."
   ],
-  "context": "PR #63 153c27c8, golden suite passed unchanged. Source-wheel run 48984092649 at 131072 dimensions passed SF1/10; peak RSS Linux 206.4/234.4 MiB, hosted Mac 487.2/756.5. Not published evidence. Missing hosted review (provider quota after /review); no stand-in. 0.4.4 version commit c84d1d1d is unpushed. Coordinate with #65.",
+  "context": "PR #63 153c27c8, golden suite passed unchanged. Source-wheel run 48984092649 at 131072 dimensions passed SF1/10; peak RSS Linux 206.4/234.4 MiB, hosted Mac 487.2/756.5. Not published evidence. Missing hosted review (provider quota after /review); no stand-in. 0.4.4 version commit c84d1d1d is unpushed. Coordinate with #65.\n\n2026-12-15 01:47 UTC: approved reset consumed; #63 run 49434656731 job 152179778161 attempted review, Anthropic provider quota still exhausted. Do not release until #63, #65 and vector count fix (#69 merged) are integrated and reviewed.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -84,6 +84,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "6fb4db214286402ebbf52ba0ff3bcbdb",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-15T01:54:35Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "fcc36e9b5b1b487aa244a5c78d094e0d",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
