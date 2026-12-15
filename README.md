@@ -967,6 +967,20 @@ read it as the string `NULL`. No call_center row at scale factor 1, 10 or 0.01 h
 delimited export of the reference build (its lines sorted as bytes, committed zstd-compressed beside it)
 and the row counts per channel.
 
+## Query parameters and ordering
+
+`tsbs_query_draw(seed, query_id, dataset_hours, duration_hours, hosts, regions)` returns an hour offset,
+host index and region index. `nyctaxi_query_draw(seed, query_id, dataset_days, duration_days, zones)`
+returns a day offset and zone index. Both take unsigned 64-bit seeds, reproduce NumPy's
+`default_rng([seed, crc32(query_id.encode("utf-8"))])` and use zero-based indices. The offset bound
+is exclusive; a window at least as long as the dataset starts at zero. Apply caller overrides after
+drawing, so an overridden field never changes the next draw.
+
+`tpcds_query_order(items, *, standard, seed, random_seed)` orders BenchBox query IDs before variant
+expansion. Standard mode with an integer `seed` uses BenchBox's deterministic swaps. Otherwise the
+order matches `random.Random(random_seed).shuffle` on a copy of the input. Both ordering seeds are
+signed 64-bit integers. This does not change DSQGEN streams or the caller's random state.
+
 ## TPC-H query generation
 
 `generate_query("tpch", ...)` is a Rust port of `qgen` covering queries 1–22 plus `15a`, `-d` default parameters, seed selection, and `:s` stream numbering. TPC-H templates and `dists.dss` stay in BenchBox and are passed at call time. `qgen -p` stream permutation is intentionally unsupported (BenchBox computes TPC-H stream order in Python) and raises `ValueError` when `permutation` is passed. Seed `0` on Q7 and Q12 raises `ValueError` instead of hanging.
