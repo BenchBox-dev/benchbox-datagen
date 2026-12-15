@@ -111,7 +111,8 @@
       "claim": null,
       "needs": [
         "vector-search-row-size-scaling",
-        "parquet-row-groups-bounded-by-bytes"
+        "parquet-row-groups-bounded-by-bytes",
+        "dynamic-query-draws"
       ],
       "priority": "high",
       "status": "open",
