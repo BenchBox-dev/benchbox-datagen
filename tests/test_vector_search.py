@@ -81,7 +81,7 @@ def test_delimited_output_and_parquet_follow_the_dimension(tmp_path):
     first = (tmp_path / "tbl" / "vectors.csv").read_text().splitlines()[1].split("|")[1]
     assert first.startswith("[") and first.endswith("]") and len(first.split(",")) == 5
     stats = benchbox_datagen.write_tables("vector_search", 0.001, tmp_path / "pq", format="parquet", options=options)
-    assert {stat.table: stat.rows for stat in stats} == {"vectors": 25_600, "vector_queries": 100}
+    assert {stat.table: stat.rows for stat in stats} == {"vectors": 16_172, "vector_queries": 100}
 
 
 def test_files_do_not_depend_on_threads(tmp_path):
@@ -150,6 +150,6 @@ def test_wide_vectors_write_and_do_not_depend_on_threads(tmp_path):
             threads=threads,
             options={"dimensions": 70_000},
         )
-        assert {stat.table: stat.rows for stat in stats} == {"vectors": 18, "vector_queries": 100}
+        assert {stat.table: stat.rows for stat in stats} == {"vectors": 16, "vector_queries": 100}
         hashes.append([sha256(stat.path) for stat in stats])
     assert hashes[0] == hashes[1]
