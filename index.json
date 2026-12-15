@@ -119,7 +119,9 @@
     },
     "released-plain-tpc-wall-budgets": {
       "claim": null,
-      "needs": [],
+      "needs": [
+        "release-0-4-4"
+      ],
       "priority": "high",
       "status": "open",
       "title": "Meet released TPC-H and TPC-DS plain-output wall budgets without changing data"
