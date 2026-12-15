@@ -178,6 +178,8 @@ fn vector_counts_scale_by_output_size_and_queries_keep_their_count() {
         let id = ranges.iter().find(|r| r.column == "id").unwrap();
         assert_eq!((id.min, id.max), (1, vectors as i64), "{width}");
     }
+    let boundary = row_counts(vector_search(), 110.0 / 8192.0, &dimensions(110)).unwrap();
+    assert_eq!(boundary, [("vectors", 15_625), ("vector_queries", 100)]);
     let tiny = row_counts(vector_search(), 1e-9, &dimensions(1_048_576)).unwrap();
     assert_eq!(tiny, [("vectors", 1), ("vector_queries", 100)]);
 }
