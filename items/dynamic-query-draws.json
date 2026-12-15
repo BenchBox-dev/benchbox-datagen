@@ -3,7 +3,7 @@
     "Reproduce inventory fixtures including TSBS windows, hosts, regions and duration overrides; deterministic across threads and repeated seeds. Negative invalid parameter tests. No changed existing goldens.",
     "Publish reviewed release with wheel hashes and parity evidence consumed by BenchBox native-query-draws-integration."
   ],
-  "context": "BenchBox #5034 merged 343985dcc17c6b4fba086cc99a50d52be9212142, frozen corpus and cases approved. Preserve TSBS, NYC Taxi and stream ordering exactly. Coordinate release after byte cap #63.\n\nLibrary PR #65 d7705cd3cba87946628c3a4c1425b72edfcf5fd0: independent NumPy-compatible SeedSequence/PCG64, Python shuffle and seeded standard swaps, typed PyO3 draw APIs. Standalone rustfmt and Python AST passed; required CI and hosted review pending. No release or core switch. Coordinate release with #63.\n\n29c4f82f55 fixes one transcribed test literal: both Linux and Mac Rust returned the same 6246161733169487717 and 9 as an independent NumPy 1.26.4 draw on [42, crc32(top-routes)], upper bound 2^63. No runtime change. Waiting on CI and hosted review.\n\nCI run 49000985021 passed on 29c4f82f55, including Rust on Linux and Mac and Python on Linux, Mac and Windows. Hosted reviewer reported exhausted provider quota; no substitute verdict or release.",
+  "context": "BenchBox #5034 merged 343985dcc17c6b4fba086cc99a50d52be9212142, frozen corpus and cases approved. Preserve TSBS, NYC Taxi and stream ordering exactly. Coordinate release after byte cap #63.\n\nLibrary PR #65 d7705cd3cba87946628c3a4c1425b72edfcf5fd0: independent NumPy-compatible SeedSequence/PCG64, Python shuffle and seeded standard swaps, typed PyO3 draw APIs. Standalone rustfmt and Python AST passed; required CI and hosted review pending. No release or core switch. Coordinate release with #63.\n\n29c4f82f55 fixes one transcribed test literal: both Linux and Mac Rust returned the same 6246161733169487717 and 9 as an independent NumPy 1.26.4 draw on [42, crc32(top-routes)], upper bound 2^63. No runtime change. Waiting on CI and hosted review.\n\nCI run 49000985021 passed on 29c4f82f55, including Rust on Linux and Mac and Python on Linux, Mac and Windows. Hosted reviewer reported exhausted provider quota; no substitute verdict or release.\n\n2026-12-15 01:49 UTC: approved reset consumed; #65 run 49434664211 job 152188102114 attempted review and hit Anthropic provider quota. No fresh verdict, no release.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -97,6 +97,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "e61759e33b2e4f778d5cbb7077844e3a",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-15T01:54:38Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "67a859e24a14401e85bd2c669dcd7f4c",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
