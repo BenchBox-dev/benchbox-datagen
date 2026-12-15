@@ -742,7 +742,7 @@ stream changed.
 
 | Table | Rows at scale factor `SF` | Columns |
 | :--- | :--- | :--- |
-| `vectors` | `max(1, floor(1,000,000 * 128 / D * SF))` for `D` dimensions (1,000,000 * SF at the default 128) | `id` (1 to N), `embedding` (`fixed_size_list<float>[128]`), `category` (`category_01` to `category_10`), `doc_id` (`doc_<id>`) |
+| `vectors` | `max(1, floor(1,000,000 * SF * R(128) / R(D)))` for `D` dimensions, where `R` is the modeled delimited row size (1,000,000 * SF at the default 128) | `id` (1 to N), `embedding` (`fixed_size_list<float>[128]`), `category` (`category_01` to `category_10`), `doc_id` (`doc_<id>`) |
 | `vector_queries` | 100 at every scale factor and dimension | `query_id` (1 to 100), `query_vector` (`fixed_size_list<float>[128]`) |
 
 `category` is `category_{id % 10 + 1:02d}` and `doc_id` is `doc_{id}`, exactly as
@@ -758,11 +758,7 @@ maximum; the 100 query vectors share one block up to 65,536 dimensions and shrin
 the second normal of the last polar pair. Delimited output is the legacy file form: `|`
 delimiter, a header row, `.csv` extension, `[v1,v2,...]` vectors with each
 element at `%.6g`. `vector_queries` is a single small file and is never split
-into parts. The query vectors do not depend on the scale factor. `scale_factor` means about 1 GB of raw output per SF at any dimension count: the formula is
-`vectors = max(1, floor(1,000,000 * 128 / dimensions * SF))`. It sizes the output,
-not the vector count: the vector count shrinks as `1 / D`, so raw output is about 1 GB per scale
-factor at any dimension (within about 25% across 64 to 1,048,576 dimensions) and the default
-128 dimensions are unchanged. The query table keeps its 100 vectors; it is a fixed, small side table.
+into parts. The query vectors do not depend on the scale factor. `scale_factor` means about 1.34 GB of raw delimited output per SF at any dimension count: the vector count is `max(1, floor(1,000,000 * SF * R(128) / R(D)))`, where `R(D)` is a deterministic function of the width alone, the expected bytes of one delimited row: twice the mean digit count of the ids (the `id` and `doc_id` columns), 20 bytes of separators, brackets, `category` and newline, and `D` embedding elements at their expected `%.6g` text length plus a comma each. The element length follows from the magnitude of a unit-vector component (a standard normal over the square root of `D`), and a single dimension is always `1` or `-1`. The modeled output size is within 25% of the 128-dimension size at every width from 1 to 1,048,576, and 128 dimensions are unchanged. `benchbox_datagen.vector_search_vectors(scale_factor, dimensions)` returns the count and rejects a scale factor whose count overflows. The query table keeps its 100 vectors; it is a fixed, small side table.
 
 `tools/synthetic_acceptance.py vector_search ...` (config in
 `tools/synthetic_configs/vector_search.py`) produces the legacy-versus-library

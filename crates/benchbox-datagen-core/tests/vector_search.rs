@@ -157,15 +157,15 @@ fn row_counts_at_the_default_dimension_follow_the_legacy_scale_rules() {
 }
 
 #[test]
-fn vector_counts_scale_by_output_size_and_queries_keep_their_count() {
+fn vector_counts_scale_by_row_size_and_queries_keep_their_count() {
     let expected = [
-        (1, 128_000_000),
-        (127, 1_007_874),
+        (1, 34_599_983),
+        (127, 1_007_889),
         (128, 1_000_000),
-        (129, 992_248),
-        (1_536, 83_333),
-        (65_537, 1_953),
-        (1_048_576, 122),
+        (129, 992_219),
+        (1_536, 81_270),
+        (65_537, 1_767),
+        (1_048_576, 105),
     ];
     for (width, vectors) in expected {
         let counts = row_counts(vector_search(), 1.0, &dimensions(width)).unwrap();
@@ -458,7 +458,7 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         1,
         "tbl",
         "vectors",
-        128000,
+        34599,
         "36ab3ef589f408c2d7b934aa6dd8db48a037305ce2914d6c0079876cf8213582",
     ),
     (
@@ -472,7 +472,7 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         1,
         "parquet",
         "vectors",
-        128000,
+        34599,
         "be6475cb996b49a3c8d2328f867dbcbc271e39123855e76739f965cfc7aab972",
     ),
     (
@@ -514,7 +514,7 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         1536,
         "tbl",
         "vectors",
-        83,
+        81,
         "8424e0b926ec20046be3df467bafdced424bb0b47dd2a802c10cbd61d57f40d9",
     ),
     (
@@ -528,7 +528,7 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         1536,
         "parquet",
         "vectors",
-        83,
+        81,
         "5aa6f5591086f3b358b061ef3fe7bcf2db9c0311e80517c0690e4b87cb41ada8",
     ),
     (

@@ -5,9 +5,10 @@ from typing import Literal, final, overload
 
 Compression = dict[str, str | int]
 Options = dict[str, bool | float | int | str | datetime]
-"""Per-benchmark options. For vector_search, scale_factor means about 1 GB of raw output per SF
-at any `dimensions`: vectors = max(1, floor(1_000_000 * 128 / dimensions * scale_factor)); the
-100-row vector_queries table keeps its count."""
+"""Per-benchmark options. For vector_search, scale_factor means about 1 GB of raw delimited output
+per SF at any `dimensions`: the vectors count divides 1_000_000 * scale_factor by the modeled row
+size at `dimensions` relative to 128 (see vector_search_vectors); the 100-row vector_queries table
+keeps its count."""
 ObtOptions = dict[str, bool | str | Sequence[str]]
 
 __version__: str
@@ -33,6 +34,7 @@ def generate_table(
     options: Options | None = None,
 ) -> TableStream: ...
 def table_names(benchmark: str) -> list[str]: ...
+def vector_search_vectors(scale_factor: float, dimensions: int) -> int: ...
 def row_counts(
     benchmark: str, scale_factor: float, threads: int | None = None, options: Options | None = None
 ) -> dict[str, int]: ...

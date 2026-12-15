@@ -41,15 +41,22 @@ def test_vectors_have_the_requested_width_and_unit_norm(dimensions):
 
 @pytest.mark.parametrize(
     ("dimensions", "vectors"),
-    [(1, 128_000_000), (127, 1_007_874), (128, 1_000_000), (129, 992_248), (1_536, 83_333), (65_537, 1_953), (1_048_576, 122)],
+    [(1, 34_599_983), (127, 1_007_889), (128, 1_000_000), (129, 992_219), (1_536, 81_270), (65_537, 1_767), (1_048_576, 105)],
 )
-def test_vector_counts_scale_by_output_size_and_queries_keep_their_count(dimensions, vectors):
+def test_vector_counts_scale_by_row_size_and_queries_keep_their_count(dimensions, vectors):
     options = {"dimensions": dimensions}
     assert benchbox_datagen.row_counts("vector_search", 1.0, options=options) == {
         "vectors": vectors,
         "vector_queries": 100,
     }
     assert benchbox_datagen.key_ranges("vector_search", 1.0, options=options)["vectors"]["id"] == (1, vectors)
+    assert benchbox_datagen.vector_search_vectors(1.0, dimensions) == vectors
+
+
+@pytest.mark.parametrize(("scale_factor", "dimensions"), [(1e300, 1), (0.0, 128), (float("nan"), 128), (1.0, 0), (1.0, 1_048_577)])
+def test_the_vector_count_rejects_invalid_inputs(scale_factor, dimensions):
+    with pytest.raises(ValueError):
+        benchbox_datagen.vector_search_vectors(scale_factor, dimensions)
 
 
 def test_the_default_dimension_keeps_the_legacy_counts():
