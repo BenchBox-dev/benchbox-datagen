@@ -6,6 +6,17 @@
     "README and _native.pyi document the spec."
   ],
   "context": "PR #66 b52aa4734c rejects unknown null keys and duplicate aliases even for empty entries. Replaced private SHA-256 code with the workspace dependency, regenerated licenses. cargo fmt, license verification, 3 Rust layout tests and 11 Python layout tests passed. This is request identity only; do not publish a release advertising physical layout without actual execution and rejection of unsupported requests in #67.\n\n2026-12-15 01:48 UTC: #66 retry job 152184618130 exhausted Anthropic quota. #67 at 7c3edbe077 passed Rust CI, TPC-H Skew acceptance and wheel builds; retain draft until #66 merges.\n\n2026-12-15 04:13 UTC: ordinary retry #66 b52aa4734cd7f2fb66e573c26beebe2d7f0ca90f, run 49461136262 ended pending, all Anthropic reviewers reported quota exhausted. #67 draft still stacked and green.\n\n Ordinary retry 49467713755 skipped by provider backoff until 2026-12-15 08:13:34 UTC. No new provider request or reset.",
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-15T12:58:10Z",
+      "session": "62603c62b3044e9182c158e73b049fe0",
+      "source": "Owner answer: probe, 2026-12-15",
+      "text": "One fresh review backoff reset allowed for datagen #66 b52aa4734cd7f2fb66e573c26beebe2d7f0ca90f. Only on a real verdict, retry #63 153c27c8 and #65 29c4f82f once each. Keep review gates."
+    }
+  ],
   "description": "## Problem\nThe library writes every table in generation order with fixed Parquet settings. BenchBox sorts, partitions and clusters the output afterwards in Python (benchbox/core/native_organization.py), which reads whole tables into memory: sorted Parquet misses its memory budget on 7 of 9 benchmarks on hosted Linux.\n\n## Outcome\nOne layout specification, shared by every layout feature, accepted by write_tables and the Rust API, validated before any file is written, and recorded in each file's metadata and in the returned identity.\n\n## Change\n- Define a per-table layout spec: sort keys (column, direction, nulls first or last), clustering (z-order or Hilbert over named columns), partitioning (columns and transforms), and Parquet physical options (row-group rows, data page size, statistics, page index, bloom filters, per-column encoding and dictionary).\n- Python: write_tables(..., layout={table: {...}}) with a typed stub; unknown tables, columns or combinations raise ValueError before writing.\n- Record the normalized spec and its hash in Parquet key-value metadata and in FileStat or the write result, so callers can key caches on it.\n- Features land in their own items; this item ships the spec, validation and identity with no-op defaults.\n\n## Guardrails\n- Work in a ~/Developer/worktrees/benchbox-datagen.wt-<slug> worktree; CI builds and tests (no local cargo or maturin builds).\n- Default output (no layout requested) stays byte-identical: committed golden hashes must not change.\n- Layout output is deterministic: identical bytes across thread counts, hosts and reruns for the same layout spec.\n- Memory and time rows for new cells are approved by the owner before measuring; a miss blocks the option.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
   "sessions": [
     {
@@ -55,6 +66,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "7fe3691c3b1e4f52b4dc18774994761c",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-15T12:58:10Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "ead08c6a2bcc4e9f85f05e338362c2fb",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
