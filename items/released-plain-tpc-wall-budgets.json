@@ -14,6 +14,15 @@
       "session": "62603c62b3044e9182c158e73b049fe0",
       "source": "Owner choice dialog 2026-12-15",
       "text": "apply_adr_rule: Released wheel budgets keeps memory strict on both hosts and Mac wall strict. On hosted Linux a wall-only miss passes only when the native median beats the same-run legacy median, with the miss and comparison shown in the PR summary. Budgets unchanged."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-15T21:13:24Z",
+      "session": "62603c62b3044e9182c158e73b049fe0",
+      "source": "Owner message 2026-12-15",
+      "text": "Owner, 2026-12-15: the hosted Linux TPC-H/TPC-DS wall timings are already accepted. The released wheel budget check reports Linux wall misses without failing and does not re-measure legacy. Memory budgets stay strict; budget numbers unchanged."
     }
   ],
   "description": "Diagnose repeated real misses on BenchBox #5036 runs 48983258936 and 49016535692 using the released wheel. Follow the published ADR Linux wall-only rule before changing the library: a same-runner win clears that default without an absolute pass. Do not alter the reported result, hardware classes, thread defaults, budgets, parity, or required checks.",
@@ -52,6 +61,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "f58f89359fa04863a063b23db2b5f9a6",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-15T21:13:24Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "52e16c45bae146cba2ca9b85acc0d835",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
