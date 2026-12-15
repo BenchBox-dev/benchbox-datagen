@@ -19,6 +19,14 @@ benchbox-datagen is a Rust library with PyO3 bindings that generates TPC-H and T
 - A lock or baseline file (`Cargo.lock`, reference checksums, golden outputs) edited by hand, or regenerated in the same change that consumes it to make a test pass.
 - A test that was loosened, skipped or deleted to make a determinism or byte-identity check pass.
 
++## Theseus lock changes
++
++The installed gate decides each upgrade. For the move from 0.2.20 to 0.3.7, it still reviews the upstream source changes and requires a fresh verdict on the exact head. A verdict carried after an owner ruling cannot satisfy that check.
++
++After adoption, datagen relies on Theseus's branch rules and review gate for upstream code. Under 0.3.7, reviewers see the local lock change, not the upstream source. The gate checks hashes, tag and ancestry, and requires the release merge to match a pull request whose head passed the Theseus App's gate on a reviewer verdict at merge. It does not check each intervening merge. For this upgrade alone, all 48 first-parent commits matched their pull request trees and had a SHIP gate status by merge. That does not prove anyone read every line or independently approved every finding.
++
++The owner accepts that a verdict can include owner rulings. In 0.3.7 a configured attester can withdraw any open finding on the latest SHIP WITH FIXES head without escalation or independent re-review, even on their own change. Only the owner makes those rulings for datagen. The escalation rules for MAINTAIN are unchanged.
++
 ## Do not flag
 
 - Formatting, import order and lint style that `rustfmt`, Clippy or Ruff already enforce.
