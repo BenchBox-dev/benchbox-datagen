@@ -1199,7 +1199,10 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(matches!(write_benchmark(&req), Err(Error::InvalidLayout(_))));
+        assert!(matches!(
+            write_benchmark(&req),
+            Err(Error::InvalidLayout(_))
+        ));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
