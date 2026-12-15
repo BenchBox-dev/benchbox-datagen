@@ -27,6 +27,7 @@
     }
   ],
   "description": "## Problem\nThe library writes every table in generation order with fixed Parquet settings. BenchBox sorts, partitions and clusters the output afterwards in Python (benchbox/core/native_organization.py), which reads whole tables into memory: sorted Parquet misses its memory budget on 7 of 9 benchmarks on hosted Linux.\n\n## Outcome\nOne layout specification, shared by every layout feature, accepted by write_tables and the Rust API, validated before any file is written, and recorded in each file's metadata and in the returned identity.\n\n## Change\n- Define a per-table layout spec: sort keys (column, direction, nulls first or last), clustering (z-order or Hilbert over named columns), partitioning (columns and transforms), and Parquet physical options (row-group rows, data page size, statistics, page index, bloom filters, per-column encoding and dictionary).\n- Python: write_tables(..., layout={table: {...}}) with a typed stub; unknown tables, columns or combinations raise ValueError before writing.\n- Record the normalized spec and its hash in Parquet key-value metadata and in FileStat or the write result, so callers can key caches on it.\n- Features land in their own items; this item ships the spec, validation and identity with no-op defaults.\n\n## Guardrails\n- Work in a ~/Developer/worktrees/benchbox-datagen.wt-<slug> worktree; CI builds and tests (no local cargo or maturin builds).\n- Default output (no layout requested) stays byte-identical: committed golden hashes must not change.\n- Layout output is deterministic: identical bytes across thread counts, hosts and reruns for the same layout spec.\n- Memory and time rows for new cells are approved by the owner before measuring; a miss blocks the option.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
+  "drop_reason": "Owner decision fold_and_defer (2026-12-15): PR #66 closes; its spec, validation and identity of applied layouts move into layout-sorted-output (#67).",
   "sessions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:99ccd0dca86484359f89f4f6",
@@ -100,6 +101,15 @@
       "generation": "7b404a4e65d64acb8fb6041ab64911c4",
       "op": "take",
       "op_id": "11355219ab1b499cb85ae1a8fa3ab6c8",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-15T22:36:03Z",
+      "client": "omp-coding-agent",
+      "generation": "7b404a4e65d64acb8fb6041ab64911c4",
+      "op": "drop",
+      "op_id": "e6ced8472b6f4677bfc00a946db359e6",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
