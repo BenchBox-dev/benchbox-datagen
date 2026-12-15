@@ -1,0 +1,21 @@
+{
+  "acceptance": [
+    "Width 128 output (both formats, SF 0.01, 1) is byte-identical to main; existing 128-width goldens unchanged.",
+    "A unit test fixes the row-count formula for widths 1, 2, 7, 128, 1536, 65536, 131072 at SF 0.01 and 1, and rejects overflow.",
+    "Measured SF1 delimited size at widths 1, 2, 7, 1536, 131072 is within +/-25% of width 128 (1.34 GB); Parquet sizes reported (not gated). Evidence: hosted released-wheel or source CI artifact named in the closing note.",
+    "New goldens re-recorded only for widths whose counts change; the change log names them.",
+    "Python binding exposes the same count function BenchBox uses, so BenchBox validates against the library rather than a duplicated formula."
+  ],
+  "context": "Guardrails: do not change other benchmarks, seeds or default output bytes; no budget edits; one PR; local cargo is unavailable, rely on CI. Gate: if no deterministic model meets the +/-25% band at all widths, stop and bring the measured table to the owner before choosing a different target.",
+  "description": "Owner decision vector_size_equal_per_width (2026-12-15, recorded on BenchBox vector-search-constant-size-scale-adoption). The current count, 1,000,000 x 128 / dimensions x SF, holds the embedding payload constant but ignores the id and category columns, so narrow widths are 3-4x larger (0.4.3 SF1 delimited: 4.96 GB at width 1, 1.34 GB at 128). Change the vectors count to floor(SF x R128 / R(d)), with R(d) a deterministic per-width row-size model (id, embedding at d floats, category) calibrated so delimited output at every width is within the size band of width 128. R is a pure function of width, never of generated data. vector_queries stays 100.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-15T22:26:44Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "61ae01e673ad4e29966ed0285e131232",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    }
+  ]
+}

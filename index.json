@@ -169,6 +169,13 @@
       "priority": "high",
       "status": "done",
       "title": "Scale Vector Search by output size instead of vector count"
+    },
+    "vector-search-row-size-scaling": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Scale Vector Search row count by modeled row size so every width has similar output size"
     }
   },
   "schema_version": 3
