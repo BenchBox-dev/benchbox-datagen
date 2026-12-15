@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
@@ -11,13 +10,13 @@ use std::thread;
 
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_writers::{
-    Compression, Error as WriterError, IncrementalParquetWriter, LAYOUT_HASH_KEY, LAYOUT_SPEC_KEY,
-    ParquetTableWriter, TextCodec, TextCompression, TextEncoder,
+    Compression, Error as WriterError, IncrementalParquetWriter, ParquetTableWriter, TextCodec,
+    TextCompression, TextEncoder,
 };
 use parquet::errors::ParquetError;
 
 use crate::generate;
-use crate::layout::{LayoutSpec, NormalizedTableLayout, validate_layout};
+use crate::layout::{LayoutSpec, validate_layout};
 use crate::{Benchmark, Error, GeneratorOptions, conformed, pipeline, validate_scale_factor};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -244,7 +243,7 @@ fn write_with(
     )?;
     if let Some(table) = layouts.keys().next() {
         return Err(Error::InvalidLayout(format!(
-            "layout for table {table:?} requests sorting, clustering, partitioning or parquet options that the writer does not apply"
+            "layout for table {table:?} cannot be applied: the writer does not yet apply sort, clustering, partition_by or parquet options"
         )));
     }
     let threads = request
@@ -260,7 +259,6 @@ fn write_with(
         format: request.format,
         compression,
         text,
-        layouts: &layouts,
         workers: threads.min(MAX_WORKERS),
         buffered: threads.min(MAX_BUFFERED_THREADS),
         chunk_rows,
@@ -305,7 +303,6 @@ struct TableJob<'a> {
     format: Format,
     compression: Compression,
     text: Option<TextCompression>,
-    layouts: &'a BTreeMap<&'static str, NormalizedTableLayout>,
     workers: usize,
     buffered: usize,
     chunk_rows: Option<u64>,
@@ -371,25 +368,14 @@ impl TableJob<'_> {
         )
     }
 
-    fn layout_metadata(&self, table: &str) -> Vec<(String, String)> {
-        match self.layouts.get(table) {
-            Some(layout) => vec![
-                (LAYOUT_SPEC_KEY.to_owned(), layout.spec_json.clone()),
-                (LAYOUT_HASH_KEY.to_owned(), layout.hash.clone()),
-            ],
-            None => Vec::new(),
-        }
-    }
-
     fn stats(&self, table: &'static str, path: PathBuf, rows: u64) -> Result<FileStats, Error> {
         let bytes = fs::metadata(&path).map_err(|e| io_error(&path, e))?.len();
-        let layout_hash = self.layouts.get(table).map(|layout| layout.hash.clone());
         Ok(FileStats {
             table,
             path,
             rows,
             bytes,
-            layout_hash,
+            layout_hash: None,
         })
     }
 
@@ -439,12 +425,11 @@ impl TableJob<'_> {
                         inner: BufWriter::new(file),
                         cancel: self.cancel,
                     };
-                    let extra_metadata = self.layout_metadata(table);
                     let mut writer = IncrementalParquetWriter::with_metadata(
                         sink,
                         reader.schema_ref(),
                         self.compression,
-                        &extra_metadata,
+                        &[],
                     )
                     .map_err(|e| writer_error(path, e))?;
                     for batch in reader {
@@ -459,13 +444,12 @@ impl TableJob<'_> {
                     sink.flush().map_err(|e| io_error(path, e))?;
                     return Ok(rows);
                 }
-                let extra_metadata = self.layout_metadata(table);
                 let mut writer = ParquetTableWriter::with_metadata(
                     BufWriter::new(file),
                     reader.schema_ref(),
                     self.compression,
                     1,
-                    &extra_metadata,
+                    &[],
                 )
                 .map_err(|e| writer_error(path, e))?;
                 for batch in reader {
@@ -560,13 +544,12 @@ impl TableJob<'_> {
                     (workers, window, self.buffered)
                 };
                 let schema = generate::schema(self.benchmark, table, self.options);
-                let extra_metadata = self.layout_metadata(table);
                 let mut writer = ParquetTableWriter::with_metadata(
                     BufWriter::new(file),
                     schema,
                     self.compression,
                     encoders,
-                    &extra_metadata,
+                    &[],
                 )
                 .map_err(|e| writer_error(&path, e))?;
                 pipeline::ordered(
@@ -970,7 +953,6 @@ mod tests {
         let write = |table: &'static str, format: Format, chunk_rows: u64| {
             let dir = tempfile::tempdir().unwrap();
             let cancel = AtomicBool::new(false);
-            let empty_layouts = BTreeMap::new();
             let job = TableJob {
                 benchmark: Benchmark::Tpcds,
                 seed: 0,
@@ -979,7 +961,6 @@ mod tests {
                 format,
                 compression: Compression::None,
                 text: None,
-                layouts: &empty_layouts,
                 workers: 4,
                 buffered: 2,
                 chunk_rows: Some(chunk_rows),

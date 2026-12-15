@@ -107,7 +107,6 @@ write and come back in the benchmark's table order. An empty list or an unknown 
 passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
 
 `layout` is an optional per-table dict (`{table_name: {...}}`) describing the requested layout.
-The hash identifies the request, not proof that the file has been physically reorganized.
 The specification accepts:
 `sort` (sequence of column names or `{"column": ..., "direction": "asc"|"desc", "nulls": "first"|"last"}`),
 `clustering` (`{"method": "zorder"|"hilbert", "columns": [...]}`),
@@ -115,7 +114,7 @@ The specification accepts:
 and `parquet` (`row_group_rows`, `data_page_size_bytes`, `statistics`, `page_index`, `bloom_filters`, `column_encodings`, `dictionary_columns`).
 Absent or empty `layout` leaves output bytes unchanged and `FileStat.layout_hash` as `None`.
 Invalid specs (unknown table or column, specifying both `sort` and `clustering` on one table, non-positive sizes or buckets, or `parquet` options with `format="tbl"`) raise `ValueError` before any output directory or file is created.
-When a non-empty layout applies to a table, the canonical JSON spec and its SHA-256 hex digest are recorded in Parquet key-value metadata (`benchbox.layout_spec`, `benchbox.layout_hash`) and exposed on `FileStat.layout_hash`.
+The writer does not yet apply `sort`, `clustering`, `partition_by` or `parquet` options, so a valid non-empty layout is refused with `ValueError` rather than recorded; a layout entry for a table outside `tables` is refused too.
 
 `.tbl` output (TPC-H, TPC-DS, SSB and the synthetic benchmarks) can be compressed as it is written, with no
 uncompressed staging: pass `compression="zstd"` or `compression={"codec": "zstd", "level": 9}`. The codec is
