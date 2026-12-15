@@ -183,7 +183,7 @@ impl Generator for VectorSearch {
 }
 
 fn vectors_for_scale(scale_factor: f64, dimensions: usize) -> f64 {
-    (VECTORS_PER_SCALE * DEFAULT_DIMENSIONS as u64) as f64 / dimensions as f64 * scale_factor
+    (VECTORS_PER_SCALE * DEFAULT_DIMENSIONS as u64) as f64 * scale_factor / dimensions as f64
 }
 
 fn row_count(table: &str, scale_factor: f64, dimensions: usize) -> u64 {
