@@ -240,7 +240,13 @@ fn write_with(
         request.format,
         &request.options,
         &request.layout,
+        &tables,
     )?;
+    if let Some(table) = layouts.keys().next() {
+        return Err(Error::InvalidLayout(format!(
+            "layout for table {table:?} requests sorting, clustering, partitioning or parquet options that the writer does not apply"
+        )));
+    }
     let threads = request
         .threads
         .or_else(|| thread::available_parallelism().ok())
@@ -1178,5 +1184,44 @@ mod tests {
         assert_eq!(fs::read(&unreached).unwrap(), b"keep me");
         assert!(!dir.path().join("nation.tbl").exists());
         assert!(!dir.path().join("supplier.tbl").exists());
+    }
+
+    #[test]
+    fn unapplied_layout_requests_are_refused_before_writing() {
+        use crate::layout::{SortKey, TableLayoutSpec};
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut req = request(dir.path(), Format::Parquet, 1, 1, 0.01);
+        req.layout.tables.insert(
+            "orders".to_owned(),
+            TableLayoutSpec {
+                sort: vec![SortKey::new("o_orderdate")],
+                ..Default::default()
+            },
+        );
+        assert!(matches!(write_benchmark(&req), Err(Error::InvalidLayout(_))));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn layout_for_unselected_table_is_refused() {
+        use crate::layout::{SortKey, TableLayoutSpec};
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut req = request(dir.path(), Format::Parquet, 1, 1, 0.01);
+        req.layout.tables.insert(
+            "orders".to_owned(),
+            TableLayoutSpec {
+                sort: vec![SortKey::new("o_orderdate")],
+                ..Default::default()
+            },
+        );
+        let cancel = AtomicBool::new(false);
+        let tables = ["lineitem".to_owned()];
+        let err = write_tables_cancellable(&req, &tables, &cancel).unwrap_err();
+        assert!(
+            matches!(&err, Error::InvalidLayout(m) if m.contains("not being written")),
+            "{err:?}"
+        );
     }
 }

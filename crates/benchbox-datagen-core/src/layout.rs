@@ -514,6 +514,7 @@ pub fn validate_layout(
     format: Format,
     options: &GeneratorOptions,
     layout: &LayoutSpec,
+    selected: &[&str],
 ) -> Result<BTreeMap<&'static str, NormalizedTableLayout>, Error> {
     let mut normalized = BTreeMap::new();
     let mut seen_tables = BTreeSet::new();
@@ -526,6 +527,11 @@ pub fn validate_layout(
         }
         if table_spec.is_empty() {
             continue;
+        }
+        if !selected.contains(&canonical) {
+            return Err(invalid_layout(format!(
+                "layout entry for table {canonical:?} names a table that is not being written"
+            )));
         }
         if format != Format::Parquet && !table_spec.parquet.is_empty() {
             return Err(invalid_layout(format!(
@@ -599,6 +605,7 @@ mod tests {
             Format::Parquet,
             &GeneratorOptions::Default,
             &a,
+            Benchmark::Tpch.tables(),
         )
         .unwrap();
         let norm_b = validate_layout(
@@ -606,6 +613,7 @@ mod tests {
             Format::Parquet,
             &GeneratorOptions::Default,
             &b,
+            Benchmark::Tpch.tables(),
         )
         .unwrap();
         assert_eq!(norm_a["orders"].spec_json, norm_b["orders"].spec_json);
@@ -623,6 +631,7 @@ mod tests {
             Format::Parquet,
             &GeneratorOptions::Default,
             &asc,
+            Benchmark::Tpch.tables(),
         )
         .unwrap()["orders"]
             .hash
@@ -632,6 +641,7 @@ mod tests {
             Format::Parquet,
             &GeneratorOptions::Default,
             &desc,
+            Benchmark::Tpch.tables(),
         )
         .unwrap()["orders"]
             .hash
@@ -641,6 +651,7 @@ mod tests {
             Format::Parquet,
             &GeneratorOptions::Default,
             &nulls_first,
+            Benchmark::Tpch.tables(),
         )
         .unwrap()["orders"]
             .hash
@@ -661,7 +672,8 @@ mod tests {
                 Benchmark::Tpch,
                 Format::Parquet,
                 &GeneratorOptions::Default,
-                &unknown_table
+                &unknown_table,
+                Benchmark::Tpch.tables(),
             ),
             Err(Error::UnknownTable { .. })
         ));
@@ -672,7 +684,8 @@ mod tests {
                 Benchmark::Tpch,
                 Format::Parquet,
                 &GeneratorOptions::Default,
-                &unknown_col
+                &unknown_col,
+                Benchmark::Tpch.tables(),
             ),
             Err(Error::InvalidLayout(_))
         ));
@@ -695,7 +708,8 @@ mod tests {
                 Benchmark::Tpch,
                 Format::Parquet,
                 &GeneratorOptions::Default,
-                &sort_and_cluster
+                &sort_and_cluster,
+                Benchmark::Tpch.tables(),
             ),
             Err(Error::InvalidLayout(_))
         ));
@@ -714,9 +728,33 @@ mod tests {
                 Benchmark::Tpch,
                 Format::Parquet,
                 &GeneratorOptions::Default,
-                &missing_partition_col
+                &missing_partition_col,
+                Benchmark::Tpch.tables(),
             ),
             Err(Error::InvalidLayout(_))
         ));
+    }
+
+    #[test]
+    fn rejects_layout_for_unselected_table() {
+        let layout = tpch_orders_sort("o_orderdate", SortDirection::Asc, NullOrder::Last);
+        assert!(matches!(
+            validate_layout(
+                Benchmark::Tpch,
+                Format::Parquet,
+                &GeneratorOptions::Default,
+                &layout,
+                &["lineitem"],
+            ),
+            Err(Error::InvalidLayout(_))
+        ));
+        validate_layout(
+            Benchmark::Tpch,
+            Format::Parquet,
+            &GeneratorOptions::Default,
+            &layout,
+            &["orders"],
+        )
+        .unwrap();
     }
 }
