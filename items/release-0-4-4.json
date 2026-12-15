@@ -1,0 +1,19 @@
+{
+  "acceptance": [
+    "Tag v0.4.4 on main; release workflow publishes 9 PyPI files (wheels for all supported targets plus sdist) whose hashes are recorded in the closing note.",
+    "Released-wheel budget workflow in BenchBox passes on the 0.4.4 pin under the Linux budgets of BenchBox #5059 (strict wall and memory).",
+    "TPC-H, TPC-DS and TPC-DI parity checks against goldens pass on the released wheels; no golden changes except those named by vector-search-row-size-scaling."
+  ],
+  "context": "Guardrails: normal release authority and workflow only; no manual uploads; no yanks without owner approval. #63 is SHIP with all checks green at b47840adf; its D1 thread is confirmed fixed by that verdict.",
+  "description": "One release carrying merged #63 (Parquet row groups bounded by bytes for wide rows), #65 (replayable query draws), #69 (vector components scaled before dividing by width) and vector-search-row-size-scaling, so BenchBox moves off 0.4.3 without adopting a known-bad intermediate pin.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-15T22:26:47Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "d6e6348114ba4231a9abc25827f6f0bd",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    }
+  ]
+}
