@@ -61,9 +61,9 @@
     },
     "layout-spec-api-and-identity": {
       "claim": {
-        "expires_at": "2026-12-15T23:39:16Z",
-        "generation": "8afdd7cb1c8b48f699859fc9c0d23b16",
-        "renewals": 0,
+        "expires_at": "2026-12-16T22:36:00Z",
+        "generation": "7b404a4e65d64acb8fb6041ab64911c4",
+        "renewals": 1,
         "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d"
       },
       "needs": [],
