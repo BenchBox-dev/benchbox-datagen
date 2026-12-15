@@ -107,7 +107,10 @@ write and come back in the benchmark's table order. An empty list or an unknown 
 passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
 
 `layout` is an optional per-table dict (`{table_name: {...}}`) describing the requested layout.
-The hash identifies the request, not proof that the file has been physically reorganized.
+`write_tables` supports sorting on scalar keys for both Parquet and delimited files.
+Ties retain generation order. Multipart output follows global sort order in the returned file list.
+Parquet row groups record their sorting columns. Other layout options are reserved for
+validation and raise `ValueError` on write rather than labeling unchanged output.
 The specification accepts:
 `sort` (sequence of column names or `{"column": ..., "direction": "asc"|"desc", "nulls": "first"|"last"}`),
 `clustering` (`{"method": "zorder"|"hilbert", "columns": [...]}`),

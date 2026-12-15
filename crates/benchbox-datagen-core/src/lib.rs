@@ -10,6 +10,7 @@ mod pipeline;
 mod qgen;
 mod refresh;
 mod schema;
+mod sort;
 mod synthetic;
 mod tpcdi;
 mod tpcds;
