@@ -129,15 +129,10 @@
       "title": "Verify hosted review policy and genuine verdict on library releases"
     },
     "theseus-lock-0-3-7-20261211": {
-      "claim": {
-        "expires_at": "2026-12-16T00:09:35Z",
-        "generation": "11ae4c685ccb47bfbc7dffef87576373",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e42f91de75484576c81ea1a1"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "open",
       "title": "Move the Theseus lock from 0.2.20 to 0.3.7"
     },
     "tpcdi-released-wheel-parity": {
