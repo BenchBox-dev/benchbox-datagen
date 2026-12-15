@@ -13,6 +13,15 @@
       "session": "62603c62b3044e9182c158e73b049fe0",
       "source": "Owner choice dialog 2026-12-12",
       "text": "all_dynamic"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-15T01:01:55Z",
+      "session": "62603c62b3044e9182c158e73b049fe0",
+      "source": "Owner choice dialog 2026-12-15 after provider recovery",
+      "text": "Authorize one backoff reset for datagen #65 at 29c4f82f55246c7b3b0c32fa8ef8e73454511133"
     }
   ],
   "description": "Owner 2026-12-12 all_dynamic: Rust generates all dynamic benchmark draws/parameters; preserve seeds, overrides, static SQL, translation and execution in BenchBox. Cross-store gate: wait for BenchBox native-dynamic-query-inventory accepted case list. Extend PyO3 query interfaces, not SQL translation.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
@@ -80,6 +89,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "1def19e4680241f39d33264259041438",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-15T01:01:55Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "e61759e33b2e4f778d5cbb7077844e3a",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
