@@ -440,7 +440,10 @@ mod tests {
     #[test]
     fn counts_reject_overflow_and_invalid_inputs() {
         for scale_factor in [1e300, 1e18, f64::INFINITY, f64::NAN, 0.0, -1.0] {
-            assert!(vector_search_vectors(scale_factor, 1).is_err(), "{scale_factor}");
+            assert!(
+                vector_search_vectors(scale_factor, 1).is_err(),
+                "{scale_factor}"
+            );
         }
         assert!(vector_search_vectors(1.0, 0).is_err());
         assert!(vector_search_vectors(1.0, MAX_DIMENSIONS + 1).is_err());
