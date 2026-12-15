@@ -111,6 +111,7 @@ def main() -> int:
         },
         "benchmark": args.benchmark,
         "threads": args.threads,
+        "dimensions": args.dimensions,
         "results": [],
     }
     ok = True
@@ -133,6 +134,7 @@ def main() -> int:
                 {
                     "scale": scale,
                     "format": fmt,
+                    "dimensions": args.dimensions,
                     "runs_wall_s": [round(run["wall_s"], 3) for run in runs],
                     "runs_peak_rss_mib": [round(run["peak_rss_mib"], 1) for run in runs],
                     "median_wall_s": round(wall, 3),

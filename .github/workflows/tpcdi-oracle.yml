@@ -302,12 +302,13 @@ jobs:
           python3 - "$RUNNER_TEMP/synthetic/$BENCHMARK-${{ runner.os }}.json" >> "$GITHUB_STEP_SUMMARY" <<'EOF'
           import json, sys
           report = json.load(open(sys.argv[1]))
-          print(f"{report['benchmark']} on {report['host']['platform']} ({report['host']['cpus']} CPUs)")
+          dims = report["dimensions"] if report["dimensions"] is not None else "default"
+          print(f"{report['benchmark']} (dimensions: {dims}) on {report['host']['platform']} ({report['host']['cpus']} CPUs)")
           print()
-          print("| SF | Format | Runs wall s | Runs peak RSS MiB | Budget s / MiB | Met |")
-          print("|---|---|---|---|---|---|")
+          print("| SF | Format | Dimensions | Runs wall s | Runs peak RSS MiB | Budget s / MiB | Met |")
+          print("|---|---|---|---|---|---|---|")
           for r in report["results"]:
-              print(f"| {r['scale']:g} | {r['format']} | {r['runs_wall_s']} | {r['runs_peak_rss_mib']} | {r['budget_wall_s']:g} / {r['budget_peak_rss_mib']:g} | {r['met']} |")
+              print(f"| {r['scale']:g} | {r['format']} | {dims} | {r['runs_wall_s']} | {r['runs_peak_rss_mib']} | {r['budget_wall_s']:g} / {r['budget_peak_rss_mib']:g} | {r['met']} |")
           EOF
           exit "$rc"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
