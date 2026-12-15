@@ -24,8 +24,8 @@
     },
     "dynamic-query-draws": {
       "claim": {
-        "expires_at": "2026-12-13T16:17:41Z",
-        "generation": "3d499fa3959c45928c8777ea00c52247",
+        "expires_at": "2026-12-16T22:36:05Z",
+        "generation": "828f7641bb274b3abf122b34e8723548",
         "renewals": 0,
         "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d"
       },
