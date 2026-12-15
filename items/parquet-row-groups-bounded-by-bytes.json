@@ -1,9 +1,8 @@
 {
   "acceptance": [
-    "All existing goldens unchanged (CI).",
+    "#63 merged with CI green, merge state CLEAN and hosted review SHIP; all existing goldens unchanged.",
     "Vector Search 131,072 and 1,048,576 dimensions write row groups at or under the cap with identical rows (tests); output identical across thread counts.",
     "CI measurement shows SF 1 and SF 10 peak RSS for 131,072-dimension Parquet within 512 and 1,024 MiB.",
-    "Released as 0.4.4 with 9 PyPI files.",
     "Prove deterministic boundaries across thread counts and batch splits; preserve ordinary group bytes. Emit binding policy for core native-vector-byte-cap-adoption. Measure 1,536 SF1, record exception if needed."
   ],
   "context": "PR #63 153c27c8, golden suite passed unchanged. Source-wheel run 48984092649 at 131072 dimensions passed SF1/10; peak RSS Linux 206.4/234.4 MiB, hosted Mac 487.2/756.5. Not published evidence. Missing hosted review (provider quota after /review); no stand-in. 0.4.4 version commit c84d1d1d is unpushed. Coordinate with #65.\n\n2026-12-15 01:47 UTC: approved reset consumed; #63 run 49434656731 job 152179778161 attempted review, Anthropic provider quota still exhausted. Do not release until #63, #65 and vector count fix (#69 merged) are integrated and reviewed.",
@@ -36,7 +35,7 @@
       "text": "Authorize one backoff reset for datagen #63 at 153c27c8d77e723249c2a83e87e50545b90b8880"
     }
   ],
-  "description": "## Problem\nParquet row groups are a fixed 122,880 rows. For Vector Search at 131,072 dimensions one row group holds gigabytes: SF 10 Parquet peaked at 4,968 MiB against a 1,024 MiB row (BenchBox #5021 evidence on 0.4.3).\n\n## Outcome\nA row group closes at 122,880 rows or at a byte cap, whichever comes first, so peak memory is bounded for wide rows; tables whose row groups stay under the cap are byte-identical to 0.4.3.\n\n## Change\n- Add a per-row-group byte cap (estimated uncompressed size) to the Parquet writers and record it in the writer identity metadata only when it binds.\n- Choose the cap so every existing golden is unchanged; document it.\n- Release as 0.4.4.\n\n## Owner decision\n2026-12-12 \"lib_rowgroup_bytes_then_measure\" (BenchBox tracker vector-search-constant-size-scale-adoption).\n\n## Guardrails\n- Library worktree under ~/Developer/worktrees/benchbox-datagen.wt-<slug>; CI builds and tests, no local cargo or maturin builds.\n- Existing golden hashes unchanged.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
+  "description": "## Problem\nParquet row groups are a fixed 122,880 rows. For Vector Search at 131,072 dimensions one row group holds gigabytes: SF 10 Parquet peaked at 4,968 MiB against a 1,024 MiB row (BenchBox #5021 evidence on 0.4.3).\n\n## Outcome\nA row group closes at 122,880 rows or at a byte cap, whichever comes first, so peak memory is bounded for wide rows; tables whose row groups stay under the cap are byte-identical to 0.4.3.\n\n## Change\n- Add a per-row-group byte cap (estimated uncompressed size) to the Parquet writers and record it in the writer identity metadata only when it binds.\n- Choose the cap so every existing golden is unchanged; document it.\n- Released by release-0-4-4.\n\n## Owner decision\n2026-12-12 \"lib_rowgroup_bytes_then_measure\" (BenchBox tracker vector-search-constant-size-scale-adoption).\n\n## Guardrails\n- Library worktree under ~/Developer/worktrees/benchbox-datagen.wt-<slug>; CI builds and tests, no local cargo or maturin builds.\n- Existing golden hashes unchanged.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
   "sessions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -92,6 +91,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "fcc36e9b5b1b487aa244a5c78d094e0d",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-15T22:33:49Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "8842d0f48f4545ffa1d2b045a8e3c9c8",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
