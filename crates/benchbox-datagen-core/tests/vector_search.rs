@@ -876,6 +876,6 @@ fn wide_vectors_are_identical_across_thread_counts_and_split_parts() {
     ));
     assert_eq!(one, four);
     let whole = option_table("vectors", 1e-2, dimensions(width));
-    assert_eq!(whole.num_rows(), 18);
+    assert_eq!(whole.num_rows(), 16);
     assert_unit_rows(&whole, "embedding", width);
 }
