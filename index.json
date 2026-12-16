@@ -148,7 +148,7 @@
       "needs": [
         "tpcdi-sf100-throughput"
       ],
-      "priority": "high",
+      "priority": "critical",
       "status": "open",
       "title": "Confirm shipped TPC-DI byte parity and released-wheel budgets"
     },

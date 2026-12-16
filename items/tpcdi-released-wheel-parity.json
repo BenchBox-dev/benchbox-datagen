@@ -26,7 +26,7 @@
       "text": "Published 0.3.0 on both hosts, source equivalence and prior profile supersede rebuilding the #43 merge. Record results in a new reviewed library change and tracker. All timing, memory, parity and eight-platform checks stand."
     }
   ],
-  "description": "Rust port shipped (#38 and #43). Verify released artifacts and missing oracle/throughput evidence, not a new port. Preserve per-scale hash evidence, no new runtime Java.\n\nSource and all prior decisions: BenchBox todo-state a29cd92dd5d187aea7033727376fc21d8970243b item datagen-lib-tpcdi-digen-port. Reuse valid receipts. No speculative reruns or gate changes.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
+  "description": "## Next step (critical)\nOnly the Mac throughput evidence of tpcdi-sf100-throughput is outstanding for this item (its acceptance 3); byte parity and the Linux budgets already stand. Close this item when that item is done, by recording the released-wheel Mac medians here; do not rerun parity.\n\nRust port shipped (#38 and #43). Verify released artifacts and missing oracle/throughput evidence, not a new port. Preserve per-scale hash evidence, no new runtime Java.\n\nSource and all prior decisions: BenchBox todo-state a29cd92dd5d187aea7033727376fc21d8970243b item datagen-lib-tpcdi-digen-port. Reuse valid receipts. No speculative reruns or gate changes.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
   "sessions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -67,6 +67,14 @@
       "op": "update",
       "op_id": "bc003dc6973841078961713f5de576f9",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b72e5567419ca2c95abecc90",
+      "at": "2026-12-16T15:05:43Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "4505a239ba814558b163fb27c9465aad",
+      "session_id": "84b0f4067190467bb13bc8d8cbab924a"
     }
   ]
 }
