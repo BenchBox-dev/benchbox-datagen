@@ -141,6 +141,13 @@
       "status": "active",
       "title": "Move the Theseus lock from 0.2.20 to 0.3.6 in steps (0.2.25, 0.2.28, 0.3.6)"
     },
+    "theseus-lock-0-3-7-20261211-deferral-1": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Decide whether to run Theseus as one local service instead of per-consumer pins"
+    },
     "tpcdi-released-wheel-parity": {
       "claim": null,
       "needs": [

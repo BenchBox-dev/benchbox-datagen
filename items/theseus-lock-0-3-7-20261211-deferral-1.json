@@ -1,0 +1,13 @@
+{
+  "description": "Promoted from deferral 1 on theseus-lock-0-3-7-20261211: Owner deferred on 2026-12-15 in favour of landing the stepped lock upgrades first. A spike would run gate/review from a container on the Mac against one PR, posting a non-required check.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e42f91de75484576c81ea1a1",
+      "at": "2026-12-16T13:55:34Z",
+      "client": "omp-coding-agent",
+      "op": "promote",
+      "op_id": "c03567b0817945cc9c7ce5bd0645ae91",
+      "session_id": "e7c01bc894554fb48b33118568df62ac"
+    }
+  ]
+}
