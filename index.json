@@ -153,15 +153,10 @@
       "title": "Confirm shipped TPC-DI byte parity and released-wheel budgets"
     },
     "tpcdi-sf100-throughput": {
-      "claim": {
-        "expires_at": "2026-12-17T15:11:09Z",
-        "generation": "7d59837622cf47d6b9b593756c84528a",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b72e5567419ca2c95abecc90"
-      },
+      "claim": null,
       "needs": [],
       "priority": "critical",
-      "status": "active",
+      "status": "done",
       "title": "Make benchbox-datagen TPC-DI generation no slower than DIGen at SF 100 on macOS arm64 and hosted Linux"
     },
     "upstream-contributions-followup": {

@@ -11,6 +11,7 @@
     "N=3 medians, native against DIGen 1.1.0 at 10 workers on the same host: native is no slower at SF 3, 10 and 100 and peak memory is within 512 MiB, 1 GiB and 10 GiB. Hosted Linux on the released 0.3.0 wheel: SF3/10/100 native 3.02/7.97/122.95 s vs DIGen 11.01/18.49/146.82 s, max RSS 176/451/4501 MiB (run 48983526157). macOS arm64: native faster at every scale (SF100 43.43/57.12 s and 50.36/57.57 s; RSS 3.5-3.8 GiB); the quiet-host start rule is waived for this row by owner decision 3 (2026-12-16).",
     "Confirmed #43 hosted SHIP and merge; source equivalence and the published 0.3.0 medians documented here."
   ],
+  "closing_note": "Closed on recorded evidence under owner decision 3 (choice dialog 2026-12-16, accept-existing): library #43 merged with hosted SHIP; golden digests unchanged; released 0.3.0 hosted Linux N=3 rows (run 48983526157) and existing macOS arm64 rows show native faster than DIGen 1.1.0 within memory budgets; quiet-host start rule waived for the macOS row only.",
   "context": "Linux N=3 published wheel 0.3.0 vs DIGen started https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983526157 . #43 source-wheel receipts are diagnostics only. Mac reserved for SSB first.\n\nPublished 0.3.0 via https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983526157 on 4 CPU Linux x86_64, N=3 per arm, DIGen 1.1.0 Zulu 8 10 workers. SF3/10/100 native medians 3.02/7.97/122.95 s vs DIGen 11.01/18.49/146.82 s, native max RSS 175.61/451.22/4501.10 MiB. Artifacts 16621655975, 16620843772, 16622160463. All three Linux rows clear; not Mac evidence. Source equivalence 12f2ad5 to v0.3.0 on TPC-DI sources, goldens and harness. #64 adds no-Java parity at all targets. Run 48983865585 macos-arm64 150662724398 passed all 12 combinations, including report; hosted Mac is not a maintainer timing run.\n\n[All eight published 0.3.0 wheels](https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983865585) matched the SHA-256 digests on PyPI and generated the DIGen golden file tree without Java. Linux x86-64 glibc and macOS arm64 passed all 12 scale/thread combinations each; the other six wheels passed SF 3 at default threads. All 30 comparisons include the normalized report. Linux budget summary 150670643837 passed.\n\nLibrary #64 merged 30c9c57f8406bd3ae5c7f2897ba74e5684e24027 after authenticated SHIP on be260780 and all required checks, including review-gate run 49033130029. All eight source wheels passed CI. Released 0.3.0 parity and Linux throughput receipts stand; quiet Mac throughput remains outstanding.",
   "decisions": [
     {
@@ -148,6 +149,15 @@
       "generation": "7d59837622cf47d6b9b593756c84528a",
       "op": "take",
       "op_id": "02e45aa749a04fd98567eedf04d7bb53",
+      "session_id": "84b0f4067190467bb13bc8d8cbab924a"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b72e5567419ca2c95abecc90",
+      "at": "2026-12-16T15:11:15Z",
+      "client": "omp-coding-agent",
+      "generation": "7d59837622cf47d6b9b593756c84528a",
+      "op": "finish",
+      "op_id": "067828b5f99449dea1e484eee4968e4e",
       "session_id": "84b0f4067190467bb13bc8d8cbab924a"
     }
   ]
