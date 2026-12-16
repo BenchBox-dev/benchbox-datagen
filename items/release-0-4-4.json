@@ -4,7 +4,7 @@
     "Released-wheel budget workflow in BenchBox passes on the 0.4.4 pin under the Linux budgets of BenchBox #5059 (strict wall and memory).",
     "TPC-H, TPC-DS and TPC-DI parity checks against goldens pass on the released wheels; no golden changes except those named by vector-search-row-size-scaling."
   ],
-  "context": "Guardrails: normal release authority and workflow only; no manual uploads; no yanks without owner approval. #63 is SHIP with all checks green at b47840adf; its D1 thread is confirmed fixed by that verdict.\n\n Acceptance 1 waits on BenchBox wheel-budget-linux-delimited-budgets (#5059).",
+  "context": "Guardrails: normal release authority and workflow only; no manual uploads; no yanks without owner approval. #63 is SHIP with all checks green at b47840adf; its D1 thread is confirmed fixed by that verdict.\n\n Acceptance 1 waits on BenchBox wheel-budget-linux-delimited-budgets (#5059).\n\n Released: PR #74 merged ec1f3fa1f8; tag v0.4.4; wheels run 49744606203 success (released-tpcdi skipped); PyPI 9 files sha256: macosx_10_12_x86_64 60b1e0fa2e15db37f29f2315cd8b5c525b280011e398cb5924363ec0f4f5f4fc, macosx_11_0_arm64 6a74d472df5b60861b2a7a03ff9729c2f4ab8d1a479268b1d85628fc23968989, manylinux_2_28_aarch64 64d6a3d024a698b5cb39ad104572c1ecc8139495313d35c09f62899465188dfc, manylinux_2_28_x86_64 e77c3c69fa65cfddbd80016541a591df17c726996c7530599adebc4ee3b96280, musllinux_1_2_aarch64 ddacc425fea409cb380fb42564de135f2cf48a65999c216e37ac35766ad634e0, musllinux_1_2_x86_64 d3cf15e9172d40258a6cc242153d490e3516681b0b6275f0b28db4724282449a, win_amd64 21ab9ea0045f55c5c18ce72c8d03af9a99f75288f1b2c4769f647d137b8f4d6a, win_arm64 e0e31ab9896833164bc3bb0e4651294524b3c304314ba2521340928905e16712, sdist aaafc9d5f984182bdc34beaa7487bdb04cedf03a4ece822fb10fb708349a1614. Remaining: BenchBox budget workflow and parity on the 0.4.4 pin (via #5021).",
   "description": "One release carrying merged #63 (Parquet row groups bounded by bytes for wide rows), #65 (replayable query draws), #69 (vector components scaled before dividing by width) and vector-search-row-size-scaling, so BenchBox moves off 0.4.3 without adopting a known-bad intermediate pin.",
   "sessions": [
     {
@@ -21,6 +21,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "885ad868227e4feb958cec6aa8d17d39",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-16T08:41:44Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "38e9e2334bf84f2c985b76706f278afb",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
