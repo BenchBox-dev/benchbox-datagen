@@ -1,3 +1,5 @@
+import json
+import os
 import sys
 from pathlib import Path
 
@@ -8,6 +10,7 @@ import benchbox_datagen
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
 
+import bench_budgets
 import synthetic_configs
 from synthetic_configs.base import SyntheticConfig
 
@@ -119,3 +122,24 @@ def test_a_budget_class_config_is_judged_against_the_class_budget(monkeypatch):
 def test_budgets_and_a_budget_class_together_are_rejected():
     with pytest.raises(ValueError, match="not both"):
         rebuilt(budget_class="tpch", budgets={(1.0, "tbl"): (1.0, 1)})
+
+
+@pytest.mark.parametrize("dimensions", [None, 131072])
+def test_budget_report_records_dimensions(monkeypatch, capsys, tmp_path, dimensions):
+    seen = []
+
+    def fake_measure(benchmark, scale, fmt, threads, workdir, dims=None):
+        seen.append(dims)
+        return {"wall_s": 0.1, "peak_rss_mib": 1.0, "bytes": 1}
+
+    argv = ["bench_budgets.py", "--benchmark", "vector_search", "--workdir", str(tmp_path), "--scales", "1", "--formats", "parquet", "--runs", "1"]
+    if dimensions is not None:
+        argv += ["--dimensions", str(dimensions)]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(bench_budgets, "measure", fake_measure)
+    monkeypatch.setattr(os, "getloadavg", lambda: (0.0, 0.0, 0.0), raising=False)
+    bench_budgets.main()
+    report = json.loads(capsys.readouterr().out)
+    assert seen == [dimensions]
+    assert report["dimensions"] == dimensions
+    assert [row["dimensions"] for row in report["results"]] == [dimensions]

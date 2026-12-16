@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 use arrow::compute::concat_batches;
-use arrow::datatypes::SchemaRef;
+use arrow::datatypes::{DataType, SchemaRef};
 use arrow::error::ArrowError;
 use arrow::record_batch::RecordBatch;
 use parquet::arrow::ArrowWriter;
@@ -26,6 +26,8 @@ use parquet::file::writer::SerializedFileWriter;
 
 pub const ROW_GROUP_ROWS: usize = 122_880;
 pub const PARQUET_WRITER_KEY: &str = "benchbox.parquet_writer";
+pub const ROW_GROUP_BYTES_KEY: &str = "benchbox.parquet_row_group_bytes";
+const VECTOR_ROW_GROUP_BYTES: usize = 128 << 20;
 
 /// Identity recorded in every Parquet file. It carries only the major version,
 /// so Parquet bytes change only when generation changes, not on every release.
@@ -215,9 +217,13 @@ impl Drop for EncodePool {
 }
 
 fn properties(compression: Compression) -> WriterProperties {
+    properties_with_rows(compression, ROW_GROUP_ROWS)
+}
+
+fn properties_with_rows(compression: Compression, max_rows: usize) -> WriterProperties {
     WriterProperties::builder()
         .set_compression(compression.parquet())
-        .set_max_row_group_row_count(Some(ROW_GROUP_ROWS))
+        .set_max_row_group_row_count(Some(max_rows))
         .set_created_by(parquet_writer_identity())
         .set_key_value_metadata(Some(vec![KeyValue::new(
             PARQUET_WRITER_KEY.to_owned(),
@@ -226,16 +232,39 @@ fn properties(compression: Compression) -> WriterProperties {
         .build()
 }
 
+/// Streams batches through one Arrow writer. Fixed-width float vectors use a lower row ceiling
+/// when their estimated uncompressed size would exceed the byte cap.
 pub struct IncrementalParquetWriter<W: Write + Send> {
     writer: ArrowWriter<W>,
     rows: u64,
+    max_rows: usize,
 }
 
 impl<W: Write + Send> IncrementalParquetWriter<W> {
     pub fn new(sink: W, schema: SchemaRef, compression: Compression) -> Result<Self, Error> {
+        let vector_bytes: usize = schema
+            .fields()
+            .iter()
+            .filter_map(|field| match field.data_type() {
+                DataType::FixedSizeList(item, width) if item.data_type() == &DataType::Float32 => {
+                    Some(*width as usize * size_of::<f32>())
+                }
+                _ => None,
+            })
+            .sum();
+        let max_rows = if vector_bytes == 0 {
+            ROW_GROUP_ROWS
+        } else {
+            (VECTOR_ROW_GROUP_BYTES / (vector_bytes + 128)).clamp(1, ROW_GROUP_ROWS)
+        };
         Ok(Self {
-            writer: ArrowWriter::try_new(sink, schema, Some(properties(compression)))?,
+            writer: ArrowWriter::try_new(
+                sink,
+                schema,
+                Some(properties_with_rows(compression, max_rows)),
+            )?,
             rows: 0,
+            max_rows,
         })
     }
 
@@ -245,7 +274,13 @@ impl<W: Write + Send> IncrementalParquetWriter<W> {
         Ok(())
     }
 
-    pub fn finish(self) -> Result<(W, u64), Error> {
+    pub fn finish(mut self) -> Result<(W, u64), Error> {
+        if self.max_rows < ROW_GROUP_ROWS && self.rows > self.max_rows as u64 {
+            self.writer.append_key_value_metadata(KeyValue::new(
+                ROW_GROUP_BYTES_KEY.to_owned(),
+                VECTOR_ROW_GROUP_BYTES.to_string(),
+            ));
+        }
         Ok((self.writer.into_inner()?, self.rows))
     }
 }
