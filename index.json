@@ -144,12 +144,17 @@
       "title": "Decide whether to run Theseus as one local service instead of per-consumer pins"
     },
     "tpcdi-released-wheel-parity": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-17T15:11:28Z",
+        "generation": "f9b8d368e2004fbaaac6d56f450381e7",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b72e5567419ca2c95abecc90"
+      },
       "needs": [
         "tpcdi-sf100-throughput"
       ],
       "priority": "critical",
-      "status": "open",
+      "status": "active",
       "title": "Confirm shipped TPC-DI byte parity and released-wheel budgets"
     },
     "tpcdi-sf100-throughput": {
