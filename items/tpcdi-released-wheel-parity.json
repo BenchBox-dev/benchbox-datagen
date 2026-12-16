@@ -11,6 +11,7 @@
     "Released wheel (all 8 platforms) generates TPC-DI with no Java (run 48983865585: Linux x86-64 glibc and macOS arm64 pass all 12 scale/thread combinations, the other six wheels SF3 at default threads; all 30 comparisons include the normalized report). Throughput: Linux N=3 rows on released 0.3.0 (run 48983526157) pass; the macOS row is settled by owner decision 3 (2026-12-16, accept-existing) through tpcdi-sf100-throughput, done.",
     "Library PR merged through the hosted review gate and the version published to PyPI."
   ],
+  "closing_note": "Closed on recorded evidence under owner decision 3 (2026-12-16, accept-existing): released 0.3.0 wheels on all eight platforms matched the DIGen golden tree without Java (run 48983865585, 30 comparisons incl. normalized report; Linux and macOS arm64 at 1, 4 and default threads), Linux throughput and memory rows pass (run 48983526157), library #64 merged after hosted SHIP, 0.3.0 published to PyPI, and the macOS throughput row is settled by decision 3 via tpcdi-sf100-throughput.",
   "context": "0.3.0 release run 47655645883 covered SF3 on five platforms. Add actual no-Java parity for the remaining two musl and Windows arm64 jobs. Existing Mac native 0.3.0 default-thread SF10 and SF100 gen-{a,b}.digests.json match 475/475 nonreport files; not performance evidence.\n\n[All eight published 0.3.0 wheels](https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983865585) matched the SHA-256 digests on PyPI and generated the DIGen golden file tree without Java. Linux x86-64 glibc and macOS arm64 passed all 12 scale/thread combinations each; the other six wheels passed SF 3 at default threads. All 30 comparisons include the normalized report. Published 0.3.0 via https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983526157 on 4 CPU Linux x86_64, N=3 per arm, DIGen 1.1.0 Zulu 8 10 workers. SF3/10/100 native medians 3.02/7.97/122.95 s vs DIGen 11.01/18.49/146.82 s, native max RSS 175.61/451.22/4501.10 MiB. Artifacts 16621655975, 16620843772, 16622160463. All three Linux rows clear; not Mac evidence. Source equivalence 12f2ad5 to v0.3.0 on TPC-DI sources, goldens and harness. #64 adds no-Java parity at all targets. Run 48983865585 macos-arm64 150662724398 passed all 12 combinations, including report; hosted Mac is not a maintainer timing run.",
   "decisions": [
     {
@@ -114,6 +115,15 @@
       "generation": "f9b8d368e2004fbaaac6d56f450381e7",
       "op": "take",
       "op_id": "9cc76c0f969c4e1d96f916f0a5359284",
+      "session_id": "84b0f4067190467bb13bc8d8cbab924a"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b72e5567419ca2c95abecc90",
+      "at": "2026-12-16T15:11:30Z",
+      "client": "omp-coding-agent",
+      "generation": "f9b8d368e2004fbaaac6d56f450381e7",
+      "op": "finish",
+      "op_id": "1d4d2fe3679d43c49907d0bce7498f5b",
       "session_id": "84b0f4067190467bb13bc8d8cbab924a"
     }
   ]
