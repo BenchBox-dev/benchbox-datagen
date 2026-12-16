@@ -5,6 +5,7 @@
     "providers.resolve('@review', anthropic excluded, load 200k) with datagen's overlay on omp 19.4.8 picks gpt-6.2-sol",
     "The PR merges through review-gate"
   ],
+  "closing_note": "Done 2026-12-16. #75 merged as 61cb064dc through review-gate (bot SHIP on head b2220a48, green required checks). Diff touched only the omp section of .github/review.yml: omp 19.4.8, build 20261207-055644-72d16a4, hashes identical to BenchBox develop. Owner Mac evidence on the merged head: 'Omp candidate check: ... pin=62bdc015... head=b2220a487169022e95feda5f3c7ff226609141f5 result=releasable' (32 PASS, 0 FAIL, Theseus 0.3.6 fixtures). providers.resolve with datagen's overlay on the omp 19.4.8 catalog: @review chain anthropic/claude-opus-5-5:medium -> openai-codex/gpt-6.2-sol:high; anthropic excluded at 200k load picks openai-codex/gpt-6.2-sol:high (window 372k); no unlisted models. Head was refreshed once from main because the first CI ran against a main with a broken vector test (fixed in b2b77d98).",
   "context": "Guardrails: commit as Joe Harris <joeharris76@gmail.com>, no agent trailers; stage explicit paths; never force-push or bypass a gate; never print a token or secret; omp 19.4.9 is red, never pin it; post an omp candidate check line only if it reports result=releasable; an owner adjudication is 'Review adjudication: WITHDRAW D<n> - <reason>' with reason <=200 chars, posted only per the recorded owner decision; resolve the threads of fixed or withdrawn findings before merging.",
   "description": "Move .github/review.yml omp from 18.20.0 to 19.4.8 (pin-only PR; same builds as BenchBox).\nDecision gate: owner candidate check for the exact head reports result=releasable before posting; re-run after any branch update.",
   "sessions": [
@@ -23,6 +24,15 @@
       "generation": "5a700abcfe8445a0b0c3f22e4e733c4b",
       "op": "take",
       "op_id": "60588e7976ba46368e20a51d9f9db82c",
+      "session_id": "e7c01bc894554fb48b33118568df62ac"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e42f91de75484576c81ea1a1",
+      "at": "2026-12-16T13:55:59Z",
+      "client": "omp-coding-agent",
+      "generation": "5a700abcfe8445a0b0c3f22e4e733c4b",
+      "op": "finish",
+      "op_id": "08df55d332aa4a3c80ed9af9f4c0cbc9",
       "session_id": "e7c01bc894554fb48b33118568df62ac"
     }
   ]

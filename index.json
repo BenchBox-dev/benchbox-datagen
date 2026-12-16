@@ -80,17 +80,12 @@
       "title": "Cluster Parquet output by z-order or Hilbert curve over several columns"
     },
     "omp-pin-19-4-8-20261211": {
-      "claim": {
-        "expires_at": "2026-12-17T13:55:48Z",
-        "generation": "5a700abcfe8445a0b0c3f22e4e733c4b",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e42f91de75484576c81ea1a1"
-      },
+      "claim": null,
       "needs": [
         "theseus-lock-0-3-7-20261211"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Pin omp 19.4.8 so the GPT-6.2 fallbacks resolve"
     },
     "parquet-row-groups-bounded-by-bytes": {
