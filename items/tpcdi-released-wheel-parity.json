@@ -2,7 +2,13 @@
   "acceptance": [
     "Every DIGen file for batches 1-3 is byte-identical at SF 3, 5, 10 and 100 (SF 100 checked once via the oracle workflow, SF 3 on every PR).",
     "Output identical at 1, 4 and default threads; digen_report.txt equal after removing volatile lines.",
-    "Released wheel (all 8 platforms) generates TPC-DI with no Java. In the first release carrying datagen-lib-tpcdi-sf100-throughput, N=3 medians on macOS arm64 (heavy-run) and hosted Linux x86_64 meet the owner rows of 2026-12-04: no slower than DIGen 1.1.0 at 10 workers on the same host at SF 3, 10 and 100, and peak memory at most 512 MiB, 1 GiB and 10 GiB.",
+    "Released wheel (all 8 platforms) generates TPC-DI with no Java (run 48983865585: Linux x86-64 glibc and macOS arm64 pass all 12 scale/thread combinations, the other six wheels SF3 at default threads; all 30 comparisons include the normalized report). Throughput: Linux N=3 rows on released 0.3.0 (run 48983526157) pass; the macOS row is settled by owner decision 3 (2026-12-16, accept-existing) through tpcdi-sf100-throughput, done.",
+    "Library PR merged through the hosted review gate and the version published to PyPI."
+  ],
+  "acceptance_met": [
+    "Every DIGen file for batches 1-3 is byte-identical at SF 3, 5, 10 and 100 (SF 100 checked once via the oracle workflow, SF 3 on every PR).",
+    "Output identical at 1, 4 and default threads; digen_report.txt equal after removing volatile lines.",
+    "Released wheel (all 8 platforms) generates TPC-DI with no Java (run 48983865585: Linux x86-64 glibc and macOS arm64 pass all 12 scale/thread combinations, the other six wheels SF3 at default threads; all 30 comparisons include the normalized report). Throughput: Linux N=3 rows on released 0.3.0 (run 48983526157) pass; the macOS row is settled by owner decision 3 (2026-12-16, accept-existing) through tpcdi-sf100-throughput, done.",
     "Library PR merged through the hosted review gate and the version published to PyPI."
   ],
   "context": "0.3.0 release run 47655645883 covered SF3 on five platforms. Add actual no-Java parity for the remaining two musl and Windows arm64 jobs. Existing Mac native 0.3.0 default-thread SF10 and SF100 gen-{a,b}.digests.json match 475/475 nonreport files; not performance evidence.\n\n[All eight published 0.3.0 wheels](https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983865585) matched the SHA-256 digests on PyPI and generated the DIGen golden file tree without Java. Linux x86-64 glibc and macOS arm64 passed all 12 scale/thread combinations each; the other six wheels passed SF 3 at default threads. All 30 comparisons include the normalized report. Published 0.3.0 via https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/48983526157 on 4 CPU Linux x86_64, N=3 per arm, DIGen 1.1.0 Zulu 8 10 workers. SF3/10/100 native medians 3.02/7.97/122.95 s vs DIGen 11.01/18.49/146.82 s, native max RSS 175.61/451.22/4501.10 MiB. Artifacts 16621655975, 16620843772, 16622160463. All three Linux rows clear; not Mac evidence. Source equivalence 12f2ad5 to v0.3.0 on TPC-DI sources, goldens and harness. #64 adds no-Java parity at all targets. Run 48983865585 macos-arm64 150662724398 passed all 12 combinations, including report; hosted Mac is not a maintainer timing run.",
@@ -35,7 +41,7 @@
       "text": "macOS throughput row settled: accept the existing macOS arm64 evidence (native faster than DIGen 1.1.0 at every measured scale, e.g. SF100 43.4/57.1 s and 50.4/57.6 s, peak memory within budget) together with the passing hosted Linux rows on the released 0.3.0 wheel (SF3/10/100 native 3.02/7.97/122.95 s vs DIGen 11.01/18.49/146.82 s; max RSS 176/451/4501 MiB). The quiet-host start rule is waived for this row only. No further macOS run is required before DIGen removal."
     }
   ],
-  "description": "## Next step (critical)\nOnly the Mac throughput evidence of tpcdi-sf100-throughput is outstanding for this item (its acceptance 3); byte parity and the Linux budgets already stand. Close this item when that item is done, by recording the released-wheel Mac medians here; do not rerun parity.\n\nRust port shipped (#38 and #43). Verify released artifacts and missing oracle/throughput evidence, not a new port. Preserve per-scale hash evidence, no new runtime Java.\n\nSource and all prior decisions: BenchBox todo-state a29cd92dd5d187aea7033727376fc21d8970243b item datagen-lib-tpcdi-digen-port. Reuse valid receipts. No speculative reruns or gate changes.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
+  "description": "## Status\nByte parity, released-wheel parity on all eight wheels, Linux budgets and PyPI publication are recorded below; the macOS throughput row is settled by owner decision 3 (2026-12-16, accept-existing) via tpcdi-sf100-throughput. No rerun.\n\nRust port shipped (#38 and #43). Verify released artifacts and missing oracle/throughput evidence, not a new port. Preserve per-scale hash evidence, no new runtime Java.\n\nSource and all prior decisions: BenchBox todo-state a29cd92dd5d187aea7033727376fc21d8970243b item datagen-lib-tpcdi-digen-port. Reuse valid receipts. No speculative reruns or gate changes.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
   "sessions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -91,6 +97,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "277e3ac7fb4f4f48a5042610383a2bae",
+      "session_id": "84b0f4067190467bb13bc8d8cbab924a"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b72e5567419ca2c95abecc90",
+      "at": "2026-12-16T15:11:25Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "92af9210c77d426396d5ebcce9cb7656",
       "session_id": "84b0f4067190467bb13bc8d8cbab924a"
     }
   ]
