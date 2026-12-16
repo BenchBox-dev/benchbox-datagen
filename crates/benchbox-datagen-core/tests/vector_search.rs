@@ -910,7 +910,7 @@ fn row_group_sizes(path: &Path) -> (Vec<usize>, Vec<i64>, bool) {
 fn wide_vectors_write_row_groups_under_the_byte_cap_with_identical_rows() {
     const CAP: i64 = 128 << 20;
     const PAGE_OVERHEAD: i64 = 16 << 20;
-    for (width, vectors) in [(131_072_usize, 976_usize), (1_048_576, 122)] {
+    for (width, vectors) in [(131_072_usize, 876_usize), (1_048_576, 105)] {
         let mut digests = Vec::new();
         for threads in [Some(1), Some(4)] {
             let dir = tempfile::tempdir().unwrap();
