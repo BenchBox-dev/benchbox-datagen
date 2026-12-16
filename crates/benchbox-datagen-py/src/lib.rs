@@ -875,6 +875,11 @@ fn tsbs_query_draw(
 }
 
 #[pyfunction]
+fn vector_search_vectors(scale_factor: f64, dimensions: usize) -> PyResult<u64> {
+    benchbox_datagen_core::vector_search_vectors(scale_factor, dimensions).map_err(value_error)
+}
+
+#[pyfunction]
 fn nyctaxi_query_draw(
     seed: u64,
     query_id: &str,
@@ -915,6 +920,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(generate_tpcds_streams, module)?)?;
     module.add_function(wrap_pyfunction!(tsbs_query_draw, module)?)?;
     module.add_function(wrap_pyfunction!(nyctaxi_query_draw, module)?)?;
+    module.add_function(wrap_pyfunction!(vector_search_vectors, module)?)?;
     module.add_function(wrap_pyfunction!(tpcds_query_order, module)?)?;
     Ok(())
 }

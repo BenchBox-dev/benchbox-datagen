@@ -47,7 +47,7 @@ pub use query_draws::{nyctaxi_query_draw, tsbs_query_draw};
 pub use query_order::tpcds_query_order;
 pub use synthetic::{
     SkewDistribution, SkewPreset, SyntheticId, TpchSkewOptions, TsbsDevopsOptions,
-    VectorSearchOptions,
+    VectorSearchOptions, vector_search_vectors,
 };
 pub use tpcds::ActiveLocations;
 pub use tpcds_obt::{OBT_TABLE_NAME, ObtFormat, TPCDS_OBT, TpcdsObtOptions};

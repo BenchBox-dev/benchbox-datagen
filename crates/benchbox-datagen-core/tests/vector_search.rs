@@ -157,15 +157,15 @@ fn row_counts_at_the_default_dimension_follow_the_legacy_scale_rules() {
 }
 
 #[test]
-fn vector_counts_scale_by_output_size_and_queries_keep_their_count() {
+fn vector_counts_scale_by_row_size_and_queries_keep_their_count() {
     let expected = [
-        (1, 128_000_000),
-        (127, 1_007_874),
+        (1, 34_599_983),
+        (127, 1_007_889),
         (128, 1_000_000),
-        (129, 992_248),
-        (1_536, 83_333),
-        (65_537, 1_953),
-        (1_048_576, 122),
+        (129, 992_219),
+        (1_536, 81_270),
+        (65_537, 1_767),
+        (1_048_576, 105),
     ];
     for (width, vectors) in expected {
         let counts = row_counts(vector_search(), 1.0, &dimensions(width)).unwrap();
@@ -206,7 +206,7 @@ fn raw_bytes_per_scale_factor_stay_within_a_quarter_across_dimensions() {
             / scale_factor
     };
     let reference = bytes(128);
-    for width in [64, 129, 1_536, 65_536, 1_048_576] {
+    for width in [1, 2, 7, 64, 129, 1_536, 65_536, 131_072, 1_048_576] {
         let ratio = bytes(width) / reference;
         assert!((0.75..=1.25).contains(&ratio), "{width}: {ratio}");
     }
@@ -458,8 +458,8 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         1,
         "tbl",
         "vectors",
-        128000,
-        "36ab3ef589f408c2d7b934aa6dd8db48a037305ce2914d6c0079876cf8213582",
+        34599,
+        "0bbfb953ebc634cd23f629bd262e1bc6e154f4a46e9e7840f24cc62090bbf512",
     ),
     (
         1,
@@ -472,8 +472,8 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         1,
         "parquet",
         "vectors",
-        128000,
-        "be6475cb996b49a3c8d2328f867dbcbc271e39123855e76739f965cfc7aab972",
+        34599,
+        "27ddeb854e532bb1b28060674eb1170800686102824842f5aa283558ce833b97",
     ),
     (
         1,
@@ -514,8 +514,8 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         1536,
         "tbl",
         "vectors",
-        83,
-        "8424e0b926ec20046be3df467bafdced424bb0b47dd2a802c10cbd61d57f40d9",
+        81,
+        "8d7cb7af6739f7ad14875265fcdc9436fad5ccfbda7d0fcd25e33821def46855",
     ),
     (
         1536,
@@ -528,8 +528,8 @@ const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
         1536,
         "parquet",
         "vectors",
-        83,
-        "5aa6f5591086f3b358b061ef3fe7bcf2db9c0311e80517c0690e4b87cb41ada8",
+        81,
+        "f4c29cc0c8f50358a84f5c0e09a1c06af422f5cdc860f31e8b73a50ab3628c90",
     ),
     (
         1536,
@@ -876,6 +876,6 @@ fn wide_vectors_are_identical_across_thread_counts_and_split_parts() {
     ));
     assert_eq!(one, four);
     let whole = option_table("vectors", 1e-2, dimensions(width));
-    assert_eq!(whole.num_rows(), 18);
+    assert_eq!(whole.num_rows(), 16);
     assert_unit_rows(&whole, "embedding", width);
 }

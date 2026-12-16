@@ -17,7 +17,7 @@ mod wide_fixture;
 
 pub use self::tpch_skew::{SkewDistribution, SkewPreset, TpchSkewOptions};
 pub use self::tsbs_devops::TsbsDevopsOptions;
-pub use self::vector_search::VectorSearchOptions;
+pub use self::vector_search::{VectorSearchOptions, vector_search_vectors};
 
 use std::fmt;
 use std::io::{self, Write};
