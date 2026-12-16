@@ -21,6 +21,11 @@ const MAX_DIMENSIONS: usize = 1_048_576;
 const SINGLE_QUERY_BLOCK_DIMENSIONS: usize = 65_536;
 const BLOCK_ROWS: u64 = 32_768;
 const CATEGORIES: u64 = 10;
+const ROW_FIXED_BYTES: f64 = 20.0;
+const MEAN_SIGNIFICANT_DIGITS: f64 = 6.0 - 1.0 / 9.0;
+const SIGN_BYTES: f64 = 0.5;
+const UNIT_VALUE_BYTES: f64 = 1.5;
+const MAGNITUDE_BREAKS: [f64; 4] = [1.0, 0.1, 0.01, 0.001];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VectorSearchOptions {
@@ -152,8 +157,10 @@ impl Generator for VectorSearch {
     }
 
     fn valid_scale(&self, scale_factor: f64, options: &GeneratorOptions) -> bool {
-        let rows = vectors_for_scale(scale_factor, options.vector_search().dimensions);
-        rows.is_finite() && (rows as u64) <= i64::MAX as u64 - BLOCK_ROWS
+        fits(vectors_for_scale(
+            scale_factor,
+            options.vector_search().dimensions,
+        ))
     }
 
     fn splittable(&self, table: &str) -> bool {
@@ -182,8 +189,56 @@ impl Generator for VectorSearch {
     }
 }
 
+fn fits(rows: f64) -> bool {
+    rows.is_finite() && (rows as u64) <= i64::MAX as u64 - BLOCK_ROWS
+}
+
+fn mean_id_digits(rows: u64) -> f64 {
+    let mut total = 0_u64;
+    let mut first = 1_u64;
+    let mut digits = 1_u64;
+    while first <= rows {
+        let last = rows.min(first * 10 - 1);
+        total += digits * (last - first + 1);
+        first *= 10;
+        digits += 1;
+    }
+    total as f64 / rows as f64
+}
+
+fn mean_float_bytes(dimensions: usize) -> f64 {
+    if dimensions == 1 {
+        return UNIT_VALUE_BYTES;
+    }
+    let spread = (dimensions as f64 / 2.0).sqrt();
+    let magnitude_steps: f64 = MAGNITUDE_BREAKS
+        .iter()
+        .map(|scale| libm::erf(scale * spread))
+        .sum();
+    SIGN_BYTES + MEAN_SIGNIFICANT_DIGITS + 1.0 + magnitude_steps
+}
+
+fn row_bytes(dimensions: usize) -> f64 {
+    let nominal_rows = (VECTORS_PER_SCALE * DEFAULT_DIMENSIONS as u64 / dimensions as u64).max(1);
+    2.0 * mean_id_digits(nominal_rows)
+        + ROW_FIXED_BYTES
+        + dimensions as f64 * (mean_float_bytes(dimensions) + 1.0)
+}
+
 fn vectors_for_scale(scale_factor: f64, dimensions: usize) -> f64 {
-    (VECTORS_PER_SCALE * DEFAULT_DIMENSIONS as u64) as f64 * scale_factor / dimensions as f64
+    let relative_row_size = row_bytes(dimensions) / row_bytes(DEFAULT_DIMENSIONS);
+    (VECTORS_PER_SCALE * DEFAULT_DIMENSIONS as u64) as f64 * scale_factor
+        / (DEFAULT_DIMENSIONS as f64 * relative_row_size)
+}
+
+pub fn vector_search_vectors(scale_factor: f64, dimensions: usize) -> Result<u64, Error> {
+    VectorSearchOptions { dimensions }.validate()?;
+    let rows = vectors_for_scale(scale_factor, dimensions);
+    if scale_factor > 0.0 && fits(rows) {
+        Ok(row_count("vectors", scale_factor, dimensions))
+    } else {
+        Err(Error::InvalidScaleFactor(scale_factor))
+    }
 }
 
 fn row_count(table: &str, scale_factor: f64, dimensions: usize) -> u64 {
@@ -351,5 +406,34 @@ mod tests {
         }
         let kurtosis = moment / 2_000.0 * DEFAULT_DIMENSIONS as f64 / 3.0;
         assert!((kurtosis - 1.0).abs() < 0.05, "{kurtosis}");
+    }
+
+    #[test]
+    fn counts_follow_the_modeled_row_size() {
+        let expected = [
+            (1, 345_999, 34_599_983),
+            (2, 246_705, 24_670_513),
+            (7, 131_399, 13_139_901),
+            (128, 10_000, 1_000_000),
+            (1_536, 812, 81_270),
+            (65_536, 17, 1_767),
+            (131_072, 8, 876),
+        ];
+        for (dimensions, small, full) in expected {
+            assert_eq!(vector_search_vectors(0.01, dimensions).unwrap(), small);
+            assert_eq!(vector_search_vectors(1.0, dimensions).unwrap(), full);
+        }
+    }
+
+    #[test]
+    fn counts_reject_overflow_and_invalid_inputs() {
+        for scale_factor in [1e300, 1e18, f64::INFINITY, f64::NAN, 0.0, -1.0] {
+            assert!(
+                vector_search_vectors(scale_factor, 1).is_err(),
+                "{scale_factor}"
+            );
+        }
+        assert!(vector_search_vectors(1.0, 0).is_err());
+        assert!(vector_search_vectors(1.0, MAX_DIMENSIONS + 1).is_err());
     }
 }
