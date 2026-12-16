@@ -39,6 +39,9 @@ concurrency:
 
 jobs:
   verdict:
+    # Only the policy's consumer.attesters may start or steer a review by comment.
+    # tools/check_review_pins.py keeps this list equal to that one.
+    if: ${{ github.event_name != 'issue_comment' || contains(fromJSON('["joeharris76"]'), github.event.comment.user.login) }}
     permissions:
       actions: write
       contents: read
