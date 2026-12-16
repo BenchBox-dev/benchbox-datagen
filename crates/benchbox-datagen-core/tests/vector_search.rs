@@ -206,7 +206,7 @@ fn raw_bytes_per_scale_factor_stay_within_a_quarter_across_dimensions() {
             / scale_factor
     };
     let reference = bytes(128);
-    for width in [64, 129, 1_536, 65_536, 1_048_576] {
+    for width in [1, 2, 7, 64, 129, 1_536, 65_536, 131_072, 1_048_576] {
         let ratio = bytes(width) / reference;
         assert!((0.75..=1.25).contains(&ratio), "{width}: {ratio}");
     }

@@ -5,7 +5,7 @@ from typing import Literal, final, overload
 
 Compression = dict[str, str | int]
 Options = dict[str, bool | float | int | str | datetime]
-"""Per-benchmark options. For vector_search, scale_factor means about 1 GB of raw delimited output
+"""Per-benchmark options. For vector_search, scale_factor means about 1.34 GB of raw delimited output
 per SF at any `dimensions`: the vectors count divides 1_000_000 * scale_factor by the modeled row
 size at `dimensions` relative to 128 (see vector_search_vectors); the 100-row vector_queries table
 keeps its count."""

@@ -426,18 +426,6 @@ mod tests {
     }
 
     #[test]
-    fn modeled_output_size_is_within_a_quarter_of_the_default_width() {
-        let size = |dimensions| {
-            vector_search_vectors(1.0, dimensions).unwrap() as f64 * row_bytes(dimensions)
-        };
-        let reference = size(DEFAULT_DIMENSIONS);
-        for dimensions in [1, 2, 7, 64, 129, 1_536, 65_536, 131_072, MAX_DIMENSIONS] {
-            let ratio = size(dimensions) / reference;
-            assert!((0.75..=1.25).contains(&ratio), "{dimensions}: {ratio}");
-        }
-    }
-
-    #[test]
     fn counts_reject_overflow_and_invalid_inputs() {
         for scale_factor in [1e300, 1e18, f64::INFINITY, f64::NAN, 0.0, -1.0] {
             assert!(
