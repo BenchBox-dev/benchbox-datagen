@@ -24,6 +24,15 @@
       "session": "62603c62b3044e9182c158e73b049fe0",
       "source": "Owner choice dialog 2026-12-12: released",
       "text": "Published 0.3.0 on both hosts, source equivalence and prior profile supersede rebuilding the #43 merge. Record results in a new reviewed library change and tracker. All timing, memory, parity and eight-platform checks stand."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b72e5567419ca2c95abecc90",
+      "id": 3,
+      "kind": "decision",
+      "recorded_at": "2026-12-16T15:10:17Z",
+      "session": "84b0f4067190467bb13bc8d8cbab924a",
+      "source": "Owner, choice dialog 2026-12-16 (macOS throughput gate before DIGen removal), answer \"accept-existing\"",
+      "text": "macOS throughput row settled: accept the existing macOS arm64 evidence (native faster than DIGen 1.1.0 at every measured scale, e.g. SF100 43.4/57.1 s and 50.4/57.6 s, peak memory within budget) together with the passing hosted Linux rows on the released 0.3.0 wheel (SF3/10/100 native 3.02/7.97/122.95 s vs DIGen 11.01/18.49/146.82 s; max RSS 176/451/4501 MiB). The quiet-host start rule is waived for this row only. No further macOS run is required before DIGen removal."
     }
   ],
   "description": "## Next step (critical)\nOnly the Mac throughput evidence of tpcdi-sf100-throughput is outstanding for this item (its acceptance 3); byte parity and the Linux budgets already stand. Close this item when that item is done, by recording the released-wheel Mac medians here; do not rerun parity.\n\nRust port shipped (#38 and #43). Verify released artifacts and missing oracle/throughput evidence, not a new port. Preserve per-scale hash evidence, no new runtime Java.\n\nSource and all prior decisions: BenchBox todo-state a29cd92dd5d187aea7033727376fc21d8970243b item datagen-lib-tpcdi-digen-port. Reuse valid receipts. No speculative reruns or gate changes.\nGuardrails: Library worktree only. CI builds/tests; no local cargo, maturin or uv run. Keep independent goldens and licensing. Require essential CI and genuine current hosted review before merge; publish only approved 0.x releases.",
@@ -74,6 +83,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "4505a239ba814558b163fb27c9465aad",
+      "session_id": "84b0f4067190467bb13bc8d8cbab924a"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b72e5567419ca2c95abecc90",
+      "at": "2026-12-16T15:10:17Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "277e3ac7fb4f4f48a5042610383a2bae",
       "session_id": "84b0f4067190467bb13bc8d8cbab924a"
     }
   ]
