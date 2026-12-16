@@ -4,6 +4,7 @@
     "The guidance states the lock trust accurately, including owner rulings",
     "The PR merges through review-gate; lock-trust findings handled per the decision gate; no finding other than a lock-trust finding is withdrawn"
   ],
+  "closing_note": "Done 2026-12-16 in three steps, each merged through review-gate with a fresh reviewer SHIP and green required checks: #70 (0.2.20->0.2.25, 1f62f4f7), #71 (0.2.25->0.2.28 plus tools/check_theseus_range.py in the required review pins job, gate_login, verdict-caller attester restriction and fork guard; 06dc941), #73 (0.2.28->0.3.6 lock-only, merge 69fd3435). Lock and both callers name a70127869fede634e4942d3292038e742f21750b (source_sha256 a5e5d888..., delta 73051f62..., wheel ccec2181...). Range check: all 22 first-parent Theseus commits 0.2.28->0.3.6 merged through Theseus review-gate. 0.3.7 skipped deliberately. The owner's deferred service decision was promoted to its own item.",
   "context": "Guardrails: commit as Joe Harris <joeharris76@gmail.com>, no agent trailers; stage explicit paths; never force-push or bypass a gate; never print a token or secret; omp 19.4.9 is red, never pin it; post an omp candidate check line only if it reports result=releasable; an owner adjudication is 'Review adjudication: WITHDRAW D<n> - <reason>' with reason <=200 chars, posted only per the recorded owner decision; resolve the threads of fixed or withdrawn findings before merging.\n\nOwner decision 2026-12-11: lock 0.3.7 now even though BenchBox core will move to a coming Theseus 0.3.8 (BenchBox #4979 closed). It unblocks the omp 19.4.8 pin and the GPT-6.2 fallbacks; move to 0.3.8 later with BenchBox.\n\n2026-12-15: #68 proposes the owner trust policy separately against main. Both guidance readers accepted it. Verified 48/48 upstream first-parent merge trees and Theseus App SHIP statuses by merge. #58 at 7cb8695a passes 0.2.20 source/delta, both wheel hashes and source/RECORD, actionlint and caller-pin checks, but its exact-head SHIP was carried after withdrawals: 0.2.20 rejects it. Do not use the older dispute/adjudication recipe or rerun unchanged. After #68 merges, integrate the base and require a fresh exact-head promotion record, green gate and required checks. Stop on rejection. Against 19.4.8, the current datagen overlay and named served list resolve @review at 200k with Anthropic excluded to GPT-6.2 Sol; the actual client remains 18.20.0.\n\nDatagen #68 f3aa02cc97: CI run 49426533727 and review pins passed. Review 6342412896 returned NOT REVIEWED YET (Anthropic quota); the automatic sweep owns retry. This is not a policy rejection. Wait for a real verdict and green review-gate on #68 before advancing #58. No consumer pin or gateway deployment changed.\n\n2026-12-15: Retargeted. The 0.2.20 gate refuses verdicts carried after owner rulings (removed in 0.2.26), and 0.3.7 adds #165/#168, which installed reviewers reject. Follow BenchBox's path: 0.2.25 (#70, supersedes #58), then 0.2.28 with gate_login, then 0.3.6. 0.3.6 already supports the omp 19.4.8 pin (BenchBox runs both). #68 closed (unneeded; had committed diff markers).",
   "deferrals": [
     {
@@ -117,6 +118,15 @@
       "client": "omp-coding-agent",
       "op": "promote",
       "op_id": "c03567b0817945cc9c7ce5bd0645ae91",
+      "session_id": "e7c01bc894554fb48b33118568df62ac"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e42f91de75484576c81ea1a1",
+      "at": "2026-12-16T13:55:37Z",
+      "client": "omp-coding-agent",
+      "generation": "049662dd76d944db8c436289224f8da5",
+      "op": "finish",
+      "op_id": "d13e1645e39047ce9ae585b9168e1704",
       "session_id": "e7c01bc894554fb48b33118568df62ac"
     }
   ]
