@@ -14,6 +14,12 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Check the theseus pin is one commit
         run: python3 tools/check_review_pins.py
+      - name: Check every Theseus commit the lock adopts passed Theseus's review gate
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/check_theseus_range.py

@@ -3,7 +3,8 @@
 
 Asserts that each ``uses: joeharris76/theseus/...@<sha>`` equals the
 ``theseus_ref`` input of the same file and the workflow and source pins of
-``.github/theseus-lock.json``.
+``.github/theseus-lock.json``, and that the comment authors the verdict caller
+accepts are exactly the policy's ``consumer.attesters``.
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ SHA = re.compile(r"[0-9a-f]{40}")
 USES = re.compile(r"^\s*uses:\s*joeharris76/theseus/\S+@(\S+)\s*$", re.MULTILINE)
 REF = re.compile(r"^\s*theseus_ref:\s*(\S+)\s*$", re.MULTILINE)
 ANY_THESEUS = re.compile(r"joeharris76/theseus/\S*@", re.MULTILINE)
+COMMENTERS = re.compile(r"contains\(fromJSON\('(\[[^']*\])'\), github\.event\.comment\.user\.login\)")
+ATTESTERS = re.compile(r"^  attesters:\n((?:    - \S+\n)+)", re.MULTILINE)
 
 
 def check(root: Path) -> list[str]:
@@ -42,6 +45,11 @@ def check(root: Path) -> list[str]:
             errors.append(f"{name}: unexpected extra theseus reference")
         if not (uses[0] == refs[0] == workflow_sha):
             errors.append(f"{name}: uses {uses[0]} / theseus_ref {refs[0]} / lock {workflow_sha} differ")
+    policy = ATTESTERS.search((root / ".github" / "review.yml").read_text(encoding="utf-8"))
+    attesters = sorted(line.strip()[2:] for line in policy.group(1).splitlines()) if policy else []
+    commenters = COMMENTERS.findall((root / ".github" / "workflows" / "review-verdict.yml").read_text(encoding="utf-8"))
+    if len(commenters) != 1 or sorted(json.loads(commenters[0])) != attesters or not attesters:
+        errors.append(f"review-verdict.yml: comment authors {commenters} != consumer.attesters {attesters}")
     return errors
 
 
