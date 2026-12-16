@@ -174,15 +174,10 @@
       "title": "Scale Vector Search by output size instead of vector count"
     },
     "vector-search-row-size-scaling": {
-      "claim": {
-        "expires_at": "2026-12-17T21:15:11Z",
-        "generation": "08d89565089a4b6795aef6b87103c3fb",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Scale Vector Search row count by modeled row size so every width has similar output size"
     }
   },

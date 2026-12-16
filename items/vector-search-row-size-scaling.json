@@ -6,6 +6,7 @@
     "New goldens re-recorded only for widths whose counts change; the change log names them.",
     "Python binding exposes the same count function BenchBox uses, so BenchBox validates against the library rather than a duplicated formula."
   ],
+  "closing_note": "Library PR #72 merged as c775d5f0b (wide row-group test counts fixed in #76), released in 0.4.4. Width 128 output unchanged (goldens unchanged; BenchBox SF1 width-128 delimited 1,341,069,479 bytes on both 0.4.3 and 0.4.4). Measured SF1 delimited bytes on the released 0.4.4 wheel, BenchBox run 49896986180 (hosted ubuntu, Intel 6975P): width 1 1,309,879,575; 2 1,332,458,953; 7 1,333,434,433; 128 1,341,069,479; 1536 1,342,847,031, all within 3% of width 128. Parquet: 0.42, 0.60, 0.59, 0.53, 0.50 GB. Width 131072 cannot run natively through BenchBox until the 65,536 cap lifts (native-vector-byte-cap-adoption); its count is fixed by the unit test (876 at SF1) and library CI's real-output test at SF 0.05 keeps widths 1 to 1,048,576 within +/-25% (run 49705681700). Re-recorded goldens: width 1 and 1536 vectors option goldens, tbl and parquet. Python exposes vector_search_vectors, which BenchBox now uses (BenchBox #5021, 97f5ce9cab).",
   "context": "Guardrails: do not change other benchmarks, seeds or default output bytes; no budget edits; one PR; local cargo is unavailable, rely on CI. Gate: if no deterministic model meets the +/-25% band at all widths, stop and bring the measured table to the owner before choosing a different target.",
   "description": "Owner decision vector_size_equal_per_width (2026-12-15, recorded on BenchBox vector-search-constant-size-scale-adoption). The current count, 1,000,000 x 128 / dimensions x SF, holds the embedding payload constant but ignores the id and category columns, so narrow widths are 3-4x larger (0.4.3 SF1 delimited: 4.96 GB at width 1, 1.34 GB at 128). Change the vectors count to floor(SF x R128 / R(d)), with R(d) a deterministic per-width row-size model (id, embedding at d floats, category) calibrated so delimited output at every width is within the size band of width 128. R is a pure function of width, never of generated data. vector_queries stays 100.",
   "sessions": [
@@ -24,6 +25,15 @@
       "generation": "08d89565089a4b6795aef6b87103c3fb",
       "op": "take",
       "op_id": "ad2b4df5854b4e19a5140a0447554d87",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-16T21:15:14Z",
+      "client": "omp-coding-agent",
+      "generation": "08d89565089a4b6795aef6b87103c3fb",
+      "op": "finish",
+      "op_id": "71aa32797eb3488b890a9a60d2a2a111",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
