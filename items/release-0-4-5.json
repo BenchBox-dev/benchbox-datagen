@@ -5,6 +5,17 @@
     "Gate: if any contract id differs from the 0.4.4-golden computation, stop and ask the owner before tagging.",
     "Closing note tells BenchBox datagen-output-contract-adoption it can be unblocked (cross-tracker edge)."
   ],
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-17T03:17:00Z",
+      "session": "62603c62b3044e9182c158e73b049fe0",
+      "source": "owner, choice dialog 2026-12-17",
+      "text": "Publishing 0.4.5 is pre-approved (library 0.x releases publish without asking); it must not change any existing case digest."
+    }
+  ],
   "description": "Ship output_contract so BenchBox can key on it. Output is byte-identical to 0.4.4, so every contract id must equal the id computed on 0.4.4 goldens.",
   "sessions": [
     {
@@ -21,6 +32,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "3a68cbbc6964444c994f11748298c555",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-17T03:17:00Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "94f088b5c7c54903a3f81e8b3f41956e",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
