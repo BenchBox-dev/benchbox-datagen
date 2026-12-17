@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "Tag v0.4.5 on main; wheels workflow publishes 9 PyPI files; hashes recorded in the closing note.",
+    "Released-wheel TPC-DI verification (wheels.yml workflow_dispatch wheel_version=0.4.5) passes on all 8 platforms; Docker Hub 429s are rerun, not waived.",
+    "Gate: if any contract id differs from the 0.4.4-golden computation, stop and ask the owner before tagging."
+  ],
+  "description": "Ship output_contract so BenchBox can key on it. Output is byte-identical to 0.4.4, so every contract id must equal the id computed on 0.4.4 goldens.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-17T01:51:39Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "c02191ddfacd4c7788fbe1dbe7e2e89d",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    }
+  ]
+}
