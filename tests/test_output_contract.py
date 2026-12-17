@@ -1,0 +1,161 @@
+import hashlib
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+import benchbox_datagen
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
+
+import output_contracts
+import synthetic_configs
+
+BENCHMARKS = {"tpch", "tpcds", "tpcdi", "tpcds_obt", *synthetic_configs.names()}
+
+
+def sha256_of(manifest: dict[str, str]) -> str:
+    return hashlib.sha256("".join(f"{case}\t{digest}\n" for case, digest in sorted(manifest.items())).encode()).hexdigest()
+
+
+def test_exported_manifests_match_the_committed_digests():
+    entries = output_contracts.golden_entries()
+    assert {name: benchbox_datagen.output_contract_manifest(name) for name in entries} == entries
+
+
+def test_the_exported_id_is_the_hash_of_the_manifest():
+    for name, manifest in output_contracts.golden_entries().items():
+        assert benchbox_datagen.output_contract(name) == sha256_of(manifest)
+    assert benchbox_datagen.output_contracts() == output_contracts.contract_ids()
+
+
+def test_the_committed_manifest_is_current():
+    expected = output_contracts.manifest_text(output_contracts.golden_entries())
+    assert output_contracts.MANIFEST.read_text(encoding="utf-8") == expected
+    ids = output_contracts.ids_text(output_contracts.golden_entries())
+    assert output_contracts.IDS.read_text(encoding="utf-8") == ids
+
+
+def test_every_benchmark_has_a_distinct_sha256_id():
+    ids = benchbox_datagen.output_contracts()
+    assert set(ids) == BENCHMARKS
+    assert all(re.fullmatch(r"[0-9a-f]{64}", value) for value in ids.values())
+    assert len(set(ids.values())) == len(ids)
+
+
+@pytest.mark.parametrize("name", sorted(BENCHMARKS))
+def test_the_lookups_agree_and_ignore_case(name):
+    assert benchbox_datagen.output_contract(name) == benchbox_datagen.output_contracts()[name]
+    assert benchbox_datagen.output_contract(name.upper()) == benchbox_datagen.output_contract(name)
+    assert benchbox_datagen.output_contract_manifest(name.upper()) == benchbox_datagen.output_contract_manifest(name)
+
+
+@pytest.mark.parametrize("function", ["output_contract", "output_contract_manifest"])
+@pytest.mark.parametrize("name", ["nosuch", "", "tpc-h"])
+def test_unknown_benchmark_is_rejected(function, name):
+    with pytest.raises(ValueError, match="unknown benchmark"):
+        getattr(benchbox_datagen, function)(name)
+
+
+def test_every_committed_json_file_feeds_the_contracts():
+    output_contracts.golden_entries()
+    output_contracts.released()
+    data = output_contracts.DATA
+    committed = {str(path.relative_to(data)).replace("\\", "/") for path in data.rglob("*.json")}
+    assert committed == output_contracts.READ
+
+
+def test_adding_a_case_leaves_every_existing_digest_unchanged():
+    entries = output_contracts.golden_entries()
+    before = {case: digest for case, digest in entries["ssb"].items()}
+    grown = {**entries, "ssb": {**entries["ssb"], "golden/tbl/10/lineorder": "f" * 64}}
+    assert {case: digest for case, digest in grown["ssb"].items() if case in before} == before
+    found = output_contracts.diff_manifests(before, grown["ssb"])
+    assert found == {"changed": [], "removed": [], "added": ["golden/tbl/10/lineorder"]}
+    assert output_contracts.contract_ids(grown)["ssb"] != output_contracts.contract_ids(entries)["ssb"]
+    assert output_contracts.contract_ids(grown)["tpch"] == output_contracts.contract_ids(entries)["tpch"]
+
+
+def test_changing_or_removing_a_case_is_detectable():
+    manifest = benchbox_datagen.output_contract_manifest("ssb")
+    case, other = sorted(manifest)[:2]
+    changed = {**manifest, case: hashlib.sha256(manifest[case].encode()).hexdigest()}
+    assert output_contracts.diff_manifests(manifest, changed)["changed"] == [case]
+    removed = {key: value for key, value in manifest.items() if key != other}
+    assert output_contracts.diff_manifests(manifest, removed)["removed"] == [other]
+    assert sha256_of(changed) != sha256_of(manifest) != sha256_of(removed)
+
+
+def test_changing_one_digest_changes_only_that_benchmarks_id():
+    entries = output_contracts.golden_entries()
+    before = output_contracts.contract_ids(entries)
+    name, key = "ssb", next(iter(entries["ssb"]))
+    entries["ssb"][key] = hashlib.sha256(entries["ssb"][key].encode()).hexdigest()
+    after = output_contracts.contract_ids(entries)
+    assert {benchmark for benchmark in before if before[benchmark] != after[benchmark]} == {name}
+
+
+def test_released_manifests_are_exposed():
+    released = benchbox_datagen.released_output_contracts()
+    assert released == output_contracts.released()
+    assert released
+    for manifests in released.values():
+        assert set(manifests) <= BENCHMARKS
+        assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for cases in manifests.values() for digest in cases.values())
+
+
+def test_the_exported_manifests_only_add_to_the_baseline_release():
+    tags = output_contracts.release_tags()
+    version = benchbox_datagen.__version__
+    baseline = output_contracts.baseline_version(tags, version, set(output_contracts.released()))
+    if baseline is None:
+        pytest.skip("no release tags are fetched; the release guards enforce the rule")
+    assert baseline in output_contracts.released()
+    assert not output_contracts.patch_violations(output_contracts.exported_manifests(), output_contracts.released()[baseline])
+
+
+def test_the_baseline_is_the_latest_tag_of_the_minor_series_at_or_below_the_version():
+    tags = ["v0.3.9", "v0.4.0", "v0.4.3", "v0.4.4", "v0.5.0"]
+    assert output_contracts.baseline_version(tags, "0.4.5", set()) == "0.4.4"
+    assert output_contracts.baseline_version(tags, "0.4.4", {"0.4.4"}) == "0.4.4"
+    assert output_contracts.baseline_version(tags, "0.4.4", set()) == "0.4.3"
+    assert output_contracts.baseline_version(tags, "0.6.0", set()) is None
+    assert output_contracts.baseline_version(tags + ["v0.4.5"], "0.4.6", set()) == "0.4.5"
+    assert output_contracts.baseline_version(tags, "0.4.5", {"0.4.4", "0.5.0"}) == "0.4.4"
+
+
+def test_prerelease_tags_are_not_release_tags():
+    assert output_contracts.version_key("0.4.5rc1") == (0, 4, 5)
+    assert output_contracts.RELEASE_TAG.fullmatch("v0.4.5")
+    assert not output_contracts.RELEASE_TAG.fullmatch("v0.4.5rc1")
+
+
+def test_a_changed_released_version_breaks_the_append_only_rule():
+    previous = {"0.4.3": {"ssb": {"a": "1" * 64}}, "0.4.4": {"ssb": {"a": "2" * 64}}}
+    assert output_contracts.changed_released_versions(previous, {**previous, "0.4.5": {"ssb": {"a": "3" * 64}}}) == []
+    assert output_contracts.changed_released_versions(previous, {**previous, "0.4.4": {"ssb": {"a": "9" * 64}}}) == ["0.4.4"]
+    assert output_contracts.changed_released_versions(previous, {"0.4.3": previous["0.4.3"]}) == ["0.4.4"]
+
+
+def test_a_changed_or_removed_case_is_a_patch_violation():
+    entries = output_contracts.golden_entries()
+    previous = {name: dict(goldens) for name, goldens in entries.items()}
+    assert not output_contracts.patch_violations(entries, previous)
+    grown = {**entries, "ssb": {**entries["ssb"], "golden/new": "e" * 64}}
+    assert not output_contracts.patch_violations(grown, previous)
+    case = next(iter(entries["ssb"]))
+    changed = {**entries, "ssb": {**entries["ssb"], case: "d" * 64}}
+    assert output_contracts.patch_violations(changed, previous) == {"ssb": {"changed": [case], "removed": []}}
+    removed = {**entries, "ssb": {key: value for key, value in entries["ssb"].items() if key != case}}
+    assert output_contracts.patch_violations(removed, previous) == {"ssb": {"changed": [], "removed": [case]}}
+    assert output_contracts.patch_violations({}, previous).keys() == previous.keys()
+
+
+def test_the_manifest_regenerates_at_a_tag():
+    tags = output_contracts.release_tags()
+    if "v0.4.4" not in tags:
+        pytest.skip("v0.4.4 is not fetched")
+    entries = output_contracts.entries_at_tag("v0.4.4")
+    assert set(entries) == BENCHMARKS
+    assert all(entries[name] for name in BENCHMARKS)

@@ -5,6 +5,7 @@ mod dsqgen;
 mod generate;
 mod options;
 mod output;
+mod output_contract;
 mod pipeline;
 mod qgen;
 mod query_draws;
@@ -41,6 +42,10 @@ pub use options::GeneratorOptions;
 pub use output::{
     FileStats, Format, OutputRequest, write_benchmark, write_benchmark_cancellable,
     write_tables_cancellable,
+};
+pub use output_contract::{
+    ReleasedContracts, output_contract, output_contract_manifest, output_contracts,
+    released_output_contracts,
 };
 pub use qgen::{GeneratedQuery, QgenError, QueryRequest, generate_query};
 pub use query_draws::{nyctaxi_query_draw, tsbs_query_draw};

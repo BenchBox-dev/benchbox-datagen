@@ -24,6 +24,15 @@ def test_wheels_workflow_verifies_no_pyarrow_targets_and_dist_notices():
     assert "tools/verify_wheel_no_pyarrow.py --dist dist/*.whl --data-dir tests/data" in text
 
 
+def test_publish_is_gated_on_the_output_contract_guards_and_the_full_tpcdi_goldens():
+    text = (WORKFLOWS / "wheels.yml").read_text(encoding="utf-8")
+    publish = text.split("\n  publish:\n", 1)[1]
+    assert "needs: [build, sdist, output-contract-guard, tpcdi-goldens]" in publish
+    assert publish.count("tools/output_contracts.py --check-patch") == 1
+    assert publish.count("tools/output_contracts.py --check-append-only") == 1
+    assert "tools/verify_tpcdi_wheel.py --full" in text.split("\n  tpcdi-goldens:\n", 1)[1].split("\n  publish:\n", 1)[0]
+
+
 def test_tpcdi_oracle_workflow_is_dispatch_only():
     text = (WORKFLOWS / "tpcdi-oracle.yml").read_text(encoding="utf-8")
     on_block = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]

@@ -78,6 +78,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           repository: BenchBox-dev/benchbox
@@ -101,3 +103,9 @@ jobs:
       - run: uv pip install "maturin>=1.16,<2" pyarrow pytest duckdb
       - run: uv run --no-project maturin develop --release --locked
       - run: uv run --no-project pytest tests
+      - name: The embedded output contract manifests are current
+        if: matrix.os == 'ubuntu-latest'
+        run: python3 tools/output_contracts.py --check
+      - name: The recorded released manifests match the goldens at their tags
+        if: matrix.os == 'ubuntu-latest'
+        run: python3 tools/output_contracts.py --check-released
