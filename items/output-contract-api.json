@@ -60,6 +60,16 @@
       "session": "aa9cfb24c8d14bd5a4bb295c9ab68bc4",
       "source": "owner, choice dialog 2026-12-17 (manifest_review=standin)",
       "text": "Owner stand-in review for #77 and #78 only (the generated contracts/output_contracts.txt and tests/data/released_output_contracts.json exceed the reviewer's read-every-hunk limit); no review-exemption policy change. #77 adds required --check and --check-released steps so CI attests both files."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5fd2cee92776c58addcc593d",
+      "answers": 5,
+      "id": 7,
+      "kind": "decision",
+      "recorded_at": "2026-12-17T20:33:01Z",
+      "session": "eea1a54023bb4b42bada42fb5e5561ea",
+      "source": "Owner choice dialogs 2026-12-17 ~21:00 UTC (theseus-cwd session: 'now: standin', 'theseus: inert'; relayed independently by TPCGEN session 41346)",
+      "text": "No policy change and no exemption. The owner will post stand-in reviews for #77 and #78 only. #77 adds tools/output_contracts.py --check and --check-released to the required python (ubuntu-latest) job, so CI attests both files. The general fix is a Theseus change so that declared inert/data files are not read line by line (tracked in the Theseus tracker)."
     }
   ],
   "description": "Owner decisions 2026-12-17: per-benchmark output contracts; additive manifest; patch releases never change contracts. Export output_contract_manifest(benchmark) -> {case: digest} over that benchmark's frozen goldens (data digests, Arrow schemas, row-count gates, query-text and query-draw digests), output_contract(benchmark) as the hash of the manifest (display only), and released_output_contracts() giving the manifests computed from the goldens at tags v0.4.0-v0.4.4. In flight as library PR #77.",
@@ -127,6 +137,14 @@
       "op": "decide",
       "op_id": "d8fa3411519f44dfb708dd28e21fd34f",
       "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5fd2cee92776c58addcc593d",
+      "at": "2026-12-17T20:33:01Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "94174562772949eab034cfcf30d3b703",
+      "session_id": "eea1a54023bb4b42bada42fb5e5561ea"
     }
   ]
 }
