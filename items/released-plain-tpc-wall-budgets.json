@@ -40,6 +40,15 @@
       "session": "62603c62b3044e9182c158e73b049fe0",
       "source": "owner, choice dialog 2026-12-16 (linux_table_1_25x)",
       "text": "Hosted Linux Vector Search budgets: about 1.25x the worst accepted hosted run (BenchBox run 49896986180, 0.4.4): SF1 10 s delimited / 8 s Parquet, SF10 95 s / 80 s, strict on Linux; macOS budgets and memory unchanged."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "id": 5,
+      "kind": "decision",
+      "recorded_at": "2026-12-17T01:51:00Z",
+      "session": "62603c62b3044e9182c158e73b049fe0",
+      "source": "owner, choice dialog 2026-12-17",
+      "text": "Datagen version brittleness: adopt per-benchmark output contracts. The library exports an output contract id per benchmark, computed as a hash of that benchmark's frozen golden digests and query text and checked by library CI; BenchBox keys references, identity hashes, caches and verified lists on it, keeps the package version as provenance only, and pins benchbox-datagen>=0.4.x,<0.5 once contracts land. Unknown contracts fail with an explicit error for that benchmark."
     }
   ],
   "description": "Diagnose repeated real misses on BenchBox #5036 runs 48983258936 and 49016535692 using the released wheel. Follow the published ADR Linux wall-only rule before changing the library: a same-runner win clears that default without an absolute pass. Do not alter the reported result, hardware classes, thread defaults, budgets, parity, or required checks.",
@@ -118,6 +127,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "b8b736048ac4447b941b543e0650d0aa",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-17T01:51:01Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "8228c5e26f5f4d368407815d5cc07786",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
