@@ -175,6 +175,13 @@
       "status": "done",
       "title": "Make benchbox-datagen TPC-DI generation no slower than DIGen at SF 100 on macOS arm64 and hosted Linux"
     },
+    "tpcds-part-output": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Write TPC-DS delimited output in parts"
+    },
     "upstream-contributions-followup": {
       "claim": null,
       "needs": [],

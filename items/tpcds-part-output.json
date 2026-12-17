@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "write_tables(tpcds, parts=N, format=tbl) writes N parts for large tables; concatenation equals the single-file golden at SF 0.01 and 1 (tests).",
+    "Existing contract case digests unchanged; new part cases added to the manifest.",
+    "Released in a library version BenchBox can adopt within the range pin."
+  ],
+  "description": "benchbox-datagen 0.4.4 ignores the parts setting for TPC-DS (checked at SF 0.01 and 1 by BenchBox #5098), so native TPC-DS delimited tables are single files while legacy dsdgen wrote parallel parts. Add part output for TPC-DS large tables with the same naming BenchBox uses for TPC-H (name.dat.N), byte-identical content when parts are concatenated in order. Under the patch rule this does not change any existing contract case (single-part output unchanged); new part cases are additive.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-17T03:18:52Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "f9d0b8564fff4d8c868f2d8798544d36",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    }
+  ]
+}
