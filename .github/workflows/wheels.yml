@@ -196,6 +196,7 @@ jobs:
           .guard/bin/python -m pip install --quiet --no-deps dist/*.whl
           .guard/bin/python tools/output_contracts.py --check-patch
           .guard/bin/python tools/output_contracts.py --check-append-only
+          .guard/bin/python tools/output_contracts.py --check-released
 
   tpcdi-goldens:
     if: github.event_name != 'workflow_dispatch'
