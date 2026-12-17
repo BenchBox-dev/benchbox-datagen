@@ -34,6 +34,15 @@
       "session": "aa9cfb24c8d14bd5a4bb295c9ab68bc4",
       "source": "owner, choice dialog 2026-12-17",
       "text": "Split #77: the API, CI digest guard and tests in one PR with full review; the generated released-version manifests (v0.4.0-v0.4.4) in a second data-only PR. (owner, choice dialog 2026-12-17: pr77=split)"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49",
+      "id": 4,
+      "kind": "decision",
+      "recorded_at": "2026-12-17T13:55:06Z",
+      "session": "aa9cfb24c8d14bd5a4bb295c9ab68bc4",
+      "source": "owner, choice dialog 2026-12-17",
+      "text": "The agent approves the BenchBox output-contract ADR once an adversarial review finds no Critical or High issues; the owner sees the summary afterwards. #77 may merge after that. (owner, choice dialog 2026-12-17: adr=agent)"
     }
   ],
   "description": "Owner decisions 2026-12-17: per-benchmark output contracts; additive manifest; patch releases never change contracts. Export output_contract_manifest(benchmark) -> {case: digest} over that benchmark's frozen goldens (data digests, Arrow schemas, row-count gates, query-text and query-draw digests), output_contract(benchmark) as the hash of the manifest (display only), and released_output_contracts() giving the manifests computed from the goldens at tags v0.4.0-v0.4.4. In flight as library PR #77.",
@@ -76,6 +85,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "b054699bbc9d4a7c891329e8ad6bdb27",
+      "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49",
+      "at": "2026-12-17T13:55:06Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "aedf3558a93e41ceba749e0058a1f60a",
       "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
     }
   ]
