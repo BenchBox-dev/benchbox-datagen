@@ -51,6 +51,15 @@
       "recorded_at": "2026-12-17T20:30:28Z",
       "session": "eea1a54023bb4b42bada42fb5e5561ea",
       "text": "Owner: may the hosted review skip reading contracts/output_contracts.txt and tests/data/released_output_contracts.json (evidence.exempt_paths in datagen .github/review.yml), with the required python (ubuntu-latest) job attesting them via tools/output_contracts.py --check and --check-released? Without this, #77 fails the 0.3.6 coverage rule at every tier (2,895-line manifest; 292 KB released JSON on 19 lines). Alternatives: build-time generation, or a one-off stand-in."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49",
+      "id": 6,
+      "kind": "decision",
+      "recorded_at": "2026-12-17T20:31:59Z",
+      "session": "aa9cfb24c8d14bd5a4bb295c9ab68bc4",
+      "source": "owner, choice dialog 2026-12-17 (manifest_review=standin)",
+      "text": "Owner stand-in review for #77 and #78 only (the generated contracts/output_contracts.txt and tests/data/released_output_contracts.json exceed the reviewer's read-every-hunk limit); no review-exemption policy change. #77 adds required --check and --check-released steps so CI attests both files."
     }
   ],
   "description": "Owner decisions 2026-12-17: per-benchmark output contracts; additive manifest; patch releases never change contracts. Export output_contract_manifest(benchmark) -> {case: digest} over that benchmark's frozen goldens (data digests, Arrow schemas, row-count gates, query-text and query-draw digests), output_contract(benchmark) as the hash of the manifest (display only), and released_output_contracts() giving the manifests computed from the goldens at tags v0.4.0-v0.4.4. In flight as library PR #77.",
@@ -110,6 +119,14 @@
       "op": "decide",
       "op_id": "98fe675ea550411b82e273e1b2fa0d9f",
       "session_id": "eea1a54023bb4b42bada42fb5e5561ea"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49",
+      "at": "2026-12-17T20:31:59Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "d8fa3411519f44dfb708dd28e21fd34f",
+      "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
     }
   ]
 }
