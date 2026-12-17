@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::Error;
 
-const MANIFEST: &str = include_str!("output_contracts.txt");
+const MANIFEST: &str = include_str!("../../../contracts/output_contracts.txt");
 const IDS: &str = include_str!("output_contract_ids.txt");
 const RELEASED: &str = include_str!("../../../tests/data/released_output_contracts.json");
 

@@ -188,7 +188,7 @@ The goldens are the JSON files committed under `tests/data`: the `*_sha256.json`
 value), `goldens/<benchmark>.json` for the synthetic generators, `query_corpus_sha256.json` (the
 SHA-256 of each decompressed shard of the pinned BenchBox query corpus), `query_draws.json` and
 the released manifests. `tools/output_contracts.py` derives the manifests from them and writes
-`crates/benchbox-datagen-core/src/output_contracts.txt`, which the library embeds. CI recomputes
+`contracts/output_contracts.txt`, which the library embeds. CI recomputes
 every manifest from the committed files, fails when the exported value differs and fails when a JSON
 file under `tests/data` feeds no contract, so a change to a golden needs
 `python3 tools/output_contracts.py` in the same change.

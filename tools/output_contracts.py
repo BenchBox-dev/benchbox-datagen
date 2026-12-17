@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "tests/data"
-MANIFEST = ROOT / "crates/benchbox-datagen-core/src/output_contracts.txt"
+MANIFEST = ROOT / "contracts/output_contracts.txt"
 IDS = ROOT / "crates/benchbox-datagen-core/src/output_contract_ids.txt"
 RELEASED = DATA / "released_output_contracts.json"
 CARGO = ROOT / "Cargo.toml"
