@@ -173,9 +173,54 @@ jobs:
           name: sdist
           path: dist/*.tar.gz
 
+  output-contract-guard:
+    if: github.event_name != 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: wheel-linux-x86_64-glibc
+          path: dist
+      - name: Output contract guards
+        shell: bash
+        run: |
+          python3 -m venv .guard
+          .guard/bin/python -m pip install --quiet --no-deps dist/*.whl
+          .guard/bin/python tools/output_contracts.py --check-patch
+          .guard/bin/python tools/output_contracts.py --check-append-only
+
+  tpcdi-goldens:
+    if: github.event_name != 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: wheel-linux-x86_64-glibc
+          path: dist
+      - name: Verify TPC-DI output against the goldens at SF 3, 5, 10 and 100
+        run: |
+          python -m pip install --quiet --no-deps dist/*.whl
+          python tools/verify_tpcdi_wheel.py --full
+
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [build, sdist]
+    needs: [build, sdist, output-contract-guard, tpcdi-goldens]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -183,10 +228,19 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
       - name: Download this run's tested artifacts
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           path: artifacts
+      - name: Output contract guards
+        shell: bash
+        run: |
+          python3 -m venv .guard
+          .guard/bin/python -m pip install --quiet --no-deps artifacts/wheel-linux-x86_64-glibc/*.whl
+          .guard/bin/python tools/output_contracts.py --check-patch
+          .guard/bin/python tools/output_contracts.py --check-append-only
       - name: Validate and stage distributions
         env:
           RELEASE_TAG: ${{ github.ref_name }}

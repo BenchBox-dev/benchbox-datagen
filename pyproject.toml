@@ -27,3 +27,4 @@ manifest-path = "crates/benchbox-datagen-py/Cargo.toml"
 module-name = "benchbox_datagen._native"
 python-source = "python"
 features = ["pyo3/extension-module"]
+include = [{ path = "tests/data/released_output_contracts.json", format = "sdist" }]

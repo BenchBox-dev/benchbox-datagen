@@ -1,5 +1,6 @@
 //! Python bindings for benchbox-datagen, exposed as the `benchbox_datagen._native` module.
 
+use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,13 +10,15 @@ use std::time::Duration;
 
 use benchbox_datagen_core::{
     Benchmark, Compression, DsqgenQueryRequest, Error, FileStats, GeneratorOptions, ObtFormat,
-    OutputRequest, QueryRequest, SkewDistribution, SkewPreset, SourceFile, StreamsRequest,
-    TPCDS_OBT, TableRequest, TemplateSource, TpcdsObtOptions, TpchSkewOptions, TsbsDevopsOptions,
-    VectorSearchOptions, active_locations, generate_query as core_generate_query, generate_streams,
-    generate_tpcds_query, key_ranges, record_batches, row_counts_cancellable,
-    source_files_benchmark, table_scales, tpcdi_row_counts, write_benchmark_cancellable,
-    write_refresh_sets, write_tables_cancellable, write_tpcdi_source_files,
-    write_tpcds_obt_source_files,
+    OutputRequest, QueryRequest, ReleasedContracts, SkewDistribution, SkewPreset, SourceFile,
+    StreamsRequest, TPCDS_OBT, TableRequest, TemplateSource, TpcdsObtOptions, TpchSkewOptions,
+    TsbsDevopsOptions, VectorSearchOptions, active_locations,
+    generate_query as core_generate_query, generate_streams, generate_tpcds_query, key_ranges,
+    output_contract as core_output_contract, output_contract_manifest as core_manifest,
+    output_contracts, record_batches, released_output_contracts as core_released,
+    row_counts_cancellable, source_files_benchmark, table_scales, tpcdi_row_counts,
+    write_benchmark_cancellable, write_refresh_sets, write_tables_cancellable,
+    write_tpcdi_source_files, write_tpcds_obt_source_files,
 };
 use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -902,6 +905,26 @@ fn tpcds_query_order(
     benchbox_datagen_core::tpcds_query_order(items, standard, seed, random_seed)
 }
 
+#[pyfunction]
+fn output_contract(benchmark: &str) -> PyResult<&'static str> {
+    core_output_contract(benchmark).map_err(value_error)
+}
+
+#[pyfunction]
+fn output_contract_manifest(benchmark: &str) -> PyResult<BTreeMap<&'static str, &'static str>> {
+    Ok(core_manifest(benchmark).map_err(value_error)?.collect())
+}
+
+#[pyfunction(name = "output_contracts")]
+fn output_contracts_py() -> BTreeMap<&'static str, &'static str> {
+    output_contracts().collect()
+}
+
+#[pyfunction]
+fn released_output_contracts() -> ReleasedContracts {
+    core_released()
+}
+
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
@@ -922,5 +945,9 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(nyctaxi_query_draw, module)?)?;
     module.add_function(wrap_pyfunction!(vector_search_vectors, module)?)?;
     module.add_function(wrap_pyfunction!(tpcds_query_order, module)?)?;
+    module.add_function(wrap_pyfunction!(output_contract, module)?)?;
+    module.add_function(wrap_pyfunction!(output_contract_manifest, module)?)?;
+    module.add_function(wrap_pyfunction!(output_contracts_py, module)?)?;
+    module.add_function(wrap_pyfunction!(released_output_contracts, module)?)?;
     Ok(())
 }

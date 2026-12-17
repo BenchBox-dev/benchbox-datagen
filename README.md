@@ -134,6 +134,65 @@ and `row_counts("tpcdi", scale_factor)` returns their line counts; see
 `write_source_files("tpcds_obt", scale_factor, output_dir, threads=None, options=None)` writes the
 TPC-DS one big table and its manifest; see [TPC-DS one big table](#tpc-ds-one-big-table).
 
+## Output contracts
+
+A benchmark's output contract is its manifest: a dict of case name to SHA-256 digest, one case per
+frozen golden or query-text digest. `output_contract_manifest(benchmark)` returns it, and
+consumers check that the cases they rely on are present with equal digests. Adding a case never
+changes another case's digest, so a new golden does not invalidate a consumer; changing or removing
+a case does, and shows up as a missing case or a digest that differs.
+
+```python
+import benchbox_datagen
+
+manifest = benchbox_datagen.output_contract_manifest("tpch")
+required = {"dbgen/0.01/lineitem": "..."}
+assert all(manifest.get(case) == digest for case, digest in required.items())
+```
+
+`output_contract(benchmark)` is the SHA-256 of the manifest, for display and logging only: it
+changes when any case is added, changed or removed, so it cannot say whether a consumer's cases still
+hold. `output_contracts()` returns that id for every benchmark. The manifest sorts its cases by name
+and the id hashes each as `<case>\t<digest>\n`; no package version, time or environment value
+enters it. All three cover the table benchmarks (`tpch`, `tpcds` and the synthetic generators) and
+the source-files benchmarks (`tpcdi`, `tpcds_obt`); `benchmark` is matched case-insensitively and an
+unknown name raises `ValueError`. In Rust they are `output_contract_manifest`, `output_contract` and
+`output_contracts`.
+
+Every format, scale factor and option with a committed golden contributes a case, and so does the
+query text the library generates: the TPC-H and TPC-DS query corpus digests and the query draw
+goldens. A golden's case name identifies it (for example `option_goldens/1536/parquet/vectors`)
+and its digest is the frozen value, so a changed row count or content shows as a changed digest.
+
+`released_output_contracts()` returns the manifests of past releases as
+`{version: {benchmark: {case: digest}}}`, committed in `tests/data/released_output_contracts.json`
+and generated from the goldens at each tag. A case absent from an older version was not yet frozen
+there.
+
+**Patch releases never change or remove a case.** A `0.4.x` release only adds cases; any output
+change ships as a minor release (`0.5.0`). `python3 tools/output_contracts.py --check-patch`
+compares the `output_contract_manifest` the installed wheel exports, for every benchmark, with the
+recorded manifest of the latest release of its minor series, and fails on a changed or removed
+case; it never recomputes a manifest, so a change to the key format or the digest formula cannot
+hide itself. The `wheels` workflow runs it on the built wheel in pull requests and as a step of the
+publish job.
+
+The released manifests are append-only. `--check-append-only` fails when a version recorded in the
+latest tag's `released_output_contracts.json` differs from the committed one. After a release is
+published, `pip install benchbox-datagen==X.Y.Z` and run `python3 tools/output_contracts.py --record`
+to record the manifests that wheel exports. The releases that predate the API are recomputed from
+the goldens committed at their tags with `python3 tools/output_contracts.py --released <tag>...`.
+
+The goldens are the JSON files committed under `tests/data`: the `*_sha256.json` digests, the
+`*_arrow_schemas.json` schemas and the `tpcds_rowcount_gate.json` counts (each hashed per table or
+value), `goldens/<benchmark>.json` for the synthetic generators, `query_corpus_sha256.json` (the
+SHA-256 of each decompressed shard of the pinned BenchBox query corpus), `query_draws.json` and
+the released manifests. `tools/output_contracts.py` derives the manifests from them and writes
+`crates/benchbox-datagen-core/src/output_contracts.txt`, which the library embeds. CI recomputes
+every manifest from the committed files, fails when the exported value differs and fails when a JSON
+file under `tests/data` feeds no contract, so a change to a golden needs
+`python3 tools/output_contracts.py` in the same change.
+
 ## Deterministic synthetic generators
 
 Every generator that is not a TPC tool follows one contract, implemented in
@@ -832,7 +891,10 @@ one Python config file and one schema file; nothing else is edited.
 3. **Schema file.** Add `tests/data/<name>_arrow_schemas.json`, produced with
    `tools/dump_benchbox_schemas.py <name>` from the BenchBox schema, and a
    Rust test with frozen SHA-256 goldens for `tbl` and `parquet` at the gate
-   scales (see `tests/data/goldens/ssb.json`).
+   scales. The goldens live in `tests/data/goldens/<name>.json`, which the test
+   reads (see `crates/benchbox-datagen-core/tests/ssb.rs`); then run
+   `python3 tools/output_contracts.py` to refresh the benchmark's
+   [output contract](#output-contracts).
 4. **Config.** Add `tools/synthetic_configs/<name>.py` that defines `CONFIG =
    SyntheticConfig(...)`: tables, primary and foreign keys, `expected_rows`,
    the queries (a JSON `{id: sql}` file path or a callable), the legacy
@@ -1148,6 +1210,9 @@ the wheel and sdist tests before publishing those same artifacts. The publish
 job also checks the tag, package metadata, complete artifact set, and the
 included `THIRD_PARTY_LICENSES` notice. Prerelease tags such as `vX.Y.Zrc1`
 also publish to PyPI; configure the environment accordingly before tagging.
+
+A patch release must not change or remove a released output case (see
+[Output contracts](#output-contracts)).
 
 ## Licence
 
