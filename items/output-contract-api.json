@@ -16,6 +16,15 @@
       "session": "62603c62b3044e9182c158e73b049fe0",
       "source": "owner, choice dialog 2026-12-17",
       "text": "Adding a golden case does not change existing case digests; consumers check the cases they rely on (additive manifest)."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-17T03:16:56Z",
+      "session": "62603c62b3044e9182c158e73b049fe0",
+      "source": "owner, choice dialog 2026-12-17",
+      "text": "0.4.x patch releases never change or remove an existing case digest; any output change ships as a minor release (0.5.0). Library 0.x releases keep the owner's standing pre-approval to publish without asking."
     }
   ],
   "description": "Owner decisions 2026-12-17: per-benchmark output contracts; additive manifest; patch releases never change contracts. Export output_contract_manifest(benchmark) -> {case: digest} over that benchmark's frozen goldens (data digests, Arrow schemas, row-count gates, query-text and query-draw digests), output_contract(benchmark) as the hash of the manifest (display only), and released_output_contracts() giving the manifests computed from the goldens at tags v0.4.0-v0.4.4. In flight as library PR #77.",
@@ -42,6 +51,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "42ed2d7429c54ad783b98829f2cd9e95",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-17T03:16:56Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "21d90f2ee6c24b7ea88aa39db14344e8",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
