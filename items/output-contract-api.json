@@ -25,6 +25,15 @@
       "session": "62603c62b3044e9182c158e73b049fe0",
       "source": "owner, choice dialog 2026-12-17",
       "text": "0.4.x patch releases never change or remove an existing case digest; any output change ships as a minor release (0.5.0). Library 0.x releases keep the owner's standing pre-approval to publish without asking."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49",
+      "id": 3,
+      "kind": "decision",
+      "recorded_at": "2026-12-17T13:55:03Z",
+      "session": "aa9cfb24c8d14bd5a4bb295c9ab68bc4",
+      "source": "owner, choice dialog 2026-12-17",
+      "text": "Split #77: the API, CI digest guard and tests in one PR with full review; the generated released-version manifests (v0.4.0-v0.4.4) in a second data-only PR. (owner, choice dialog 2026-12-17: pr77=split)"
     }
   ],
   "description": "Owner decisions 2026-12-17: per-benchmark output contracts; additive manifest; patch releases never change contracts. Export output_contract_manifest(benchmark) -> {case: digest} over that benchmark's frozen goldens (data digests, Arrow schemas, row-count gates, query-text and query-draw digests), output_contract(benchmark) as the hash of the manifest (display only), and released_output_contracts() giving the manifests computed from the goldens at tags v0.4.0-v0.4.4. In flight as library PR #77.",
@@ -60,6 +69,14 @@
       "op": "decide",
       "op_id": "21d90f2ee6c24b7ea88aa39db14344e8",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49",
+      "at": "2026-12-17T13:55:03Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "b054699bbc9d4a7c891329e8ad6bdb27",
+      "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
     }
   ]
 }
