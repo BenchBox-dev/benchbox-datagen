@@ -1,0 +1,15 @@
+{
+ "tsbs_devops": [
+  {"function": "tsbs_query_draw", "args": [0, "by-region", 24, 1, 1, 4], "expected": [15, 0, 1]},
+  {"function": "tsbs_query_draw", "args": [4294967297, "by-region", 72, 1, 7, 4], "expected": [10, 6, 2]}
+ ],
+ "nyctaxi": [
+  {"function": "nyctaxi_query_draw", "args": [0, "airport-trips", 364, 90, 15], "expected": [195, 13]},
+  {"function": "nyctaxi_query_draw", "args": [4294967297, "airport-trips", 366, 90, 15], "expected": [225, 4]},
+  {"function": "nyctaxi_query_draw", "args": [42, "single-day-summary", 1, 1, 15], "expected": [0, 11]},
+  {"function": "nyctaxi_query_draw", "args": [42, "single-day-summary", 1, 30, 15], "expected": [0, 11]}
+ ],
+ "tpcds": [
+  {"function": "tpcds_query_order", "args": [[97, 1, 14, 23, 39, 64, 6]], "kwargs": {"standard": true, "seed": 4294967297, "random_seed": 0}, "expected": [97, 39, 64, 23, 6, 1, 14]}
+ ]
+}

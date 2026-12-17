@@ -1,6 +1,7 @@
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use arrow::array::{Array, Date32Array, Float64Array, Int64Array, StringArray};
 use arrow::record_batch::RecordBatch;
@@ -19,80 +20,12 @@ const SEEDED: [&str; 1] = ["flights"];
 const SCALE: f64 = 0.01;
 const SECOND_SCALE: f64 = 0.05;
 
-const GOLDENS: &[(&str, &str, &str, &str)] = &[
-    (
-        "tbl",
-        "0.01",
-        "airlines",
-        "153d1c44b7d5da05a57c31775b46c8938fb838d670d575d2eabe084a667069d6",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "airports",
-        "44f236eb2ba3ce8daa2f5fa7e6c3a89cc40a2df6691c78c2967c9cbfba7278ce",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "flights",
-        "78df9fc9d7ce89d8686b4407612fc2dbc28eff67991a95e5a5175bb4d834f136",
-    ),
-    (
-        "tbl",
-        "0.05",
-        "airlines",
-        "153d1c44b7d5da05a57c31775b46c8938fb838d670d575d2eabe084a667069d6",
-    ),
-    (
-        "tbl",
-        "0.05",
-        "airports",
-        "44f236eb2ba3ce8daa2f5fa7e6c3a89cc40a2df6691c78c2967c9cbfba7278ce",
-    ),
-    (
-        "tbl",
-        "0.05",
-        "flights",
-        "e904fdc1f3e3339f759b4ad0445743b86c6407f7d09e9ad1a73d9584cc03d8a7",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "airlines",
-        "240b6702f55f59244b3b300f11d068e498fc6ce16009c0d322441684e5f5dbe4",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "airports",
-        "f854a69e76eb5b6be2f992623523374b46285b4cbf92282eec3babdcdb1adcdc",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "flights",
-        "393b323f52e99cf29ada5c9321eb4334e6d8f6b5b41c0d67110fee1679e846d9",
-    ),
-    (
-        "parquet",
-        "0.05",
-        "airlines",
-        "240b6702f55f59244b3b300f11d068e498fc6ce16009c0d322441684e5f5dbe4",
-    ),
-    (
-        "parquet",
-        "0.05",
-        "airports",
-        "f854a69e76eb5b6be2f992623523374b46285b4cbf92282eec3babdcdb1adcdc",
-    ),
-    (
-        "parquet",
-        "0.05",
-        "flights",
-        "f67fe5a54d119a339f23c45e04c5a745eb094e3299aa3958660821b91141e395",
-    ),
-];
+const GOLDEN_FILE: &str = include_str!("../../../tests/data/goldens/flightdata.json");
+
+static GOLDENS: LazyLock<Vec<(String, String, String, String)>> = LazyLock::new(|| {
+    let file: serde_json::Value = serde_json::from_str(GOLDEN_FILE).unwrap();
+    serde_json::from_value(file["goldens"].clone()).unwrap()
+});
 fn request(
     dir: &Path,
     format: Format,
@@ -261,7 +194,7 @@ fn golden_hashes_are_frozen() {
             if frozen.is_none_or(|golden| golden.3 != hash) {
                 let count = rows[table];
                 failures.push(format!(
-                    "(\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"), // rows {count}"
+                    "[\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"] (rows {count})"
                 ));
             }
         }

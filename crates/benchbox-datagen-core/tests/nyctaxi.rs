@@ -1,6 +1,7 @@
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use arrow::array::{Array, Float64Array, Int64Array, StringArray, TimestampMicrosecondArray};
 use arrow::record_batch::RecordBatch;
@@ -25,128 +26,12 @@ const SEEDED: [&str; 4] = ["trips", "green_trips", "hvfhv_trips", "fhv_trips"];
 const SCALE: f64 = 0.01;
 const SECOND_SCALE: f64 = 0.2;
 
-const GOLDENS: &[(&str, &str, &str, &str)] = &[
-    (
-        "tbl",
-        "0.01",
-        "taxi_zones",
-        "0d43edf485d9fa36ed1393a5636cd84728b90876af957d09590ae542634fe8c8",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "trips",
-        "4b4c9500003a420cbc401358ef49b2ee21a4d48b0fb0961dbac5016fcab1026a",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "green_trips",
-        "2e41b59630a96e1effb72f52d1c7a5efff1a56396fa6831c03dcfa13bb2e34b1",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "hvfhv_trips",
-        "6b3e9f24f1531e341e6ebea2cdb24b1f37f5f6a2f41e3ed06692f8ed48e708b4",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "fhv_trips",
-        "ab74438a5643472cf54fe8a640771a13a78880405ed0baf0a4c4737cbdff85ab",
-    ),
-    (
-        "tbl",
-        "0.2",
-        "taxi_zones",
-        "0d43edf485d9fa36ed1393a5636cd84728b90876af957d09590ae542634fe8c8",
-    ),
-    (
-        "tbl",
-        "0.2",
-        "trips",
-        "d6e3e0165b4cfd60727a87c23cc2ac823c5b6635ac447797091d804d651c2f74",
-    ),
-    (
-        "tbl",
-        "0.2",
-        "green_trips",
-        "df709ffe9664247b21c185696b1fc5ebe3a4a89b503655b0878b3dffd27b4442",
-    ),
-    (
-        "tbl",
-        "0.2",
-        "hvfhv_trips",
-        "b9a9f488594deef1aeb8db2dd2fa493834e00c3540b5f5abafd304ed591e29bd",
-    ),
-    (
-        "tbl",
-        "0.2",
-        "fhv_trips",
-        "4f90145a59bae22e065b590bf47d06ac691e5ae062b3f7b8e7e619a8913eb256",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "taxi_zones",
-        "cfe1822667b0a2ee8c2dd4868bd652c9ffe8f55cabe2bca9fe3cb1efd659d653",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "trips",
-        "528112005c99e30efaae5813c72fe50e67c763215c5df9dbba25a6170873221d",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "green_trips",
-        "e7f4241c75ff8dfd5dfddf6d197af6d5ade17246c0af775821d3740230e3f848",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "hvfhv_trips",
-        "1d2e1b83ff7af569c00a076aa457c1e32e434d0a2a83ede684cd76053a18ad90",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "fhv_trips",
-        "71f1c47045ed304c471f9557660e43069d42104e64ca87c92b3f07eaed221e27",
-    ),
-    (
-        "parquet",
-        "0.2",
-        "taxi_zones",
-        "cfe1822667b0a2ee8c2dd4868bd652c9ffe8f55cabe2bca9fe3cb1efd659d653",
-    ),
-    (
-        "parquet",
-        "0.2",
-        "trips",
-        "c44482c74fb1a67ac5126af3386aac1149785b3c33148832e7ab7cc1f522507f",
-    ),
-    (
-        "parquet",
-        "0.2",
-        "green_trips",
-        "3aff467cc262e350cd0c81fc47b6abe89c3bd379108793717ef870ecfe5ebc1d",
-    ),
-    (
-        "parquet",
-        "0.2",
-        "hvfhv_trips",
-        "eedce7eb9c77fb0093bcaab87e59d8ce4e7373fddd1663d730c79aa6973ca4f4",
-    ),
-    (
-        "parquet",
-        "0.2",
-        "fhv_trips",
-        "a28421f0af60b427e203cc8cc16b88ebfe79288e7a21fdaca11e77df1e6c6a9b",
-    ),
-];
+const GOLDEN_FILE: &str = include_str!("../../../tests/data/goldens/nyctaxi.json");
+
+static GOLDENS: LazyLock<Vec<(String, String, String, String)>> = LazyLock::new(|| {
+    let file: serde_json::Value = serde_json::from_str(GOLDEN_FILE).unwrap();
+    serde_json::from_value(file["goldens"].clone()).unwrap()
+});
 fn request(
     dir: &Path,
     format: Format,
@@ -315,7 +200,7 @@ fn golden_hashes_are_frozen() {
             if frozen.is_none_or(|golden| golden.3 != hash) {
                 let count = rows[table];
                 failures.push(format!(
-                    "(\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"), // rows {count}"
+                    "[\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"] (rows {count})"
                 ));
             }
         }

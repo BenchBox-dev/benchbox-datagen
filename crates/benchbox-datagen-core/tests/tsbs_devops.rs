@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use arrow::array::{Array, StringArray};
 use benchbox_datagen_core::{
@@ -16,128 +17,12 @@ fn tsbs() -> Benchmark {
 
 const TABLES: [&str; 5] = ["tags", "cpu", "mem", "disk", "net"];
 
-const GOLDENS: &[(&str, &str, &str, &str)] = &[
-    (
-        "tbl",
-        "0.01",
-        "tags",
-        "6b675d4af7be8375adb3afd3fc6f57ca5924f2aa47f42b29feb2a8aa3387ece7",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "cpu",
-        "8fc69126c7cdcabb17c007e4584b65e1b9dd5eb231b86dd8775ee1dd789ccaab",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "mem",
-        "413ec5122270ed8da2e4e7af6ec1afabf7cd735c8de47176ab8c6bfda8a8c5ab",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "disk",
-        "af6f3b161e04e48be56dac198a564491f55574e4c8e20f51da6fc58364e6b98e",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "net",
-        "fdb25f7ed4656a5740c9213fc779aca76489f6ca37bf4ae964b4936aa516ffcb",
-    ),
-    (
-        "tbl",
-        "0.2",
-        "tags",
-        "f244c1697c5f62baefd2ea9d83eeec9b65035ba0f8ec3a2d08450e5f30bf24d9",
-    ),
-    (
-        "tbl",
-        "0.2",
-        "cpu",
-        "333f290b60a0bb45467731755f7bb5e2bd59f1f185049688892e33781d73a6c7",
-    ),
-    (
-        "tbl",
-        "0.2",
-        "mem",
-        "9a3a620c4303cc433314d4f8e1aa9e3755dff6b2e341b79a64eb7ff0bfdc5e39",
-    ),
-    (
-        "tbl",
-        "0.2",
-        "disk",
-        "65deba0e37432a31cb4c8139f389f7f6d3710736dde80bccc1424b1432976d70",
-    ),
-    (
-        "tbl",
-        "0.2",
-        "net",
-        "c4f962f9708ebb2d0300dcbe0caedbce329ebc954f00561a2da2efa34345f400",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "tags",
-        "eebf1a3386d18a618427d3d2f8226d559b84a7a71eb82620a4716ba03b6773d6",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "cpu",
-        "f83186ca27928b3d6b15f247b95a62ea9249b8ecec28d40fe8389633419fcd48",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "mem",
-        "0e98654fd9d6bfc1db630f7168bb6f8f598944ccabc6dd8db3b09fca29c8ba03",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "disk",
-        "4b0422166844d541ec3e6b8c2d56d034c7e2f5c56727810684e845ef27e31507",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "net",
-        "8dbcf3fe8b1e4642803a1db504c8e2bd3ba0546876808c7789b6155ebeea4ca5",
-    ),
-    (
-        "parquet",
-        "0.2",
-        "tags",
-        "4dba54c5c815c0e493059d37627a09346b66e6f86747a48542b4343e010c0bbf",
-    ),
-    (
-        "parquet",
-        "0.2",
-        "cpu",
-        "951149ae02c97204ec222cbe39ce319916e8a1db2c806be3dca5efd66b11c638",
-    ),
-    (
-        "parquet",
-        "0.2",
-        "mem",
-        "4dcb39f68cef827879ff277bc1833daca5f1623947ae302b3e88a0aee5c765fe",
-    ),
-    (
-        "parquet",
-        "0.2",
-        "disk",
-        "b89fbc323f6d3feb5cc4c80cd08c81fb4d3756fb53091b49d37661e7158f2fde",
-    ),
-    (
-        "parquet",
-        "0.2",
-        "net",
-        "601372626fe452918b9e1c7277cb1d1b784a3121b61814e1253d99f6f06e18fb",
-    ),
-];
+const GOLDEN_FILE: &str = include_str!("../../../tests/data/goldens/tsbs_devops.json");
+
+static GOLDENS: LazyLock<Vec<(String, String, String, String)>> = LazyLock::new(|| {
+    let file: serde_json::Value = serde_json::from_str(GOLDEN_FILE).unwrap();
+    serde_json::from_value(file["goldens"].clone()).unwrap()
+});
 
 fn request(
     dir: &Path,
@@ -450,9 +335,9 @@ fn golden_hashes_are_frozen() {
             let expected = GOLDENS
                 .iter()
                 .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table);
-            if expected.map(|e| e.3) != Some(hash.as_str()) {
+            if expected.map(|e| e.3.as_str()) != Some(hash.as_str()) {
                 mismatches.push(format!(
-                    "    (\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"),"
+                    "    [\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"],"
                 ));
             }
         }
@@ -582,148 +467,12 @@ fn option_request(
     }
 }
 
-const OPTION_GOLDENS: &[(&str, &str, &str, u64, &str)] = &[
-    (
-        "small",
-        "tbl",
-        "tags",
-        3,
-        "eb0fb08fe79cc99546593073a3e72ab04da7824573762534ca730deed257159b",
-    ),
-    (
-        "small",
-        "tbl",
-        "cpu",
-        4320,
-        "6964c0a9a52ae4c3aa6a861084705e21168c40cf480e7eb65d6e09d111bad2a6",
-    ),
-    (
-        "small",
-        "tbl",
-        "mem",
-        4320,
-        "da4b81332f2f4e6643ecf0bb0ccd6fe41995e7ae6593b67009f84878173520f6",
-    ),
-    (
-        "small",
-        "tbl",
-        "disk",
-        8640,
-        "74bd313f99f79d5e10322c71e04c816075f9b2982a0d87ba202abdd3b3f9aba7",
-    ),
-    (
-        "small",
-        "tbl",
-        "net",
-        8640,
-        "74e1e43d1bf960f8c5b3790f44888a3160d9a37abecc25782a46e0a8339ec258",
-    ),
-    (
-        "small",
-        "parquet",
-        "tags",
-        3,
-        "f1642a4d0bf94686bd3cc6fbfdc902d69b42e7ce89ae9f4b33c485162fdd5f10",
-    ),
-    (
-        "small",
-        "parquet",
-        "cpu",
-        4320,
-        "1800524f180ae39b1639327741c7ff917ba8e76e8bf65318f8726850af0585bd",
-    ),
-    (
-        "small",
-        "parquet",
-        "mem",
-        4320,
-        "7f92ffa3741d95f140cd218a15e2ef29a8368965869891f5d9beca2df085a9c7",
-    ),
-    (
-        "small",
-        "parquet",
-        "disk",
-        8640,
-        "946b8c4b998a454a7fb07bc5721c22f2d2c44a96ab99adfcd60ce707499807e7",
-    ),
-    (
-        "small",
-        "parquet",
-        "net",
-        8640,
-        "6ec97200f9843de1ba21ce293633250ab99bab3f5ce3e5dd5b4243abe8282114",
-    ),
-    (
-        "wide",
-        "tbl",
-        "tags",
-        10,
-        "6b675d4af7be8375adb3afd3fc6f57ca5924f2aa47f42b29feb2a8aa3387ece7",
-    ),
-    (
-        "wide",
-        "tbl",
-        "cpu",
-        1440,
-        "0d9afc9c770d5497f2bf00e21fc129ab233040727470ac68e03dbaf9bcd40bce",
-    ),
-    (
-        "wide",
-        "tbl",
-        "mem",
-        1440,
-        "ffe97d162b83e82504ffde4c77e5abae8f287a712e8df81dec0d415adf0590f7",
-    ),
-    (
-        "wide",
-        "tbl",
-        "disk",
-        2880,
-        "7165dc88486c61edf927f60f0937713c21f17dae48ce2f2b7c73de853eba0ebd",
-    ),
-    (
-        "wide",
-        "tbl",
-        "net",
-        2880,
-        "fe00628f2b56e230592c6bf3d3ef57d11e009d85aa1b095d79c1313e9e89cb86",
-    ),
-    (
-        "wide",
-        "parquet",
-        "tags",
-        10,
-        "eebf1a3386d18a618427d3d2f8226d559b84a7a71eb82620a4716ba03b6773d6",
-    ),
-    (
-        "wide",
-        "parquet",
-        "cpu",
-        1440,
-        "f2b499896eade8f7e8da2a83440cc05fb83b38bca324fbc880cb0da5264f88c2",
-    ),
-    (
-        "wide",
-        "parquet",
-        "mem",
-        1440,
-        "155bb773656762f692ec9764145205c97362b8c1d2643372a31df49415c259e4",
-    ),
-    (
-        "wide",
-        "parquet",
-        "disk",
-        2880,
-        "c1a70c0626a2e32651aafb685d0b84697f39a91b571ff9458ee62cfec731dcda",
-    ),
-    (
-        "wide",
-        "parquet",
-        "net",
-        2880,
-        "7e846c1e5acde33cd032c6d9487aa0b45dc31550ccc2eba32f9b92ad2fd6ebac",
-    ),
-];
+type OptionGolden = (String, String, String, u64, String);
+
+static OPTION_GOLDENS: LazyLock<Vec<OptionGolden>> = LazyLock::new(|| {
+    let file: serde_json::Value = serde_json::from_str(GOLDEN_FILE).unwrap();
+    serde_json::from_value(file["option_goldens"].clone()).unwrap()
+});
 
 #[test]
 fn option_goldens_are_frozen() {
@@ -755,7 +504,7 @@ fn option_goldens_are_frozen() {
                 });
                 if !matches {
                     mismatches.push(format!(
-                        "(\"{name}\", \"{}\", \"{}\", {}, \"{hash}\"),",
+                        "[\"{name}\", \"{}\", \"{}\", {}, \"{hash}\"],",
                         format.name(),
                         stats.table,
                         stats.rows

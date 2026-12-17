@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use arrow::array::{Array, Date32Array, Int64Array, StringArray, TimestampMicrosecondArray};
 use arrow::record_batch::RecordBatch;
@@ -15,28 +16,12 @@ fn clickbench() -> Benchmark {
     "clickbench".parse().unwrap()
 }
 
-const GOLDENS: &[(&str, &str, &str)] = &[
-    (
-        "tbl",
-        "0.01",
-        "7de1504ae8ca4b6090c6949063daf53ccc9952d9e425e81621c14465fcaf60f9",
-    ),
-    (
-        "tbl",
-        "0.1",
-        "434f88df3863a307bcb385be337055f415127c8c3d2cf57db46885efe0578d55",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "f1539303d70458fae2280a6c7ac243ad193b89ec48bc557b3b7f70a8b5a07c71",
-    ),
-    (
-        "parquet",
-        "0.1",
-        "6a6708dd44760eb243a5ec67b69b18de765fa1079eeb5f2ca92e2a8681fe75c1",
-    ),
-];
+const GOLDEN_FILE: &str = include_str!("../../../tests/data/goldens/clickbench.json");
+
+static GOLDENS: LazyLock<Vec<(String, String, String)>> = LazyLock::new(|| {
+    let file: serde_json::Value = serde_json::from_str(GOLDEN_FILE).unwrap();
+    serde_json::from_value(file["goldens"].clone()).unwrap()
+});
 
 fn request(
     dir: &Path,
@@ -396,8 +381,8 @@ fn golden_hashes_are_frozen() {
         let expected = GOLDENS
             .iter()
             .find(|(f, s, _)| *f == name && *s == scale.to_string());
-        if expected.map(|e| e.2) != Some(hash.as_str()) {
-            mismatches.push(format!("    (\"{name}\", \"{scale}\", \"{hash}\"),"));
+        if expected.map(|e| e.2.as_str()) != Some(hash.as_str()) {
+            mismatches.push(format!("    [\"{name}\", \"{scale}\", \"{hash}\"],"));
         }
     }
     assert!(

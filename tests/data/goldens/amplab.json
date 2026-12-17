@@ -1,0 +1,16 @@
+{
+ "goldens": [
+  ["tbl", "0.01", "rankings", "d6e1837d3089e68d82a8b070ac3c8d6b3a84d4191bd3eb23c27db11875847f05"],
+  ["tbl", "0.01", "documents", "0e9c6a1270752829fd9e0a999c1cb03599094a532e8351e656112b5d638a2a3b"],
+  ["tbl", "0.01", "uservisits", "81cff07b2a926cd65feff773f2ed241b2971a53ea30a49cec7f6c5d595684607"],
+  ["tbl", "0.1", "rankings", "8ea5d56756bb8ca055df55a0e6a7aa50dd093e3dd0fa310958d29bfbb5bb888a"],
+  ["tbl", "0.1", "documents", "bb983f07a7f6175822bcf132f6e68cb332f74dd2e3263a2d6182ad2d78e48697"],
+  ["tbl", "0.1", "uservisits", "1decf70b642dc25dde01a0ca6710aafe1036cc6e6b1858bcb4ae53b3fceea3f9"],
+  ["parquet", "0.01", "rankings", "96e59c87c8ca7aa743dbc8276d3d5e2549f4442e695980f5f51fb70044725f47"],
+  ["parquet", "0.01", "documents", "aebdc90641a5849b58d5313bfb6b64b5d7e61e35acb6f9c125276024075ad2b7"],
+  ["parquet", "0.01", "uservisits", "f051f7fe2af92e4ec294cd603dd7288db3ede169f98e4fc97d30bbd234067674"],
+  ["parquet", "0.1", "rankings", "54987b929a7614644ae820e20230f55562907d53d1e4c39b5a99dc4cee068810"],
+  ["parquet", "0.1", "documents", "fdb0564bb49120ef14faeeb8111337914865711b2a50f1f23b1944df5d51c43f"],
+  ["parquet", "0.1", "uservisits", "31d103ab90be8453dded2c4a2b8f55b26500840bf0f92055cedf5272e689982f"]
+ ]
+}
