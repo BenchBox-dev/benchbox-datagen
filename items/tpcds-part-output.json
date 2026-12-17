@@ -4,6 +4,17 @@
     "Existing contract case digests unchanged; new part cases added to the manifest.",
     "Released in a library version BenchBox can adopt within the range pin."
   ],
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-17T13:55:19Z",
+      "session": "aa9cfb24c8d14bd5a4bb295c9ab68bc4",
+      "source": "owner, choice dialog 2026-12-17",
+      "text": "Required before BenchBox removes dsdgen; single-file TPC-DS output is not accepted. (owner, choice dialog 2026-12-17: tpcds_parts=wait)"
+    }
+  ],
   "description": "benchbox-datagen 0.4.4 ignores the parts setting for TPC-DS (checked at SF 0.01 and 1 by BenchBox #5098), so native TPC-DS delimited tables are single files while legacy dsdgen wrote parallel parts. Add part output for TPC-DS large tables with the same naming BenchBox uses for TPC-H (name.dat.N), byte-identical content when parts are concatenated in order. Under the patch rule this does not change any existing contract case (single-part output unchanged); new part cases are additive.",
   "sessions": [
     {
@@ -13,6 +24,14 @@
       "op": "create",
       "op_id": "f9d0b8564fff4d8c868f2d8798544d36",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49",
+      "at": "2026-12-17T13:55:19Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "24442fba87874314819c3d2e602ae7b6",
+      "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
     }
   ]
 }
