@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use arrow::array::{Array, Int64Array};
 use benchbox_datagen_core::{
@@ -16,128 +17,12 @@ fn ssb() -> Benchmark {
 
 const TABLES: [&str; 5] = ["date", "customer", "supplier", "part", "lineorder"];
 
-const GOLDENS: &[(&str, &str, &str, &str)] = &[
-    (
-        "tbl",
-        "0.01",
-        "date",
-        "1c61cb7e2ca8405acf18bbc6adba75ad89dee592f1614ad741d9e17246289d37",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "customer",
-        "0536755eb97daae0745a94e8fc5a56efd30b3bdecbb066c2fc7c578660021a2a",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "supplier",
-        "64ec3188297a2b48d2eea1fd263ce12d1fb8ade397027ac2c3d121e5950cbe17",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "part",
-        "039990d2bc54034c23db10e6b946c6b3c1f0ee035828f7c08a65125a711aad42",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "lineorder",
-        "a913882b75645780ba3aea1f12b41a8c2ecc08bb7fe7257630bb78935e29c2b8",
-    ),
-    (
-        "tbl",
-        "0.1",
-        "date",
-        "1c61cb7e2ca8405acf18bbc6adba75ad89dee592f1614ad741d9e17246289d37",
-    ),
-    (
-        "tbl",
-        "0.1",
-        "customer",
-        "661ae2b22d9349e2f912de23d72864f9415b2a2f0fd6ff4aa7a9fb2cf95d5a9f",
-    ),
-    (
-        "tbl",
-        "0.1",
-        "supplier",
-        "685cd5fbcc025c7fe2c69b07e11d5a0c13a87c332be051ea7e8317aa5cde4b84",
-    ),
-    (
-        "tbl",
-        "0.1",
-        "part",
-        "5aac5dfa6357ba574bb456ce464972a0434fac8990e377a8726301f9e5985e54",
-    ),
-    (
-        "tbl",
-        "0.1",
-        "lineorder",
-        "244b5d6a549521d2436bc74ecd49593af9b17910e6c330f5c8ad49ca26037c7a",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "date",
-        "95cbc496e17b12fdf402ec330086a852ec36933a11b68a177507c75c6b97af25",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "customer",
-        "ae4abe4ea84b7a68ad3ea311a45be8ddea993bc5b7a474e7954255a32923b63f",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "supplier",
-        "cfd99c24038f047e454c19760282839a348851ab27bdcd4960af82956a295ccc",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "part",
-        "ee7d2ffe2485d66534183bb2fd9a1e34a0bb13a6f663eb06b5e5ac56badc2991",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "lineorder",
-        "546fca13a115d03a6b381900226b9c49c963c864bfb79002d21afe6e35585f44",
-    ),
-    (
-        "parquet",
-        "0.1",
-        "date",
-        "95cbc496e17b12fdf402ec330086a852ec36933a11b68a177507c75c6b97af25",
-    ),
-    (
-        "parquet",
-        "0.1",
-        "customer",
-        "6dcfc7ffa4cbb3176c83bffafc9877c04ade11a171b98400c40a88b5bafaaefe",
-    ),
-    (
-        "parquet",
-        "0.1",
-        "supplier",
-        "52f1dd91f7b277ce80caab00d56813705a3badb0d007670b372d180a4fd0de98",
-    ),
-    (
-        "parquet",
-        "0.1",
-        "part",
-        "9a6250a6d3b70abd91ce905a8628a14565887f018e0acf6960552e250a97f8f3",
-    ),
-    (
-        "parquet",
-        "0.1",
-        "lineorder",
-        "069219377ab41cf6ac3fad9bd640949ce6e89179bc0caf7ccc9ef8c98de927af",
-    ),
-];
+const GOLDEN_FILE: &str = include_str!("../../../tests/data/goldens/ssb.json");
+
+static GOLDENS: LazyLock<Vec<(String, String, String, String)>> = LazyLock::new(|| {
+    let file: serde_json::Value = serde_json::from_str(GOLDEN_FILE).unwrap();
+    serde_json::from_value(file["goldens"].clone()).unwrap()
+});
 
 fn request(
     dir: &Path,
@@ -379,9 +264,9 @@ fn golden_hashes_are_frozen() {
             let expected = GOLDENS
                 .iter()
                 .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table);
-            if expected.map(|e| e.3) != Some(hash.as_str()) {
+            if expected.map(|e| e.3.as_str()) != Some(hash.as_str()) {
                 mismatches.push(format!(
-                    "    (\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"),"
+                    "    [\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"],"
                 ));
             }
         }

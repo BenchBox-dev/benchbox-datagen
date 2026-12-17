@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use arrow::array::{Array, Decimal128Array, Int64Array};
 use benchbox_datagen_core::{
@@ -16,113 +17,17 @@ fn coffeeshop() -> Benchmark {
 
 const TABLES: [&str; 3] = ["dim_locations", "dim_products", "order_lines"];
 
-const GOLDENS: &[(&str, &str, &str, &str)] = &[
-    (
-        "csv",
-        "0.01",
-        "dim_locations",
-        "cdb5455eca01548c652d59d79d94976d994a0b96e815f8f010d7400193a716db",
-    ),
-    (
-        "csv",
-        "0.01",
-        "dim_products",
-        "f64029caeaefc4ca17a06328181db588b73dee2ea355f1df62ac8c33c90f13b1",
-    ),
-    (
-        "csv",
-        "0.01",
-        "order_lines",
-        "70a25adc9beb0ab31b64c6e185d7ae9f807287f2a4e9d72a9f9d7ff72bde015e",
-    ),
-    (
-        "csv",
-        "0.1",
-        "dim_locations",
-        "cdb5455eca01548c652d59d79d94976d994a0b96e815f8f010d7400193a716db",
-    ),
-    (
-        "csv",
-        "0.1",
-        "dim_products",
-        "f64029caeaefc4ca17a06328181db588b73dee2ea355f1df62ac8c33c90f13b1",
-    ),
-    (
-        "csv",
-        "0.1",
-        "order_lines",
-        "9641df3db633d4880f7eedfcd2d8057aee65bd54c33bdfe811db0c1ddcf8a61d",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "dim_locations",
-        "345d746dd5ae2f5a960ad5e745dfb5bde91fb3f477bd4b3299ca6c15b10825b8",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "dim_products",
-        "d50dcbbb27fdd6b0927ecf7f9e23330088321faac5ceb21e988047af20ea625d",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "order_lines",
-        "6e9518ab8bfdb26a4a73f752d06e658a36821a901fcb10d063b68046cd5b434a",
-    ),
-    (
-        "parquet",
-        "0.1",
-        "dim_locations",
-        "345d746dd5ae2f5a960ad5e745dfb5bde91fb3f477bd4b3299ca6c15b10825b8",
-    ),
-    (
-        "parquet",
-        "0.1",
-        "dim_products",
-        "d50dcbbb27fdd6b0927ecf7f9e23330088321faac5ceb21e988047af20ea625d",
-    ),
-    (
-        "parquet",
-        "0.1",
-        "order_lines",
-        "3df313f507cbc5f1b04e4d8e4637605990ac8cf05aed0df79a72c07cbbf775cd",
-    ),
-];
+const GOLDEN_FILE: &str = include_str!("../../../tests/data/goldens/coffeeshop.json");
 
-const LEGACY_LF_SHA256: &[(&str, &str, &str)] = &[
-    (
-        "0.01",
-        "dim_locations",
-        "cdb5455eca01548c652d59d79d94976d994a0b96e815f8f010d7400193a716db",
-    ),
-    (
-        "0.01",
-        "dim_products",
-        "f64029caeaefc4ca17a06328181db588b73dee2ea355f1df62ac8c33c90f13b1",
-    ),
-    (
-        "0.01",
-        "order_lines",
-        "70a25adc9beb0ab31b64c6e185d7ae9f807287f2a4e9d72a9f9d7ff72bde015e",
-    ),
-    (
-        "0.0003",
-        "dim_locations",
-        "cdb5455eca01548c652d59d79d94976d994a0b96e815f8f010d7400193a716db",
-    ),
-    (
-        "0.0003",
-        "dim_products",
-        "f64029caeaefc4ca17a06328181db588b73dee2ea355f1df62ac8c33c90f13b1",
-    ),
-    (
-        "0.0003",
-        "order_lines",
-        "ed976fc9d87958148191268e84c44db7b87da277b64538fd2753456a5d21bf6a",
-    ),
-];
+static GOLDENS: LazyLock<Vec<(String, String, String, String)>> = LazyLock::new(|| {
+    let file: serde_json::Value = serde_json::from_str(GOLDEN_FILE).unwrap();
+    serde_json::from_value(file["goldens"].clone()).unwrap()
+});
+
+static LEGACY_LF_SHA256: LazyLock<Vec<(String, String, String)>> = LazyLock::new(|| {
+    let file: serde_json::Value = serde_json::from_str(GOLDEN_FILE).unwrap();
+    serde_json::from_value(file["legacy_lf_goldens"].clone()).unwrap()
+});
 
 fn request(
     dir: &Path,
@@ -419,9 +324,9 @@ fn golden_hashes_are_frozen() {
             let expected = GOLDENS
                 .iter()
                 .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table);
-            if expected.map(|e| e.3) != Some(hash.as_str()) {
+            if expected.map(|e| e.3.as_str()) != Some(hash.as_str()) {
                 mismatches.push(format!(
-                    "    (\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"),"
+                    "    [\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"],"
                 ));
             }
         }
@@ -435,7 +340,7 @@ fn golden_hashes_are_frozen() {
 
 #[test]
 fn delimited_output_equals_the_legacy_files_apart_from_line_endings() {
-    for (scale, table, golden) in LEGACY_LF_SHA256 {
+    for (scale, table, golden) in LEGACY_LF_SHA256.iter() {
         let scale_factor: f64 = scale.parse().unwrap();
         let dir = tempfile::tempdir().unwrap();
         write_benchmark(&request(
@@ -448,6 +353,6 @@ fn delimited_output_equals_the_legacy_files_apart_from_line_endings() {
         ))
         .unwrap();
         let bytes = fs::read(dir.path().join(format!("{table}.csv"))).unwrap();
-        assert_eq!(sha256(&bytes), *golden, "sf={scale} {table}");
+        assert_eq!(sha256(&bytes), golden.as_str(), "sf={scale} {table}");
     }
 }

@@ -2,6 +2,7 @@ use std::fs;
 use std::io::Read;
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use arrow::array::{Array, FixedSizeListArray, Float32Array, Int64Array, StringArray};
 use arrow::record_batch::RecordBatch;
@@ -17,56 +18,12 @@ fn vector_search() -> Benchmark {
 
 const TABLES: [&str; 2] = ["vectors", "vector_queries"];
 
-const GOLDENS: &[(&str, &str, &str, &str)] = &[
-    (
-        "tbl",
-        "0.01",
-        "vectors",
-        "4c6aa0f0fe110dc7823ac89ca2afc44e3b92181c394615f67ef3fccf9e6cd092",
-    ),
-    (
-        "tbl",
-        "0.01",
-        "vector_queries",
-        "19e7f8e71bad82c199225f5e29ba80b72a11190c0c1b82fa446aba9636a8a5ec",
-    ),
-    (
-        "tbl",
-        "0.1",
-        "vectors",
-        "3ffa7cdb3aae27858d6de5677401869232fa0a0631228eaf9ac23e6dd6ce36c8",
-    ),
-    (
-        "tbl",
-        "0.1",
-        "vector_queries",
-        "19e7f8e71bad82c199225f5e29ba80b72a11190c0c1b82fa446aba9636a8a5ec",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "vectors",
-        "443c1e1a59e845b80725c862de2401a8c4455dea8f5fdbee983a9018db422516",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "vector_queries",
-        "a574b8ec2878777985c6f8e0b82960511b668da1ce169bad427ff899f400fc3f",
-    ),
-    (
-        "parquet",
-        "0.1",
-        "vectors",
-        "a3f988b25286f4713a5147e0ed5fd11878b57bc42b1ca61d3ae849b3e70666f9",
-    ),
-    (
-        "parquet",
-        "0.1",
-        "vector_queries",
-        "a574b8ec2878777985c6f8e0b82960511b668da1ce169bad427ff899f400fc3f",
-    ),
-];
+const GOLDEN_FILE: &str = include_str!("../../../tests/data/goldens/vector_search.json");
+
+static GOLDENS: LazyLock<Vec<(String, String, String, String)>> = LazyLock::new(|| {
+    let file: serde_json::Value = serde_json::from_str(GOLDEN_FILE).unwrap();
+    serde_json::from_value(file["goldens"].clone()).unwrap()
+});
 
 fn request(
     dir: &Path,
@@ -388,9 +345,9 @@ fn golden_hashes_are_frozen() {
             let expected = GOLDENS
                 .iter()
                 .find(|(f, s, t, _)| *f == name && *s == scale.to_string() && *t == table);
-            if expected.map(|e| e.3) != Some(hash.as_str()) {
+            if expected.map(|e| e.3.as_str()) != Some(hash.as_str()) {
                 mismatches.push(format!(
-                    "    (\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"),"
+                    "    [\"{name}\", \"{scale}\", \"{table}\", \"{hash}\"],"
                 ));
             }
         }
@@ -454,92 +411,12 @@ fn option_table(table: &str, scale_factor: f64, options: GeneratorOptions) -> Re
 
 const OPTION_SCALE: f64 = 0.001;
 const OPTION_DIMENSIONS: [usize; 3] = [1, 128, 1536];
-const OPTION_GOLDENS: &[(usize, &str, &str, u64, &str)] = &[
-    (
-        1,
-        "tbl",
-        "vectors",
-        34599,
-        "0bbfb953ebc634cd23f629bd262e1bc6e154f4a46e9e7840f24cc62090bbf512",
-    ),
-    (
-        1,
-        "tbl",
-        "vector_queries",
-        100,
-        "3c84faeffe586f4d743dc51557babda9f1489dd9449dabb9189dbce7d6eff530",
-    ),
-    (
-        1,
-        "parquet",
-        "vectors",
-        34599,
-        "27ddeb854e532bb1b28060674eb1170800686102824842f5aa283558ce833b97",
-    ),
-    (
-        1,
-        "parquet",
-        "vector_queries",
-        100,
-        "a4cdfb09c312120dedee19e73a86d82e8f08c9c0d0243ab0440c185d52a20fd2",
-    ),
-    (
-        128,
-        "tbl",
-        "vectors",
-        1000,
-        "327fa8a6304baad5775689add1101b4d2a5cf7850f70a6b35afa21fede6a88eb",
-    ),
-    (
-        128,
-        "tbl",
-        "vector_queries",
-        100,
-        "19e7f8e71bad82c199225f5e29ba80b72a11190c0c1b82fa446aba9636a8a5ec",
-    ),
-    (
-        128,
-        "parquet",
-        "vectors",
-        1000,
-        "7168d0c8a7b3f221a1ccae6de5b996df121bbffcf7df7a8a8378e2539a7e4829",
-    ),
-    (
-        128,
-        "parquet",
-        "vector_queries",
-        100,
-        "a574b8ec2878777985c6f8e0b82960511b668da1ce169bad427ff899f400fc3f",
-    ),
-    (
-        1536,
-        "tbl",
-        "vectors",
-        81,
-        "8d7cb7af6739f7ad14875265fcdc9436fad5ccfbda7d0fcd25e33821def46855",
-    ),
-    (
-        1536,
-        "tbl",
-        "vector_queries",
-        100,
-        "b54d36ed140031274901193f7f68248e587a5e3c374e6104a56a005f6af197fe",
-    ),
-    (
-        1536,
-        "parquet",
-        "vectors",
-        81,
-        "f4c29cc0c8f50358a84f5c0e09a1c06af422f5cdc860f31e8b73a50ab3628c90",
-    ),
-    (
-        1536,
-        "parquet",
-        "vector_queries",
-        100,
-        "04a3c99ccd3171cc8fde7806659267b9e8dc67fbc73c0a49e468ba11bbdbaf33",
-    ),
-];
+type OptionGolden = (usize, String, String, u64, String);
+
+static OPTION_GOLDENS: LazyLock<Vec<OptionGolden>> = LazyLock::new(|| {
+    let file: serde_json::Value = serde_json::from_str(GOLDEN_FILE).unwrap();
+    serde_json::from_value(file["option_goldens"].clone()).unwrap()
+});
 
 #[test]
 fn option_goldens_are_frozen() {
@@ -571,7 +448,7 @@ fn option_goldens_are_frozen() {
                 });
                 if !matches {
                     mismatches.push(format!(
-                        "({dimensions}, \"{}\", \"{}\", {}, \"{hash}\"),",
+                        "[{dimensions}, \"{}\", \"{}\", {}, \"{hash}\"],",
                         format.name(),
                         stats.table,
                         stats.rows

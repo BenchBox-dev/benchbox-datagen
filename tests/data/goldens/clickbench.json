@@ -1,0 +1,8 @@
+{
+ "goldens": [
+  ["tbl", "0.01", "7de1504ae8ca4b6090c6949063daf53ccc9952d9e425e81621c14465fcaf60f9"],
+  ["tbl", "0.1", "434f88df3863a307bcb385be337055f415127c8c3d2cf57db46885efe0578d55"],
+  ["parquet", "0.01", "f1539303d70458fae2280a6c7ac243ad193b89ec48bc557b3b7f70a8b5a07c71"],
+  ["parquet", "0.1", "6a6708dd44760eb243a5ec67b69b18de765fa1079eeb5f2ca92e2a8681fe75c1"]
+ ]
+}

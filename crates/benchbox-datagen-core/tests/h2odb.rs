@@ -1,6 +1,7 @@
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use arrow::array::{Array, Decimal128Array, Int64Array, StringArray, TimestampMicrosecondArray};
 use arrow::record_batch::RecordBatch;
@@ -14,28 +15,12 @@ fn h2odb() -> Benchmark {
     "h2odb".parse().unwrap()
 }
 
-const GOLDENS: &[(&str, &str, &str)] = &[
-    (
-        "tbl",
-        "0.01",
-        "b7b87c6d432f312682ab4894c90f144dd9df2a1706d6f1d54cab8ea35a191964",
-    ),
-    (
-        "tbl",
-        "0.1",
-        "dfc69518bb3e8d71ab7cf2bfe0a7b6b0a90b7538121c6d80cbfd1505bff02c50",
-    ),
-    (
-        "parquet",
-        "0.01",
-        "bfad12e6bae237c27658c0ac99e82f38fad7972f93219d23a6ced927b786cf42",
-    ),
-    (
-        "parquet",
-        "0.1",
-        "e43b000ff50f08db1a954e9a1ecca05b3602b87fe294d0ccaf33e807d24ad91e",
-    ),
-];
+const GOLDEN_FILE: &str = include_str!("../../../tests/data/goldens/h2odb.json");
+
+static GOLDENS: LazyLock<Vec<(String, String, String)>> = LazyLock::new(|| {
+    let file: serde_json::Value = serde_json::from_str(GOLDEN_FILE).unwrap();
+    serde_json::from_value(file["goldens"].clone()).unwrap()
+});
 
 fn request(
     dir: &Path,
@@ -313,8 +298,8 @@ fn golden_hashes_are_frozen() {
             let expected = GOLDENS
                 .iter()
                 .find(|(f, s, _)| *f == name && *s == scale.to_string());
-            if expected.map(|e| e.2) != Some(hash.as_str()) {
-                mismatches.push(format!("    (\"{name}\", \"{scale}\", \"{hash}\"),"));
+            if expected.map(|e| e.2.as_str()) != Some(hash.as_str()) {
+                mismatches.push(format!("    [\"{name}\", \"{scale}\", \"{hash}\"],"));
             }
         }
     }

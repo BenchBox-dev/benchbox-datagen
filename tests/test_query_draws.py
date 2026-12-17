@@ -1,25 +1,22 @@
+import json
 import random
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
+import benchbox_datagen
 import pytest
 from benchbox_datagen import nyctaxi_query_draw, tpcds_query_order, tsbs_query_draw
 
+FROZEN = json.loads((Path(__file__).parent / "data" / "query_draws.json").read_text(encoding="utf-8"))
+DRAWS = [case for benchmark in ("tsbs_devops", "nyctaxi") for case in FROZEN[benchmark]]
 
-@pytest.mark.parametrize(
-    ("draw", "inputs", "expected"),
-    [
-        (tsbs_query_draw, (0, "by-region", 24, 1, 1, 4), (15, 0, 1)),
-        (tsbs_query_draw, (4294967297, "by-region", 72, 1, 7, 4), (10, 6, 2)),
-        (nyctaxi_query_draw, (0, "airport-trips", 364, 90, 15), (195, 13)),
-        (nyctaxi_query_draw, (4294967297, "airport-trips", 366, 90, 15), (225, 4)),
-        (nyctaxi_query_draw, (42, "single-day-summary", 1, 1, 15), (0, 11)),
-        (nyctaxi_query_draw, (42, "single-day-summary", 1, 30, 15), (0, 11)),
-    ],
-)
-def test_frozen_benchbox_query_draws(draw, inputs, expected):
+
+@pytest.mark.parametrize("case", DRAWS, ids=lambda case: f"{case['function']}-{case['args']}")
+def test_frozen_benchbox_query_draws(case):
+    draw = getattr(benchbox_datagen, case["function"])
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(lambda _: draw(*inputs), range(12)))
-    assert results == [expected] * 12
+        results = list(pool.map(lambda _: draw(*case["args"]), range(12)))
+    assert results == [tuple(case["expected"])] * 12
 
 
 @pytest.mark.parametrize(
@@ -48,5 +45,5 @@ def test_random_order_uses_the_effective_seed_not_global_state(seed):
 
 
 def test_standard_order_uses_the_stream_seed_not_the_parameter_seed():
-    items = [97, 1, 14, 23, 39, 64, 6]
-    assert tpcds_query_order(items, standard=True, seed=4294967297, random_seed=0) == [97, 39, 64, 23, 6, 1, 14]
+    for case in FROZEN["tpcds"]:
+        assert tpcds_query_order(*case["args"], **case["kwargs"]) == case["expected"]

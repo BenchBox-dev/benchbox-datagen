@@ -233,7 +233,7 @@ byte-identical to legacy `date.tbl` for its 2,556 rows, apart from line endings
 `tools/synthetic_acceptance.py ssb ...` (config in `tools/synthetic_configs/ssb.py`)
 produces the legacy-versus-library comparison,
 foreign-key and uniqueness checks and the 13-query DuckDB/DataFusion agreement
-that gate the frozen goldens in `crates/benchbox-datagen-core/tests/ssb.rs`.
+that gate the frozen goldens in `tests/data/goldens/ssb.json`.
 
 Acceptance rules: a distribution metric passes inside the min-max of 5 legacy
 seeds (42-46), inside their 99.9% prediction interval, or (boundary quantiles of
@@ -314,7 +314,7 @@ legacy `strftime`. Every decimal column is `Kind::DecimalTrimmed`, so the delimi
 
 `tools/synthetic_acceptance.py h2odb ...` (config in `tools/synthetic_configs/h2odb.py`)
 produces the legacy-versus-library comparison for the ten queries and gates the frozen
-goldens in `crates/benchbox-datagen-core/tests/h2odb.rs`. The legacy table has no key, so
+goldens in `tests/data/goldens/h2odb.json`. The legacy table has no key, so
 the duplicate check uses the natural key (`pickup_datetime` with the four coordinates).
 `trips` uses `bounded_output = true` (streaming Parquet row groups incrementally and
 bounding delimited buffering) and rejects scale factors whose row count would exceed
@@ -479,7 +479,7 @@ apart from line endings: the legacy writer emits CRLF, the library `\n`.
 
 `tools/synthetic_acceptance.py coffeeshop ...` (config in
 `tools/synthetic_configs/coffeeshop.py`) produces the comparison that gates the
-frozen goldens in `crates/benchbox-datagen-core/tests/coffeeshop.rs`. The
+frozen goldens in `tests/data/goldens/coffeeshop.json`. The
 dimension files are embedded from `crates/benchbox-datagen-core/src/synthetic/coffeeshop_data/`.
 
 The acceptance queries are BenchBox's eleven queries with default parameters; TM1
@@ -553,7 +553,7 @@ benchmark, and the one-row result is all `NULL` in that case.
 legacy seeds (the legacy generator is seeded by replacing its module-level
 `random` with a `random.Random(seed)`), the key checks and the 113-query
 DuckDB/DataFusion agreement that gate the frozen goldens in
-`crates/benchbox-datagen-core/tests/joinorder_synthetic.rs`.
+`tests/data/goldens/joinorder_synthetic.json`.
 
 ### AMPLab
 
@@ -585,7 +585,7 @@ boundary and signed URL and destination ID arithmetic.
 `tools/synthetic_acceptance.py amplab ...` (config in
 `tools/synthetic_configs/amplab.py`) produces the legacy-versus-library
 comparison and the query agreement that gate the frozen goldens in
-`crates/benchbox-datagen-core/tests/amplab.rs`; the rules are those of SSB.
+`tests/data/goldens/amplab.json`; the rules are those of SSB.
 
 ### NYC Taxi
 
@@ -637,7 +637,7 @@ cannot be expressed through the library's `(scale factor, seed)` interface.
 `tools/synthetic_acceptance.py nyctaxi ...` (config in
 `tools/synthetic_configs/nyctaxi.py`) drives the legacy downloaders with the
 Parquet fetch disabled so that every month is synthetic, and gates the frozen
-goldens in `crates/benchbox-datagen-core/tests/nyctaxi.rs`.
+goldens in `tests/data/goldens/nyctaxi.json`.
 
 ### FlightData
 
@@ -678,7 +678,7 @@ legacy download path above scale factor 0.1 is not a generator and is not
 reproduced. `tools/synthetic_acceptance.py flightdata ...` (config in
 `tools/synthetic_configs/flightdata.py`) drives the legacy downloader with the
 BTS fetch disabled, at scale factors up to 0.1, and gates the frozen goldens in
-`crates/benchbox-datagen-core/tests/flightdata.rs`.
+`tests/data/goldens/flightdata.json`.
 
 ### TSBS DevOps
 
@@ -717,7 +717,7 @@ The CPU and memory metric doubles are rounded to two decimals when generated
 Parquet), so the Parquet values and the delimited text agree. `tools/synthetic_acceptance.py tsbs_devops ...` (config in
 `tools/synthetic_configs/tsbs_devops.py`) produces the legacy-versus-library
 comparison, the key checks and the 18-query DuckDB/DataFusion agreement that
-gate the frozen goldens in `crates/benchbox-datagen-core/tests/tsbs_devops.rs`.
+gate the frozen goldens in `tests/data/goldens/tsbs_devops.json`.
 Only the `value_set` metric for `tags.team`, `tags.service`,
 `tags.service_version`, and `tags.service_environment` is excluded when there
 are exactly 10 hosts and the five legacy sets differ; every other statistic
@@ -768,7 +768,7 @@ into parts. The query vectors do not depend on the scale factor. `scale_factor` 
 `tools/synthetic_acceptance.py vector_search ...` (config in
 `tools/synthetic_configs/vector_search.py`) produces the legacy-versus-library
 comparison and the DuckDB/DataFusion agreement that gate the frozen goldens in
-`crates/benchbox-datagen-core/tests/vector_search.rs`. The config's queries are
+`tests/data/goldens/vector_search.json`. The config's queries are
 engine-neutral rewrites of the six BenchBox queries (cosine and L2 scores from
 `unnest` and `sum`, `id` only, because DuckDB reads Parquet vectors as lists and
 the two engines share no vector function and no bit-identical float score).
@@ -832,7 +832,7 @@ one Python config file and one schema file; nothing else is edited.
 3. **Schema file.** Add `tests/data/<name>_arrow_schemas.json`, produced with
    `tools/dump_benchbox_schemas.py <name>` from the BenchBox schema, and a
    Rust test with frozen SHA-256 goldens for `tbl` and `parquet` at the gate
-   scales (see `crates/benchbox-datagen-core/tests/ssb.rs`).
+   scales (see `tests/data/goldens/ssb.json`).
 4. **Config.** Add `tools/synthetic_configs/<name>.py` that defines `CONFIG =
    SyntheticConfig(...)`: tables, primary and foreign keys, `expected_rows`,
    the queries (a JSON `{id: sql}` file path or a callable), the legacy
@@ -1099,6 +1099,7 @@ this table; see [Licence](#licence) and BenchBox's `docs/tpc-licensing-analysis.
 | `tests/data/tpcds_rowcount_gate.json` | Row-count and active-location gate values observed from the patched `dsdgen`/`dsqgen` | Parity-gate scalar counts only; contains no TPC source or generated data text |
 | `tests/data/tpcds_refresh_sha256.json` | SHA-256 of the files written by the bundled `dsdgen -update` at scale factors 0.0001, 0.01 (sets 1 and 127), 1 (sets 1 to 7, plus `-rngseed 20260709`), 10 and 100 | Parity-gate digests only; contains no TPC source or generated data text |
 | `tests/data/tpch_refresh_sf0.01_sha256.json` | SHA-256 of the files written by the bundled `dbgen -U` | Parity-gate digests only; contains no TPC source or generated data text |
+| `tests/data/query_corpus_sha256.json` | SHA-256 of each decompressed shard of the BenchBox TPC-H and TPC-DS query corpus pinned by `BENCHBOX_REF` | Parity-gate digests only; contains no TPC source or generated query text |
 | `tests/data/tpcdi_digen_sha256.json` | SHA-256 and row counts of the files written by DIGen 1.1.0 (10 PDGF workers) at scale factors 3, 5, 10 and 100, with `digen_report.txt` normalised; includes the note on worker-count dependence | Parity-gate digests and counts only; contains no TPC or PDGF source or generated data text. Regenerated by the manual `tpcdi-oracle` workflow or `tools/oracle_tpcdi.sh` |
 | `crates/benchbox-datagen-core/src/tpcdi/rng.rs` | PDGF's counter-based `PdgfDefaultRandom`, its project/table/field/update/row seeding and `java.util.Random`, written from observed behaviour; tests use values read from DIGen 1.1.0's own classes | Original Rust; reached through `write_source_files("tpcdi", ...)` and `row_counts("tpcdi", ...)` |
 | `crates/benchbox-datagen-core/src/tpcdi/{java,permutation,dict,model,generate,update,report,mod}.rs` | PDGF's date formatting under the `us` locale, `BijectivePermutation`, dictionary reading, the update engine and generator evaluation, and the writers for every DIGen output file including the batch and generator audits and the report, written from observed behaviour; see `tpcdi/README.md` | Original Rust; reached through `write_source_files("tpcdi", ...)` and `row_counts("tpcdi", ...)` |
