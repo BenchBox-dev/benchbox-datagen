@@ -14,6 +14,15 @@
       "session": "62603c62b3044e9182c158e73b049fe0",
       "source": "owner, choice dialog 2026-12-17",
       "text": "Publishing 0.4.5 is pre-approved (library 0.x releases publish without asking); it must not change any existing case digest."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49",
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-17T20:41:56Z",
+      "session": "aa9cfb24c8d14bd5a4bb295c9ab68bc4",
+      "source": "owner decision 2026-12-17 ~21:00 UTC, relayed by the release session (rc1 cut from develop on benchbox-datagen 0.4.4)",
+      "text": "Targets the BenchBox 0.6.0 final, not rc1 (rc1 ships on 0.4.4). rc1 is cut on benchbox-datagen 0.4.4; contract adoption, library 0.4.5 and DIGen removal move to the 0.6.0 final (release-v0-6-0-final-20261217 needs this). Land after the rc1 merge pause lifts."
     }
   ],
   "description": "Ship output_contract so BenchBox can key on it. Output is byte-identical to 0.4.4, so every contract id must equal the id computed on 0.4.4 goldens.",
@@ -41,6 +50,14 @@
       "op": "decide",
       "op_id": "94f088b5c7c54903a3f81e8b3f41956e",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49",
+      "at": "2026-12-17T20:41:56Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "d0b79de54f014cbeac0169061f746b50",
+      "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
     }
   ]
 }
