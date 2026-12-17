@@ -7,6 +7,17 @@
     "Merge gate: BenchBox datagen-output-contract-adr merged, or its adversarial review recorded no change to the contract definition; closing note names the ADR PR.",
     "Guardrails: no generated output or golden value changes; ids and manifests never include the package version, time or environment."
   ],
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-17T03:16:53Z",
+      "session": "62603c62b3044e9182c158e73b049fe0",
+      "source": "owner, choice dialog 2026-12-17",
+      "text": "Adding a golden case does not change existing case digests; consumers check the cases they rely on (additive manifest)."
+    }
+  ],
   "description": "Owner decisions 2026-12-17: per-benchmark output contracts; additive manifest; patch releases never change contracts. Export output_contract_manifest(benchmark) -> {case: digest} over that benchmark's frozen goldens (data digests, Arrow schemas, row-count gates, query-text and query-draw digests), output_contract(benchmark) as the hash of the manifest (display only), and released_output_contracts() giving the manifests computed from the goldens at tags v0.4.0-v0.4.4. In flight as library PR #77.",
   "sessions": [
     {
@@ -23,6 +34,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "59cb8bff11cf4965ba607c85d9fa55c9",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-17T03:16:53Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "42ed2d7429c54ad783b98829f2cd9e95",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
