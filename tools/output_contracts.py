@@ -278,6 +278,7 @@ def main() -> int:
         action="store_true",
         help="fail when a version recorded in the latest tag's released manifests differs from the one committed now",
     )
+    parser.add_argument("--check-released", action="store_true", help="fail when a recorded released manifest differs from the one recomputed at its tag")
     parser.add_argument("--record", action="store_true", help="record the installed library's exported manifests as its version's released manifests")
     parser.add_argument("--released", nargs="+", metavar="TAG", help="write the released manifests recomputed at these tags")
     args = parser.parse_args()
@@ -305,6 +306,11 @@ def main() -> int:
         for version in changed:
             print(f"the recorded manifests of {version} differ from those in the latest tag; released manifests are append-only", file=sys.stderr)
         return 1 if changed else 0
+    if args.check_released:
+        stale = [version for version, manifests in released().items() if entries_at_tag(f"v{version}") != manifests]
+        for version in stale:
+            print(f"the recorded manifest of {version} differs from the one recomputed at v{version}; run tools/output_contracts.py --released", file=sys.stderr)
+        return 1 if stale else 0
     if args.record:
         import benchbox_datagen
 
