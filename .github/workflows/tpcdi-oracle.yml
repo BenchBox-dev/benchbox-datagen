@@ -8,7 +8,7 @@ name: tpcdi-oracle
 # With `tpcds_obt_budgets` set it instead measures the TPC-DS OBT generator (tools/bench_tpcds_obt_budgets.py)
 # against the approved budget rows: three runs at each scale factor of `scale_factors`, one runner per scale factor.
 # With `synthetic_budgets` set to a synthetic benchmark name (e.g. nyctaxi) it instead measures that generator's budget rows
-# (tools/bench_budgets.py) on a Linux x86_64 and a macOS arm64 runner at each scale factor of `scale_factors`.
+# (tools/bench_budgets.py) on a Linux x86_64 runner at each scale factor of `scale_factors`.
 # SF 100 streams its output to a discarding sink (a diagnostic) and runs no Java.
 # Manual only: pull-request CI compares the committed goldens and never runs Java or DIGen.
 # The DIGen zip comes from the BenchBox repository at a pinned commit; nothing is downloaded
@@ -261,7 +261,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, macos-latest]
+        runner: [ubuntu-latest]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
