@@ -5,6 +5,7 @@
     "CI measurement shows SF 1 and SF 10 peak RSS for 131,072-dimension Parquet within 512 and 1,024 MiB.",
     "Prove deterministic boundaries across thread counts and batch splits; preserve ordinary group bytes. Emit binding policy for core native-vector-byte-cap-adoption. Measure 1,536 SF1, record exception if needed."
   ],
+  "closing_note": "Library PR #63 merged as 685db43db and shipped in 0.4.4: incremental Parquet row groups for fixed-size float-vector columns are capped near 128 MiB and the split is recorded as benchbox.parquet_row_group_bytes; wide-width test counts updated in #76. BenchBox-side layout metadata and identity for the cap are tracked in BenchBox vector-parquet-byte-cap-layout.",
   "context": "PR #63 153c27c8, golden suite passed unchanged. Source-wheel run 48984092649 at 131072 dimensions passed SF1/10; peak RSS Linux 206.4/234.4 MiB, hosted Mac 487.2/756.5. Not published evidence. Missing hosted review (provider quota after /review); no stand-in. 0.4.4 version commit c84d1d1d is unpushed. Coordinate with #65.\n\n2026-12-15 01:47 UTC: approved reset consumed; #63 run 49434656731 job 152179778161 attempted review, Anthropic provider quota still exhausted. Do not release until #63, #65 and vector count fix (#69 merged) are integrated and reviewed.",
   "decisions": [
     {
@@ -108,6 +109,15 @@
       "generation": "ff018bc330ba43ac9caca0b4dcbdb2d6",
       "op": "take",
       "op_id": "92b6c52e8e8c4f8f8eced3b9f792d194",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-17T03:18:46Z",
+      "client": "omp-coding-agent",
+      "generation": "ff018bc330ba43ac9caca0b4dcbdb2d6",
+      "op": "finish",
+      "op_id": "83a4f58a4a154a5d9c8b2291c76d8c47",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
