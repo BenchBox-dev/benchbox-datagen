@@ -96,14 +96,19 @@
       "title": "Cap Parquet row groups by bytes so wide rows stay within memory"
     },
     "release-0-4-4": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-18T01:17:43Z",
+        "generation": "010b9accc6ef4b26aa2f9fc68265dd54",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d"
+      },
       "needs": [
         "vector-search-row-size-scaling",
         "parquet-row-groups-bounded-by-bytes",
         "dynamic-query-draws"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Release benchbox-datagen 0.4.4 with byte-capped row groups, query draws, vector count fix and row-size scaling"
     },
     "released-plain-tpc-wall-budgets": {
