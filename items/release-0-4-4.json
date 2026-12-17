@@ -4,6 +4,7 @@
     "Released-wheel budget workflow in BenchBox passes on the 0.4.4 pin under the Linux budgets of BenchBox #5059 (strict wall and memory).",
     "TPC-H, TPC-DS and TPC-DI parity checks against goldens pass on the released wheels; no golden changes except those named by vector-search-row-size-scaling."
   ],
+  "closing_note": "0.4.4 tagged on main ec1f3fa1f8 (PR #74); 9 PyPI files with hashes recorded in context. BenchBox pins 0.4.4 (BenchBox #5021, 97f5ce9cab). Released-wheel budgets pass on the pin under the Linux budgets (BenchBox run 49896986180: TPC-H/TPC-DS SF1 and SF10 delimited and Parquet all pass; SF1 budget 5 s per BenchBox #5081). Parity: BenchBox native-datagen-parity and pin-parity passed on 0.4.4 (run 49875356355, TPC-H/TPC-DS goldens and query corpus); released-wheel TPC-DI goldens pass on all 8 platforms (library run 49906576288; the two musl jobs first failed on a Docker Hub 429 and passed on rerun). Golden changes limited to the Vector Search widths named by vector-search-row-size-scaling (plus BenchBox width-16 Vector Search goldens). OBT reference stamps regenerate separately in BenchBox tpcds-obt-native-query-evidence-044.",
   "context": "Guardrails: normal release authority and workflow only; no manual uploads; no yanks without owner approval. #63 is SHIP with all checks green at b47840adf; its D1 thread is confirmed fixed by that verdict.\n\n Acceptance 1 waits on BenchBox wheel-budget-linux-delimited-budgets (#5059).\n\n Released: PR #74 merged ec1f3fa1f8; tag v0.4.4; wheels run 49744606203 success (released-tpcdi skipped); PyPI 9 files sha256: macosx_10_12_x86_64 60b1e0fa2e15db37f29f2315cd8b5c525b280011e398cb5924363ec0f4f5f4fc, macosx_11_0_arm64 6a74d472df5b60861b2a7a03ff9729c2f4ab8d1a479268b1d85628fc23968989, manylinux_2_28_aarch64 64d6a3d024a698b5cb39ad104572c1ecc8139495313d35c09f62899465188dfc, manylinux_2_28_x86_64 e77c3c69fa65cfddbd80016541a591df17c726996c7530599adebc4ee3b96280, musllinux_1_2_aarch64 ddacc425fea409cb380fb42564de135f2cf48a65999c216e37ac35766ad634e0, musllinux_1_2_x86_64 d3cf15e9172d40258a6cc242153d490e3516681b0b6275f0b28db4724282449a, win_amd64 21ab9ea0045f55c5c18ce72c8d03af9a99f75288f1b2c4769f647d137b8f4d6a, win_arm64 e0e31ab9896833164bc3bb0e4651294524b3c304314ba2521340928905e16712, sdist aaafc9d5f984182bdc34beaa7487bdb04cedf03a4ece822fb10fb708349a1614. Remaining: BenchBox budget workflow and parity on the 0.4.4 pin (via #5021).",
   "decisions": [
     {
@@ -57,6 +58,15 @@
       "generation": "010b9accc6ef4b26aa2f9fc68265dd54",
       "op": "take",
       "op_id": "322819ac210542ceacce38e6c26bdd0c",
+      "session_id": "62603c62b3044e9182c158e73b049fe0"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
+      "at": "2026-12-17T01:17:46Z",
+      "client": "omp-coding-agent",
+      "generation": "010b9accc6ef4b26aa2f9fc68265dd54",
+      "op": "finish",
+      "op_id": "d6e4756913194eac95980d183c81a64b",
       "session_id": "62603c62b3044e9182c158e73b049fe0"
     }
   ]
