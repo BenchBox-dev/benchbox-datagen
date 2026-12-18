@@ -1,0 +1,21 @@
+{
+  "acceptance": [
+    "check_review_pins, check_theseus_range (0.3.6..0.3.8), actionlint and the 0.3.8 load_policy pass locally.",
+    "PR open, ready, hosted review SHIP on its head.",
+    "Merged only after release-0-4-5 is done and 41346 agrees; merge SHA recorded."
+  ],
+  "description": "## Problem\nLarge generated files (#77 output_contracts manifest, #78 released-contract JSON) fail hosted review at every tier because the reviewer must read every hunk. Theseus 0.3.8 (#180) lets the inert manifest name a file with data<TAB>exact/path so it is listed but not read.\n\n## Change\nLock 0.3.6 -> 0.3.8 (source_commit 67d296eb279329f990ecaed39ab01ddbdd519bcc, wheel f2bc3d52..., source a7641642..., delta 2e58ff59...), both caller pins, and two data lines in .github/inert-paths.txt for contracts/output_contracts.txt and tests/data/released_output_contracts.json. The data lines must ride with the lock: 0.3.6 refuses the data kind.\n\n## Decision gates\n- Release driver (41240, 18 Dec): open now, merge only after datagen 0.4.5 is published, and check with 41346 before landing.\n- If a reviewer maintains an objection to #165/#168 (in the 0.3.6..0.3.8 range), stop and report to the owner.\n\n## Guardrails\nNo stand-in, no ruleset change, no admin merge; manual merge with --match-head-commit.",
+  "links": [
+    "https://github.com/joeharris76/theseus/releases/tag/v0.3.8"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5fd2cee92776c58addcc593d",
+      "at": "2026-12-18T01:08:38Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "13044b6da51e4080b138c8125360cef8",
+      "session_id": "eea1a54023bb4b42bada42fb5e5561ea"
+    }
+  ]
+}

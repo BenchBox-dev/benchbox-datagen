@@ -159,6 +159,13 @@
       "status": "open",
       "title": "Decide whether to run Theseus as one local service instead of per-consumer pins"
     },
+    "theseus-lock-0-3-8-20261218": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Move the Theseus lock to 0.3.8 and declare the output-contract files as data"
+    },
     "tpcdi-released-wheel-parity": {
       "claim": null,
       "needs": [
