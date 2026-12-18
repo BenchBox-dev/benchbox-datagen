@@ -160,10 +160,15 @@
       "title": "Decide whether to run Theseus as one local service instead of per-consumer pins"
     },
     "theseus-lock-0-3-8-20261218": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-19T01:08:48Z",
+        "generation": "d1af7a690cb247f5ba9646513a4315fa",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5fd2cee92776c58addcc593d"
+      },
       "needs": [],
       "priority": "medium",
-      "status": "open",
+      "status": "active",
       "title": "Move the Theseus lock to 0.3.8 and declare the output-contract files as data"
     },
     "tpcdi-released-wheel-parity": {
