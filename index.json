@@ -114,12 +114,17 @@
       "title": "Release benchbox-datagen 0.4.4 with byte-capped row groups, query draws, vector count fix and row-size scaling"
     },
     "release-0-4-5": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-19T03:59:00Z",
+        "generation": "c13236a37aef4346aeb4f5bc4ce5f299",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49"
+      },
       "needs": [
         "output-contract-api"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Release benchbox-datagen 0.4.5 with output contracts"
     },
     "released-plain-tpc-wall-budgets": {
