@@ -5,6 +5,7 @@
     "Gate: if any contract id differs from the 0.4.4-golden computation, stop and ask the owner before tagging.",
     "Closing note tells BenchBox datagen-output-contract-adoption it can be unblocked (cross-tracker edge)."
   ],
+  "closing_note": "Released 0.4.5: release PR #81 (ec4326c), tag v0.4.5, wheels run 50198588792 published 9 PyPI files. The output-contract patch guard passed on #81, so no case digest changed from 0.4.4. Released-wheel TPC-DI verification run 50206809051 passed on all 8 platforms (macos-arm64 rerun after a PyPI index propagation miss). BenchBox datagen-output-contract-adoption can be unblocked. Files: benchbox_datagen-0.4.5-cp311-abi3-macosx_10_12_x86_64.whl a9399c13a2f2a31cd9378bb74cfd5d3d31bbcad41d7ebe3505013e10c8b7cbd8; benchbox_datagen-0.4.5-cp311-abi3-macosx_11_0_arm64.whl 9286a5f37dcb749014aa545e5069e2e0be5d8caa818e2429b998f7998b8a4b19; benchbox_datagen-0.4.5-cp311-abi3-manylinux_2_28_aarch64.whl dac7b4eff565fab1af1b9c96db1e0d8f73d807fcfce130f89a669e08bfe0224e; benchbox_datagen-0.4.5-cp311-abi3-manylinux_2_28_x86_64.whl 1492f6254928f1fa7189d41306690c92b545063c458dcd9b8f987cdf3a976968; benchbox_datagen-0.4.5-cp311-abi3-musllinux_1_2_aarch64.whl 085c19f09658ba6d0f25ac32cd6f7bd59af8e909d9e794692c628cf649f48504; benchbox_datagen-0.4.5-cp311-abi3-musllinux_1_2_x86_64.whl 49e7f2b05ed901554debecb7fe140921aee723c3b9c20350f0d6c14c00edf45b; benchbox_datagen-0.4.5-cp311-abi3-win_amd64.whl 1e31a2e91386d611ac124b520b5062abe35a6ecad8d591e5a5053c06c85e5a99; benchbox_datagen-0.4.5-cp311-abi3-win_arm64.whl 1701da7a04eee82c3df364402cd37243269dc898732684138520b9dbd08e26bc; benchbox_datagen-0.4.5.tar.gz 6a8dd070a2726be2c5757a9b228f72520912fbe4768895573b9f625546612702",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -66,6 +67,15 @@
       "generation": "c13236a37aef4346aeb4f5bc4ce5f299",
       "op": "take",
       "op_id": "2ff1fa9701924faabf259fed453bf5e7",
+      "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49",
+      "at": "2026-12-18T03:59:02Z",
+      "client": "omp-coding-agent",
+      "generation": "c13236a37aef4346aeb4f5bc4ce5f299",
+      "op": "finish",
+      "op_id": "e439162f754a455db463825fd7135a15",
       "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
     }
   ]
