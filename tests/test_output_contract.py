@@ -159,3 +159,16 @@ def test_the_manifest_regenerates_at_a_tag():
     entries = output_contracts.entries_at_tag("v0.4.4")
     assert set(entries) == BENCHMARKS
     assert all(entries[name] for name in BENCHMARKS)
+
+
+def test_every_release_since_0_4_0_is_recorded_and_only_vector_search_changed_between_them():
+    released = benchbox_datagen.released_output_contracts()
+    versions = ["0.4.0", "0.4.1", "0.4.2", "0.4.3", "0.4.4"]
+    assert list(released) == versions
+    changed = {
+        (old, new, name)
+        for old, new in zip(versions, versions[1:])
+        for name in BENCHMARKS
+        if output_contracts.diff_manifests(released[old][name], released[new][name]) != {"changed": [], "removed": [], "added": []}
+    }
+    assert changed == {("0.4.2", "0.4.3", "vector_search"), ("0.4.3", "0.4.4", "vector_search")}
