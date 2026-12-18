@@ -1,1 +1,3 @@
 glob	README.md
+data	contracts/output_contracts.txt
+data	tests/data/released_output_contracts.json
