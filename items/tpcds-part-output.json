@@ -3,7 +3,8 @@
     "Measurement recorded: for SF 1 (and SF 10 if SF 1 shows no splitting), the tables that split under parts=4, their part counts and file names, compared with the tables legacy dsdgen split at the same scale.",
     "Outcome recorded against the decision gate: either re-scoped to BenchBox adoption with a linked BenchBox item, or the owner's choice on threshold or table list implemented.",
     "If implemented: concatenated parts equal the single-file output byte for byte at the measured scales (tests); parts unset or 1 keeps today's bytes; existing contract case digests unchanged and any new part cases are additive; released through the normal tag and wheels workflow with output-contract-guard and TPC-DI checks passing.",
-    "BenchBox datagen-p3-legacy-retirement-decision acceptance 13 is checked against the release or adoption that delivers parts; the closing note names it."
+    "BenchBox datagen-p3-legacy-retirement-decision criterion 'TPC-DS delimited parts are native ... before dsdgen is removed' is checked against the release or adoption that delivers parts; the closing note names it.",
+    "Guardrails: work in a ~/Developer/worktrees/benchbox-datagen.wt-* worktree; the legacy dsdgen comparison comes from a BenchBox legacy run under make heavy-run (or dsdgen's documented table list, cited); no threshold, table-list or golden change before the owner answers the decision gate; existing case digests never change in a patch release."
   ],
   "decisions": [
     {
@@ -49,6 +50,14 @@
       "op": "update",
       "op_id": "0c3bdbab36b248e8999c0db781ab7b06",
       "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-19T23:34:08Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "b1ce517484604af8bd528f22144a23b6",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
 }
