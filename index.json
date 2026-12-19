@@ -89,10 +89,15 @@
       "title": "Pin omp 19.4.8 so the GPT-6.2 fallbacks resolve"
     },
     "output-contract-api": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-20T16:03:44Z",
+        "generation": "fc988ee4268f4607b2be009a14045dde",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Export a per-benchmark output contract id derived from frozen goldens"
     },
     "parquet-row-groups-bounded-by-bytes": {
