@@ -7,6 +7,7 @@
     "Merge gate: BenchBox datagen-output-contract-adr merged, or its adversarial review recorded no change to the contract definition; closing note names the ADR PR.",
     "Guardrails: no generated output or golden value changes; ids and manifests never include the package version, time or environment."
   ],
+  "closing_note": "Delivered in three merged PRs: #79 (b3f00b82e, goldens read from committed JSON), #77 (f3b44acea, output_contract_manifest, output_contract, output_contracts and released_output_contracts, with tools/output_contracts.py --check and --check-released in the required python (ubuntu-latest) job and the output-contract-guard publish step) and #78 (f8f15fd49, released manifests for v0.4.0-v0.4.4 recomputed from each tag; only vector_search option_goldens differ, at 0.4.2->0.4.3 and 0.4.3->0.4.4). README 'Output contracts' documents the manifest and the patch rule. A4: BenchBox ADR #5111 (4f9cad01e) merged first. A5: release 0.4.5 (#81, ec4326c2c) passed output-contract-guard with no case digest changed from 0.4.4. #77 and #78 merged on owner stand-in reviews (owner choice 2026-12-17); library #82 later moved review to Theseus 0.3.8 with both generated files declared as data, so future changes need no stand-in.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:787f991f95df4a986085577d",
@@ -153,6 +154,15 @@
       "generation": "fc988ee4268f4607b2be009a14045dde",
       "op": "take",
       "op_id": "04106d5b5d0c4722a2f9c0865df47632",
+      "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49",
+      "at": "2026-12-19T16:03:53Z",
+      "client": "omp-coding-agent",
+      "generation": "fc988ee4268f4607b2be009a14045dde",
+      "op": "finish",
+      "op_id": "7be669ab50f34777a5ddabea70181dd1",
       "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
     }
   ]
