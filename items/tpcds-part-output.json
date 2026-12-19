@@ -2,7 +2,10 @@
   "acceptance": [
     "write_tables(tpcds, parts=N, format=tbl) writes N parts for large tables; concatenation equals the single-file golden at SF 0.01 and 1 (tests).",
     "Existing contract case digests unchanged; new part cases added to the manifest.",
-    "Released in a library version BenchBox can adopt within the range pin."
+    "Released in a library version BenchBox can adopt within the range pin.",
+    "Decision gate: if concatenated parts are not byte-identical to the single-file golden for any table at SF 0.01 or 1, or if adding parts would change any existing case digest, stop and ask the owner before release; do not ship a different naming or layout without that answer.",
+    "Guardrails: release only through the normal tag and wheels workflow with output-contract-guard and the TPC-DI checks passing; parts=1 and unset parts keep today's bytes; part names match the name.dat.N form BenchBox's TPC-H delimited-part reader uses (#5098).",
+    "After release, BenchBox datagen-p3-legacy-retirement-decision acceptance 13 (TPC-DS delimited parts native before dsdgen removal) is checked against that release; the closing note names the version."
   ],
   "decisions": [
     {
@@ -31,6 +34,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "24442fba87874314819c3d2e602ae7b6",
+      "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:8a87ee0b727d4e0375accc49",
+      "at": "2026-12-19T16:04:08Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "4424a27b140c4f80a1b789dc50f9daa4",
       "session_id": "aa9cfb24c8d14bd5a4bb295c9ab68bc4"
     }
   ]
