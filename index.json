@@ -115,7 +115,7 @@
       "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "blocked",
       "title": "Pin newest qualified stable omp in datagen"
     },
     "output-contract-api": {
