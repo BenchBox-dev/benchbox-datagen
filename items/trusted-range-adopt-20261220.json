@@ -4,6 +4,7 @@
     "Demonstrate parity on ungated history, changed trees, missing identity and ordinary changes before removing copy; guard against candidate tampering.",
     "Pilot real data-only and mixed reviews; no exempt pass or payload reading requirement. Revert declaration via review on missed code."
   ],
+  "blocked_reason": "Wait for Theseus verified-patch-20261220 release.",
   "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
   "description": "Use trusted base first, then remove local script and update callers with proof. Keep existing required check. External gate: Theseus verified-patch-20261220 published; no exposure before checks.",
   "sessions": [
@@ -13,6 +14,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "3d3ab5609ef745c0999602956fbc64a8",
+      "session_id": "b8a0fc872dcd4be2a963968fd92d434a"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:df4721f5b800381e12ec71cb",
+      "at": "2026-12-20T18:34:43Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "89d3bf4be28a4530a4a58a5e1408fef4",
       "session_id": "b8a0fc872dcd4be2a963968fd92d434a"
     }
   ]
