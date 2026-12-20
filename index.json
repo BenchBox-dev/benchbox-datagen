@@ -36,6 +36,15 @@
       "status": "done",
       "title": "Implement remaining dynamic benchmark parameter draws in Rust"
     },
+    "hosted-routes-20261220": {
+      "claim": null,
+      "needs": [
+        "omp-stable-pin-20261220"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Verify datagen hosted routes and named client"
+    },
     "layout-hive-partitioning": {
       "claim": null,
       "needs": [
