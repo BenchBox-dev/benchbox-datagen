@@ -6,6 +6,17 @@
   ],
   "blocked_reason": "Cross-repo gate: wait for BenchBox native-organized-engine-selection. Extend pinned library only if selected; preserve streaming ABI, independent plain parts and released fixtures.",
   "context": "Native organized generation only. Owner decisions 2026-12-20 on BenchBox native-organized-bounded-defaults and native-organized-certified-evidence supersede earlier migration requirements. No legacy inputs, existing-data transforms, SSB rebaseline, mandatory companions, plain contract drift or distributed global shuffle. Verify exact revision, checks and review before merging. Record evidence or exact failure; never certify omissions.",
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-20T23:14:29Z",
+      "session": "9814f02ce70c4232be751325a08d3f40",
+      "source": "Owner choice dialogs in organized generation delivery session, 2026-12-20 (native scope and physical partition semantics)",
+      "text": "Prefer reusable Rust ordering; allow one typed Arrow bridge only on measured equivalent bounds with less complexity. Preserve typed TIME, plain contracts, 122880 rows, caps, overrides, Z/Hilbert, sort prefix and source tie order. Global N-file order; reject independent sorted K/N, preserve plain. Recompute as needed but repair only damaged/missing output. Native Parquet byte equality across workers/batches. Explicit Hive file partitioning separate from tuning hints; N sets ceil(rows/N) target with partition boundaries; report actual count. Delta/Iceberg use native specs and row/order parity. Public compatible generator release, tag, PyPI wheels authorized only after checks/review. Close #5037 unmerged with links after mapping; keep branch."
+    }
+  ],
   "description": "Cross-repo gate: wait for BenchBox native-organized-engine-selection. Extend pinned library only if selected; preserve streaming ABI, independent plain parts and released fixtures.",
   "sessions": [
     {
@@ -22,6 +33,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "173971dfaf644b35a95d85451b438b85",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T23:14:29Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "a9659cc1bea24a5498605fe1e5be2642",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
