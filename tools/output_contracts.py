@@ -267,6 +267,16 @@ def previous_released_document(tags: list[str], version: str) -> dict | None:
     return None
 
 
+def released_document_at(rev: str) -> dict | None:
+    """The recorded released manifests committed at `rev`; None when `rev` predates the record."""
+    if subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"], cwd=ROOT, capture_output=True).returncode != 0:
+        raise ValueError(f"{rev} is not a commit in this checkout; fetch the base history")
+    path = RELEASED.relative_to(ROOT).as_posix()
+    if not subprocess.run(["git", "ls-tree", "--name-only", rev, "--", path], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip():
+        return None
+    return json.loads(subprocess.run(["git", "show", f"{rev}:{path}"], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+
+
 def changed_released_versions(previous: dict, current: dict) -> list[str]:
     return sorted(version for version, manifests in previous.items() if current.get(version) != manifests)
 
@@ -287,8 +297,9 @@ def main() -> int:
     parser.add_argument(
         "--check-append-only",
         action="store_true",
-        help="fail when a version recorded in the latest tag's released manifests differs from the one committed now",
+        help="fail when a version recorded in the latest tag's (or, with --base, that revision's) released manifests differs from the one committed now",
     )
+    parser.add_argument("--base", metavar="REV", help="compare --check-append-only against the manifests committed at REV, such as a pull request's base, instead of the latest tag")
     parser.add_argument("--check-released", action="store_true", help="fail when a recorded released manifest differs from the one recomputed at its tag")
     parser.add_argument("--record", action="store_true", help="record the installed library's exported manifests as its version's released manifests")
     parser.add_argument("--released", nargs="+", metavar="TAG", help="write the released manifests recomputed at these tags")
@@ -312,7 +323,11 @@ def main() -> int:
             print(f"{name} (since v{baseline}): changed {found['changed'][:5]} removed {found['removed'][:5]}", file=sys.stderr)
         return 1 if violations else 0
     if args.check_append_only:
-        previous = previous_released_document(release_tags(), crate_version())
+        try:
+            previous = released_document_at(args.base) if args.base else previous_released_document(release_tags(), crate_version())
+        except (ValueError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
+            print(f"cannot read the released manifests to compare against: {error}", file=sys.stderr)
+            return 1
         changed = [] if previous is None else changed_released_versions(previous, released())
         for version in changed:
             print(f"the recorded manifests of {version} differ from those in the latest tag; released manifests are append-only", file=sys.stderr)

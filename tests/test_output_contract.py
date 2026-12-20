@@ -237,3 +237,72 @@ def test_adding_a_part_boundary_case_is_not_a_patch_violation():
     previous = output_contracts.golden_entries()
     grown = {**previous, "tpch": {**previous["tpch"], "parts/16/1": "f" * 64}}
     assert output_contracts.patch_violations(grown, previous) == {}
+
+
+def _git(repo: Path, *args: str) -> str:
+    import subprocess
+
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+@pytest.fixture
+def history(tmp_path, monkeypatch):
+    """A repository whose tag records 0.1.0 and whose base commit additionally records the untagged 0.2.0."""
+    import json
+
+    released = tmp_path / "tests/data/released_output_contracts.json"
+    released.parent.mkdir(parents=True)
+    (tmp_path / "Cargo.toml").write_text('version = "0.2.0"\n', encoding="utf-8")
+    monkeypatch.setattr(output_contracts, "ROOT", tmp_path)
+    monkeypatch.setattr(output_contracts, "DATA", released.parent)
+    monkeypatch.setattr(output_contracts, "RELEASED", released)
+    monkeypatch.setattr(output_contracts, "CARGO", tmp_path / "Cargo.toml")
+    _git(tmp_path, "init", "-q")
+    document = {"0.1.0": {"tpch": {"a": "1" * 64}}}
+    released.write_text(json.dumps(document), encoding="utf-8")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "release")
+    _git(tmp_path, "tag", "v0.1.0")
+    document["0.2.0"] = {"tpch": {"a": "1" * 64, "b": "2" * 64}}
+    released.write_text(json.dumps(document), encoding="utf-8")
+    _git(tmp_path, "commit", "-qam", "record 0.2.0")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+
+    def check(candidate: dict | None, *extra: str) -> int:
+        if candidate is not None:
+            released.write_text(json.dumps(candidate), encoding="utf-8")
+        monkeypatch.setattr(sys, "argv", ["output_contracts.py", "--check-append-only", *extra])
+        return output_contracts.main()
+
+    return check, document, base
+
+
+def test_pull_request_base_rejects_a_removed_untagged_version(history, capsys):
+    check, document, base = history
+    candidate = {"0.1.0": document["0.1.0"]}
+    assert check(candidate) == 0  # the latest tag alone cannot see the dropped 0.2.0
+    assert check(candidate, "--base", base) == 1
+    assert "0.2.0" in capsys.readouterr().err
+
+
+def test_pull_request_base_rejects_a_changed_recorded_version(history, capsys):
+    check, document, base = history
+    candidate = {**document, "0.2.0": {"tpch": {"a": "1" * 64, "b": "3" * 64}}}
+    assert check(candidate, "--base", base) == 1
+    assert "0.2.0" in capsys.readouterr().err
+    candidate = {**document, "0.1.0": {"tpch": {"a": "9" * 64}}}
+    assert check(candidate, "--base", base) == 1
+
+
+def test_pull_request_base_allows_an_appended_version(history):
+    check, document, base = history
+    assert check({**document, "0.3.0": {"tpch": {"a": "1" * 64}}}, "--base", base) == 0
+    assert check(document, "--base", base) == 0
+
+
+def test_pull_request_base_fails_closed_when_its_history_is_missing(history, capsys):
+    check, document, _ = history
+    assert check(document, "--base", "f" * 40) == 1
+    assert "not a commit" in capsys.readouterr().err

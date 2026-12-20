@@ -49,3 +49,12 @@ def test_only_the_dispatch_oracle_workflow_uses_java_or_digen():
         text = workflow.read_text(encoding="utf-8")
         for needle in ("setup-java", "DIGen", "digen", "oracle_tpcdi"):
             assert needle not in text, (workflow.name, needle)
+
+
+def test_ci_compares_recorded_released_manifests_with_the_pull_request_base():
+    text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    step = text.split("keep every version the pull request base recorded", 1)[1].split("      - name:", 1)[0]
+    assert "matrix.os == 'ubuntu-latest' && github.event_name == 'pull_request'" in step
+    assert "BASE_SHA: ${{ github.event.pull_request.base.sha }}" in step
+    assert 'output_contracts.py --check-append-only --base "$BASE_SHA"' in step
+    assert text.count("fetch-depth: 0") >= 1
