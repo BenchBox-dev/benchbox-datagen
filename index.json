@@ -122,7 +122,7 @@
       "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "blocked",
       "title": "Deliver ordered batches to deterministic native writers"
     },
     "output-contract-api": {
