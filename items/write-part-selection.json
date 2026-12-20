@@ -7,6 +7,14 @@
     "Existing file names, bytes and every contract case digest are unchanged; output-contract-guard passes.",
     "README split-rule paragraph and the Spark recipe (both routes) are added; SSB lineorder's sublinear per-part start cost is measured at one scale and documented."
   ],
+  "acceptance_met": [
+    "The union of the files written by disjoint part selections equals the full `parts=n` output: same file names and bytes, for TPC-H and TPC-DS tbl (plain and one compressed codec) and one splittable synthetic benchmark; unsplittable tables appear only when part 1 is selected (tests).",
+    "Parquet parts read in order equal the single-file Arrow content (test).",
+    "TPC-DS at a scale that splits: SF 1 customer_demographics with parts=4 concatenates to the single-file output (test, marked slow if over 60 s).",
+    "Invalid selections raise ValueError: empty, duplicate, out of range, or part given with parts=1 (tests).",
+    "Existing file names, bytes and every contract case digest are unchanged; output-contract-guard passes.",
+    "README split-rule paragraph and the Spark recipe (both routes) are added; SSB lineorder's sublinear per-part start cost is measured at one scale and documented."
+  ],
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
@@ -43,6 +51,14 @@
       "generation": "bc6eae0b8f964521b4a7672bf2e583e7",
       "op": "take",
       "op_id": "b8689c101a294d989860af2346a8a580",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T02:18:01Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "cdbff3d5c04643a39c064eeb1271bc72",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
