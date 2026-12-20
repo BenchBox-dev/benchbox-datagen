@@ -5,6 +5,17 @@
     "Released-wheel TPC-DI check passes on all supported platforms.",
     "BenchBox tracker datagen-part-set is told the release is out."
   ],
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-20T00:18:54Z",
+      "session": "9814f02ce70c4232be751325a08d3f40",
+      "source": "owner, choice dialog 2026-12-19 (distributed=full, next=file_and_implement)",
+      "text": "Deliver distributed generation in full: library part selection, pinned part boundaries and a Spark recipe, plus a BenchBox part-set feature; file and implement in order."
+    }
+  ],
   "description": "Release write-part-selection and parts-boundary-contract as 0.4.6 through the normal version PR, tag and wheels workflow.\n\nDecision gate: if any existing case digest differs from 0.4.5, stop: that is an output change and needs a minor release and an owner decision.\n\nGuardrails: library 0.x releases keep their pre-approval to publish; no manual PyPI uploads; no force-pushed tags.",
   "sessions": [
     {
@@ -13,6 +24,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "d3e5df79f8de42f2b52207bf7b821053",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T00:18:54Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "7ab47e2c03e34e1a911de0f62a54e6cb",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
