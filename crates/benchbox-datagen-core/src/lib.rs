@@ -41,7 +41,7 @@ pub use generate::{KeyRange, TableScale};
 pub use options::GeneratorOptions;
 pub use output::{
     FileStats, Format, OutputRequest, write_benchmark, write_benchmark_cancellable,
-    write_tables_cancellable,
+    write_parts_cancellable, write_tables_cancellable,
 };
 pub use output_contract::{
     ReleasedContracts, output_contract, output_contract_manifest, output_contracts,
@@ -108,6 +108,12 @@ pub enum Error {
     InvalidPart { part: i32, parts: i32 },
     #[error("parts must be at least 1, got {0}")]
     InvalidParts(i32),
+    #[error("a part selection must name at least one part")]
+    EmptyPartSelection,
+    #[error("part {0} is selected more than once")]
+    DuplicatePart(i32),
+    #[error("selecting parts needs parts greater than 1, got {0}")]
+    PartSelectionNeedsParts(i32),
     #[error("unknown output format {0:?}; supported: tbl, parquet")]
     UnknownFormat(String),
     #[error("{format:?} output does not support {compression} compression", format = format.name())]

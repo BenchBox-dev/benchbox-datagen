@@ -60,6 +60,7 @@ def write_tables(
     seed: int | None = None,
     options: Options | None = None,
     tables: Sequence[str] | None = None,
+    part: int | Sequence[int] | None = None,
 ) -> list[FileStat]: ...
 def write_refresh(
     benchmark: str,

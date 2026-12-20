@@ -99,7 +99,7 @@ for file in files:
 ```
 
 `write_tables(benchmark, scale_factor, output_dir, format="parquet",
-compression=None, threads=None, parts=1, seed=None, options=None, tables=None)` writes one `<table>.<format>` file per
+compression=None, threads=None, parts=1, seed=None, options=None, tables=None, part=None)` writes one `<table>.<format>` file per
 table (`format` is `"parquet"` or `"tbl"`; Parquet compression is `"none"`,
 `"snappy"` (default), `"gzip"` or `"zstd"`; `.tbl` is uncompressed unless `compression` is `"gzip"` or
 `"zstd"`). With
@@ -108,7 +108,8 @@ table (`format` is `"parquet"` or `"tbl"`; Parquet compression is `"none"`,
 `tables` is a list of table names (matched case-insensitively, repeats ignored) that limits the
 write to those tables, for every benchmark; the files are byte-identical to the same files of a full
 write and come back in the benchmark's table order. An empty list or an unknown name raises
-`ValueError` before anything is written. `generate_table` takes the same `seed`. Seeded synthetic benchmarks (such as `ssb`, `clickbench`, and the other seeded generators) default to 42;
+`ValueError` before anything is written. `part` limits a `parts > 1` write to the chosen part numbers
+(an int or a sequence of ints, each in `1..=parts`, no repeats); see [Splitting into parts](#splitting-into-parts). `generate_table` takes the same `seed`. Seeded synthetic benchmarks (such as `ssb`, `clickbench`, and the other seeded generators) default to 42;
 passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
 
 `.tbl` output (TPC-H, TPC-DS, SSB and the synthetic benchmarks) can be compressed as it is written, with no
@@ -133,6 +134,112 @@ and `row_counts("tpcdi", scale_factor)` returns their line counts; see
 [TPC-DI source files](#tpc-di-source-files).
 `write_source_files("tpcds_obt", scale_factor, output_dir, threads=None, options=None)` writes the
 TPC-DS one big table and its manifest; see [TPC-DS one big table](#tpc-ds-one-big-table).
+
+## Splitting into parts
+
+`write_tables(..., parts=n)` writes each splittable table as `n` files, `<table>.<format>.<part>`, and
+`generate_table(benchmark, table, scale_factor, part=k, parts=n)` streams part `k` as Arrow. Concatenating
+the parts in order gives the bytes (`.tbl`) or rows (Parquet) of the single-file output. A table that does not
+split is written whole, as `<table>.<format>`, with no part suffix.
+
+Which tables split:
+
+- TPC-H: every table except `nation` and `region`.
+- TPC-DS: tables with at least 1,000,000 source rows at the chosen scale factor, dsdgen's rule. At scale
+  factor 1 only `customer_demographics` and `inventory` split; at scale factor 10 the sales and returns tables split too.
+- Synthetic benchmarks: every table except `date` (`ssb`), `nation` and `region` (`tpch_skew`),
+  `vector_queries` (`vector_search`), and every table but `order_lines` (`coffeeshop`). All
+  other synthetic benchmarks split every table.
+
+### Writing selected parts
+
+`part` writes only the chosen parts, so each node of a cluster can write its share of the same files a
+single machine would write. The file names and bytes are identical to those of the full `parts=n` run, and a
+table that does not split is written, whole, only by the selection that contains part 1.
+`part` needs `parts > 1`; an empty selection, a repeated part or a part outside `1..=parts` raises `ValueError`.
+In Rust the function is `write_parts_cancellable(request, tables, parts, cancel)`.
+
+```python
+import benchbox_datagen
+
+benchbox_datagen.write_tables("tpch", 100.0, "out", format="tbl", parts=8, part=[1, 2, 3, 4])
+```
+
+With `n` nodes of `c` cores each, split the table into `n * c` parts and let node `k` (1-based) write parts
+`(k-1)*c + 1` through `k*c`:
+
+```python
+n, c, k = 4, 8, 2
+benchbox_datagen.write_tables(
+    "tpcds",
+    1000.0,
+    "/mnt/data/tpcds_sf1000",
+    format="tbl",
+    compression="zstd",
+    threads=c,
+    parts=n * c,
+    part=range((k - 1) * c + 1, k * c + 1),
+)
+```
+
+The union of every node's output is the `parts=n*c` run of a single machine, byte for byte.
+
+### Spark
+
+Each Spark task can generate one part as Arrow batches and write it to cluster storage, with no files on the
+driver. Given `parts` partitions, `mapInArrow` over the part numbers:
+
+```python
+import pyarrow as pa
+import pyarrow.fs as pafs
+import pyarrow.parquet as pq
+from pyspark.sql import SparkSession
+
+import benchbox_datagen
+
+benchmark, table, scale_factor, parts = "tpch", "lineitem", 100.0, 64
+spark = SparkSession.builder.getOrCreate()
+destination = "s3://bucket/tpch_sf100/lineitem"
+
+
+def write_part(batches):
+    filesystem, root = pafs.FileSystem.from_uri(destination)
+    for frame in batches:
+        for part in frame.column("part").to_pylist():
+            reader = pa.RecordBatchReader.from_stream(
+                benchbox_datagen.generate_table(benchmark, table, scale_factor, part=part, parts=parts)
+            )
+            with filesystem.open_output_stream(f"{root}/part-{part:05d}.parquet") as sink:
+                with pq.ParquetWriter(sink, reader.schema) as writer:
+                    for batch in reader:
+                        writer.write_batch(batch)
+    yield pa.RecordBatch.from_pydict({"part": pa.array([], pa.int32())})
+
+
+spark.range(1, parts + 1).selectExpr("cast(id as int) as part").repartition(parts).mapInArrow(
+    write_part, "part int"
+).collect()
+```
+
+Use this for tables that split; an unsplittable table (such as `nation`) has the single part 1, so call it with
+`parts=1`. Install `benchbox-datagen` and `pyarrow` on every executor.
+
+To get dbgen- or dsdgen-style files instead, run one `write_tables(..., parts=n, part=[...])` per node, as
+above, on each node (for example from `mapInArrow` over node numbers or from a job scheduler).
+
+Lineorder of `ssb` is the one table whose parts start at different speeds: each part begins from a cursor
+that must be advanced past every earlier part, so a later part spends longer before its first batch. Time to
+the first batch of `generate_table("ssb", "lineorder", sf, part=k, parts=4)` measured on one machine (Apple
+silicon, release build):
+
+| Scale factor | part 1 | part 2 | part 3 | part 4 |
+| --- | --- | --- | --- | --- |
+| 1 | 6 ms | 7 ms | 8 ms | 9 ms |
+| 10 | 6 ms | 17 ms | 27 ms | 37 ms |
+| 100 | 6 ms | 107 ms | 209 ms | 309 ms |
+
+The delay grows linearly with the part's position and is small beside the time to generate a part, so it does not
+need balancing.
 
 ## Output contracts
 

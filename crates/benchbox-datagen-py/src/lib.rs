@@ -17,10 +17,10 @@ use benchbox_datagen_core::{
     output_contract as core_output_contract, output_contract_manifest as core_manifest,
     output_contracts, record_batches, released_output_contracts as core_released,
     row_counts_cancellable, source_files_benchmark, table_scales, tpcdi_row_counts,
-    write_benchmark_cancellable, write_refresh_sets, write_tables_cancellable,
-    write_tpcdi_source_files, write_tpcds_obt_source_files,
+    write_benchmark_cancellable, write_parts_cancellable, write_refresh_sets,
+    write_tables_cancellable, write_tpcdi_source_files, write_tpcds_obt_source_files,
 };
-use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict};
 use pyo3_arrow::PyRecordBatchReader;
@@ -358,7 +358,7 @@ impl From<FileStats> for FileStat {
 }
 
 #[pyfunction]
-#[pyo3(signature = (benchmark, scale_factor, output_dir, format = "parquet", compression = None, threads = None, parts = 1, seed = None, options = None, tables = None))]
+#[pyo3(signature = (benchmark, scale_factor, output_dir, format = "parquet", compression = None, threads = None, parts = 1, seed = None, options = None, tables = None, part = None))]
 #[allow(clippy::too_many_arguments)]
 fn write_tables(
     py: Python<'_>,
@@ -372,7 +372,9 @@ fn write_tables(
     seed: Option<&Bound<'_, PyAny>>,
     options: Option<&Bound<'_, PyDict>>,
     tables: Option<Vec<String>>,
+    part: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Vec<FileStat>> {
+    let selection = part_selection(part)?;
     let seed = seed_value(seed)?;
     let threads = non_zero_threads(threads)?;
     let (codec, level) = compression_spec(compression)?;
@@ -392,9 +394,12 @@ fn write_tables(
     let cancel = Arc::new(AtomicBool::new(false));
     let worker = {
         let cancel = Arc::clone(&cancel);
-        thread::spawn(move || match tables {
-            Some(tables) => write_tables_cancellable(&request, &tables, &cancel),
-            None => write_benchmark_cancellable(&request, &cancel),
+        thread::spawn(move || match (selection, tables) {
+            (Some(selection), tables) => {
+                write_parts_cancellable(&request, tables.as_deref(), &selection, &cancel)
+            }
+            (None, Some(tables)) => write_tables_cancellable(&request, &tables, &cancel),
+            (None, None) => write_benchmark_cancellable(&request, &cancel),
         })
     };
     while !worker.is_finished() {
@@ -415,6 +420,18 @@ fn write_tables(
         other => value_error(other),
     })?;
     Ok(stats.into_iter().map(FileStat::from).collect())
+}
+
+fn part_selection(part: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<i32>>> {
+    let Some(part) = part.filter(|part| !part.is_none()) else {
+        return Ok(None);
+    };
+    if let Ok(single) = part.extract::<i32>() {
+        return Ok(Some(vec![single]));
+    }
+    part.extract::<Vec<i32>>()
+        .map(Some)
+        .map_err(|_| PyTypeError::new_err("part must be an int or a sequence of ints"))
 }
 
 fn non_zero_threads(threads: Option<usize>) -> PyResult<Option<NonZeroUsize>> {
