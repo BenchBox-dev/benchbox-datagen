@@ -13,6 +13,7 @@
     "BenchBox tracker datagen-part-set is told the release is out.",
     "After the wheels are on PyPI, install benchbox-datagen==0.4.6, run tools/output_contracts.py --record, and merge the recorded 0.4.6 manifests (README release step), so the next release's patch guard has its baseline."
   ],
+  "closing_note": "Release PR #84 merged as 93998a12; tag v0.4.6; wheels run 50578071539 published 9 files (publish and output-contract-guard passed: no existing case digest changed from 0.4.5, only part-boundary cases added). #84 also recorded the missed 0.4.5 manifests and made the release-history test accept newly recorded releases. Released-wheel TPC-DI check run 50580788252 passed on all 8 platforms (macOS arm64 rerun after PyPI mirror lag). 0.4.6 manifests recorded in #85 (565886e0). BenchBox datagen-part-set notified via its tracker. SHA-256: benchbox_datagen-0.4.6-cp311-abi3-macosx_10_12_x86_64.whl 02e570e7b09c6319be6ecec93f007eb5c2227aec71c07ef9e69d1a7eb0c048ee; benchbox_datagen-0.4.6-cp311-abi3-macosx_11_0_arm64.whl ee39fad170370708211ffc97fcbdc6bcb19bea7c57a881dd73cec45de3e56b60; benchbox_datagen-0.4.6-cp311-abi3-manylinux_2_28_aarch64.whl 6e6b9a6af498111afc3a5825bad1c2d96b25a0f9f77b089090c7ce7d5f356b74; benchbox_datagen-0.4.6-cp311-abi3-manylinux_2_28_x86_64.whl bf35ecb2b3e6ccebd38e14a1f4a5b9cab1e4c622fde7af28f3f984a4a1d49d9e; benchbox_datagen-0.4.6-cp311-abi3-musllinux_1_2_aarch64.whl dc751236ebfc8268fd5a24fcde332f98c23ebae315d14d78a2f264a671d8af13; benchbox_datagen-0.4.6-cp311-abi3-musllinux_1_2_x86_64.whl 996bf4e497c0701c32c39a150a383534837da2cb0c8f65b9d2bcfb4edcb79679; benchbox_datagen-0.4.6-cp311-abi3-win_amd64.whl 49be3ec7b9dbe38dd0c76edcd2727078c3c1c835d87affd3cb9a30141ffc0212; benchbox_datagen-0.4.6-cp311-abi3-win_arm64.whl a3ded5108bbb2845c95a650a0398d481d5a6038e6be694d56be649064d10776d; benchbox_datagen-0.4.6.tar.gz b3786bab95b6b109530594d9cbe393e2bca9378c93d5bc1b9dfe282e2127facc",
   "context": "2026-12-20: the release PR (#84) first failed output-contract-guard and the Python suite because 0.4.5's exported manifests were never recorded after its release (the README's post-release --record step was missed). Recorded from the published 0.4.5 wheel in d616e2e on #84.",
   "decisions": [
     {
@@ -66,6 +67,15 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "107ea8fbc574457392dbf55a2ae07cf7",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T04:56:29Z",
+      "client": "omp-coding-agent",
+      "generation": "4f4574dc845f49a18a3bf38aa7ccdd5f",
+      "op": "finish",
+      "op_id": "662c04d79a454ab0ab5a20fd56f9889f",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
