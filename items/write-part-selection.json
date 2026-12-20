@@ -7,6 +7,17 @@
     "Existing file names, bytes and every contract case digest are unchanged; output-contract-guard passes.",
     "README split-rule paragraph and the Spark recipe (both routes) are added; SSB lineorder's sublinear per-part start cost is measured at one scale and documented."
   ],
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-20T00:18:46Z",
+      "session": "9814f02ce70c4232be751325a08d3f40",
+      "source": "owner, choice dialog 2026-12-19 (distributed=full, next=file_and_implement)",
+      "text": "Deliver distributed generation in full: library part selection, pinned part boundaries and a Spark recipe, plus a BenchBox part-set feature; file and implement in order."
+    }
+  ],
   "description": "## Problem\n`write_tables(parts=n)` writes every part on one machine; there is no way to write only some parts, so a dbgen `-C n -S k` / dsdgen `-PARALLEL n -CHILD k` workflow across Spark or other nodes is impossible with files. A one-part-only option would run one core per table, because `write_parts` parallelises only across parts (output.rs:329-353).\n\n## Change\nPython `write_tables(..., parts=n, part=None | int | Sequence[int])`; Rust adds a new function over `write_parts` taking the selected indices (do not add a field to the exhaustive `OutputRequest`, which would be a breaking change). A node uses c cores by selecting c consecutive parts of n*c. Tables that do not split are written whole only when part 1 is selected. Docs: README states the split rule for TPC-H, TPC-DS (1M source-row threshold, scale-dependent) and the synthetic tables that never split; a Spark recipe covers (a) `mapInArrow` over `generate_table(..., part, parts)` and (b) one `write_tables(part=[...])` call per node for byte-identical files.\n\nDesign: adversarial review 2026-12-19 (findings F1-F9, all accepted; F4 owner gate rebutted as already covered by ADR decision 10's output-change rule).\n\nGuardrails: work in a ~/Developer/worktrees/benchbox-datagen.wt-* worktree; no threading inside a part (it changes compressed-tbl bytes); no CLI binary; no parts for TPC-DI or refresh sets; additive Python keyword only.",
   "sessions": [
     {
@@ -15,6 +26,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "476124393faa4c29a7d6fe0f52009ecc",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T00:18:46Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "40489ba1d644490bb09220b4af963fdd",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
