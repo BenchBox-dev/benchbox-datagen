@@ -230,15 +230,10 @@
       "title": "Scale Vector Search row count by modeled row size so every width has similar output size"
     },
     "write-part-selection": {
-      "claim": {
-        "expires_at": "2026-12-21T00:19:56Z",
-        "generation": "bc6eae0b8f964521b4a7672bf2e583e7",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Write a chosen set of parts so each node can generate its own slice"
     }
   },
