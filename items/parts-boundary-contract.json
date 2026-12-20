@@ -5,6 +5,12 @@
     "Existing case digests are unchanged; the manifest only gains entries; released manifests are untouched.",
     "BenchBox can read the boundary cases through `output_contract_manifest` (documented in the README)."
   ],
+  "acceptance_met": [
+    "Boundary cases exist for TPC-H and TPC-DS at parts in {2, 4, 8} and SF {1, 10, 100}, and for each splittable synthetic benchmark at one (n, sf); computing them generates no data and runs in seconds (test).",
+    "output-contract-guard fails a patch release that changes any boundary case (test with a deliberately shifted boundary).",
+    "Existing case digests are unchanged; the manifest only gains entries; released manifests are untouched.",
+    "BenchBox can read the boundary cases through `output_contract_manifest` (documented in the README)."
+  ],
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
@@ -41,6 +47,14 @@
       "generation": "5306cd89588d4a18b72fda2d37d498fe",
       "op": "take",
       "op_id": "00e8f93aad9944898c4c477255b968ce",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T02:18:08Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "0e4ca671022e4b8fb44916c142076745",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
