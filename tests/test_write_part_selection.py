@@ -80,6 +80,11 @@ def test_repeat_and_range_match_local_files(tmp_path, benchmark, scale, tables, 
     assert write("retry", part=3) == last
     assert any(name.startswith(f"{tables[0]}.tbl.3") for name in last)
     assert not any(name.startswith(f"{tables[-1]}.tbl") for name in last)
+    whole_table = {name: data for name, data in reference.items() if name.startswith(f"{tables[-1]}.tbl")}
+    assert whole_table
+    common["tables"] = tables[-1:]
+    assert write("owner", part=1) == whole_table
+    assert write("nonowner", part=2) == {}
 
 
 def test_tpcds_sales_and_returns_share_the_same_owner(tmp_path):
