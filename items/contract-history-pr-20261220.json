@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "Reproduce removed nonbaseline version, changed and valid appended versions. Reject both bad cases and allow append.",
+    "If needed wire comparison to actual PR base with history. Preserve tagged verification and publication checks, forks without write tokens, no weakened gate. Record tests and PR or existing proof."
+  ],
+  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
+  "description": "Inspect required Ubuntu job against trusted PR base, not only versions present. Reuse output_contracts.py append-only proof.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:df4721f5b800381e12ec71cb",
+      "at": "2026-12-20T18:33:25Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "ea68d1aa86b7459787e1697fcdc24c11",
+      "session_id": "b8a0fc872dcd4be2a963968fd92d434a"
+    }
+  ]
+}
