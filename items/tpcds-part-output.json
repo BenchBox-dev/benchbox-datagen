@@ -20,6 +20,15 @@
       "session": "aa9cfb24c8d14bd5a4bb295c9ab68bc4",
       "source": "owner, choice dialog 2026-12-17",
       "text": "Required before BenchBox removes dsdgen; single-file TPC-DS output is not accepted. (owner, choice dialog 2026-12-17: tpcds_parts=wait)"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-20T00:19:21Z",
+      "session": "9814f02ce70c4232be751325a08d3f40",
+      "source": "owner, choice dialog 2026-12-19 (distributed=full, next=file_and_implement)",
+      "text": "Re-scoped: no library change; BenchBox tpcds-native-parts-adoption delivers TPC-DS parts."
     }
   ],
   "description": "BenchBox #5098 reported that native TPC-DS delimited tables came out as single files while legacy dsdgen wrote parallel parts. The library source suggests otherwise: benchbox-datagen-core tpcds.rs already splits output when parts > 1 for tables with at least 1,000,000 source rows (chunk_session, split_work), naming files name.<ext>.N, and BenchBox's native_datagen.py passes parts for the tbl format. No table reaches that threshold at SF 0.01, so an SF 0.01 check cannot show splitting. The real gap is therefore unknown: the threshold, a BenchBox path that never passes parts for TPC-DS, or a missing table.\n\n## Decision gate\nFirst measure, then decide. Run write_tables('tpcds', 1, parts=4, format='tbl') with the released wheel and record which tables split, their part counts and whether concatenation equals the single-file output. Then: if every table dsdgen split at SF 1 already splits, re-scope to BenchBox adoption (open a BenchBox item) and close this one; if some do not, ask the owner whether to lower the threshold or match dsdgen's table list before implementing. Do not change the threshold without that answer.\n\nOwner rule: dsdgen removal waits for native TPC-DS parts; single-file TPC-DS output is not accepted (2026-12-17).",
@@ -70,6 +79,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "291ce9ddf8b24b95978f49bc0b7e4124",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T00:19:21Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "df684f2a967c4187b55b5cdcebdf1e56",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
