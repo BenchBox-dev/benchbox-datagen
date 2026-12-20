@@ -8,7 +8,9 @@
   ],
   "acceptance_met": [
     "Measurement recorded: for SF 1 (and SF 10 if SF 1 shows no splitting), the tables that split under parts=4, their part counts and file names, compared with the tables legacy dsdgen split at the same scale.",
-    "Outcome recorded against the decision gate: either re-scoped to BenchBox adoption with a linked BenchBox item, or the owner's choice on threshold or table list implemented."
+    "Outcome recorded against the decision gate: either re-scoped to BenchBox adoption with a linked BenchBox item, or the owner's choice on threshold or table list implemented.",
+    "If implemented: concatenated parts equal the single-file output byte for byte at the measured scales (tests); parts unset or 1 keeps today's bytes; existing contract case digests unchanged and any new part cases are additive; released through the normal tag and wheels workflow with output-contract-guard and TPC-DI checks passing.",
+    "BenchBox datagen-p3-legacy-retirement-decision criterion 'TPC-DS delimited parts are native ... before dsdgen is removed' is checked against the release or adoption that delivers parts; the closing note names it."
   ],
   "context": "2026-12-19 adversarial review (F1): the library already splits TPC-DS. write_with routes splittable tables to write_parts (output.rs:256-264); part_range uses dsdgen's split_work rule at SF >= 1 (tpcds.rs:224-225, 1,000,000-row threshold). Measured with the 0.4.5 wheel: at SF 1 customer_demographics and inventory split; at SF 10 store_sales, store_returns, catalog_sales and catalog_returns also split. Parquet parts work too (output.rs:728-739). The gap is in BenchBox (tpcds/generator/manager.py:308 passes no parts and :311 keeps only file.path). Re-scoped to BenchBox tpcds-native-parts-adoption; no library change. Close when that merges.",
   "decisions": [
@@ -96,6 +98,14 @@
       "generation": "3f71ed45e1d344c880544845f4bed11c",
       "op": "take",
       "op_id": "9ad240eaa1d94f6eb4829e796a324e95",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T05:21:23Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "6b4f84b2daaf47a8881c4bb915b89a88",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
