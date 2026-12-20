@@ -23,15 +23,10 @@
       "title": "Verify historical compressed writer delivery"
     },
     "contract-history-pr-20261220": {
-      "claim": {
-        "expires_at": "2026-12-21T18:36:14Z",
-        "generation": "2d1412f801fb4b6cb18b5da306b182bf",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:df4721f5b800381e12ec71cb"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Reject removed released contracts on pull requests"
     },
     "dynamic-query-draws": {

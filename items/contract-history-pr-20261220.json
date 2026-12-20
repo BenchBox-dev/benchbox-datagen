@@ -3,6 +3,7 @@
     "Reproduce removed nonbaseline version, changed and valid appended versions. Reject both bad cases and allow append.",
     "If needed wire comparison to actual PR base with history. Preserve tagged verification and publication checks, forks without write tokens, no weakened gate. Record tests and PR or existing proof."
   ],
+  "closing_note": "Datagen #87 merged 7623c70763852a6962348167a29bd693c32b9fdf after exact-head SHIP and required checks. Required PR job verifies historical versions against the base in addition to tagged comparisons. Tests cover deletion, mutation, append and missing base.",
   "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
   "description": "Inspect required Ubuntu job against trusted PR base, not only versions present. Reuse output_contracts.py append-only proof.",
   "sessions": [
@@ -21,6 +22,15 @@
       "generation": "2d1412f801fb4b6cb18b5da306b182bf",
       "op": "take",
       "op_id": "1c35a0f7a8bd46469bf6b0aceff2c5dc",
+      "session_id": "b8a0fc872dcd4be2a963968fd92d434a"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:df4721f5b800381e12ec71cb",
+      "at": "2026-12-20T19:13:06Z",
+      "client": "omp-coding-agent",
+      "generation": "2d1412f801fb4b6cb18b5da306b182bf",
+      "op": "finish",
+      "op_id": "8ac2c4f80b4f4b33a51135e8e75041a7",
       "session_id": "b8a0fc872dcd4be2a963968fd92d434a"
     }
   ]
