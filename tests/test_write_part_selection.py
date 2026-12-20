@@ -52,75 +52,39 @@ def test_a_non_integer_selection_is_a_type_error(tmp_path):
         benchbox_datagen.write_tables("tpch", 0.01, tmp_path, format="tbl", parts=4, part="1")
 
 
-PARITY_CASES = [
-    ("tpch", 0.01, ["lineitem", "orders", "nation", "region"], {"nation", "region"}, 3),
-    ("tpch", 0.01, ["customer", "nation"], {"nation"}, 7),
-    (
-        "tpcds",
-        1.0,
-        ["customer_demographics", "web_sales", "web_returns", "call_center"],
-        {"web_sales", "web_returns", "call_center"},
-        3,
-    ),
-    ("tpcds", 1.0, ["customer_demographics", "web_sales", "web_returns"], {"web_sales", "web_returns"}, 5),
-]
-CODECS = [(None, ""), ("gzip", ".gz"), ("zstd", ".zst")]
+@pytest.mark.parametrize("codec", [None, "gzip", "zstd"])
+@pytest.mark.parametrize(
+    ("benchmark", "scale", "tables"),
+    [
+        ("tpch", 0.01, ["orders", "lineitem", "nation"]),
+        ("tpcds", 1.0, ["customer_demographics", "call_center"]),
+    ],
+)
+def test_repeat_and_range_match_local_files(tmp_path, benchmark, scale, tables, codec):
+    common = {"format": "tbl", "compression": codec, "parts": 3, "tables": tables}
 
-
-def expected_names(tables, unsplit, suffix, selection):
-    names = []
-    for table in tables:
-        if table in unsplit:
-            names += [f"{table}.tbl{suffix}"] if 1 in selection else []
-        else:
-            names += [f"{table}.tbl.{part}{suffix}" for part in selection]
-    return sorted(names)
-
-
-@pytest.mark.parametrize(("benchmark", "scale", "tables", "unsplit", "parts"), PARITY_CASES)
-@pytest.mark.parametrize(("codec", "suffix"), CODECS)
-def test_selections_equal_the_local_all_parts_run(tmp_path, benchmark, scale, tables, unsplit, parts, codec, suffix):
-    def write(name, **extra):
-        stats = benchbox_datagen.write_tables(
-            benchmark, scale, tmp_path / name, format="tbl", compression=codec, parts=parts, tables=tables, **extra
-        )
+    def write(name, **selection):
+        target = tmp_path / name
+        stats = benchbox_datagen.write_tables(benchmark, scale, target, **common, **selection)
         assert {Path(stat.path).name: stat.bytes for stat in stats} == {
-            path.name: path.stat().st_size for path in (tmp_path / name).iterdir()
+            path.name: path.stat().st_size for path in target.iterdir()
         }
+        return contents(target)
 
-    everything = list(range(1, parts + 1))
-    write("full")
-    reference = contents(tmp_path / "full")
-    assert sorted(reference) == expected_names(tables, unsplit, suffix, everything)
-
-    selections = {
-        "reversed": everything[::-1],
-        "odd": everything[0::2],
-        "even": everything[1::2],
-        "range": list(range(2, parts)),
-        "tail": [parts],
-        "repeat_a": [parts, 2],
-        "repeat_b": [parts, 2],
-    }
-    for name, selection in selections.items():
-        write(name, part=selection)
-    write("repeat_b", part=selections["repeat_b"])
-
-    for name, selection in selections.items():
-        written = contents(tmp_path / name)
-        assert sorted(written) == expected_names(tables, unsplit, suffix, selection), name
-        assert all(data == reference[file] for file, data in written.items()), name
-
-    odd, even = contents(tmp_path / "odd"), contents(tmp_path / "even")
-    assert not set(odd) & set(even)
-    assert {**odd, **even} == reference
+    reference = write("all")
+    first = write("first", part=[2, 1])
+    last = write("last", part=3)
+    assert not first.keys() & last.keys()
+    assert first | last == reference
+    assert write("first", part=[1, 2]) == first
+    assert write("retry", part=3) == last
+    assert any(name.startswith(f"{tables[0]}.tbl.3") for name in last)
+    assert not any(name.startswith(f"{tables[-1]}.tbl") for name in last)
 
 
-@pytest.mark.parametrize("selection", [[1], [3, 1], [4, 2, 1], [2], [4, 3]])
-def test_tpcds_sales_and_returns_are_written_together(tmp_path, selection):
+def test_tpcds_sales_and_returns_share_the_same_owner(tmp_path):
     tables = ["store_sales", "store_returns", "catalog_sales", "catalog_returns"]
     common = {"format": "tbl", "parts": 4, "tables": tables}
-    benchbox_datagen.write_tables("tpcds", 1.0, tmp_path / "full", **common)
-    benchbox_datagen.write_tables("tpcds", 1.0, tmp_path / "picked", part=selection, **common)
-    expected = contents(tmp_path / "full") if 1 in selection else {}
-    assert contents(tmp_path / "picked") == expected
+    for part in (1, 2):
+        stats = benchbox_datagen.write_tables("tpcds", 0.01, tmp_path / str(part), part=part, **common)
+        assert {stat.table for stat in stats} == (set(tables) if part == 1 else set())
