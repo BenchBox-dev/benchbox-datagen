@@ -103,17 +103,12 @@
       "title": "Cap Parquet row groups by bytes so wide rows stay within memory"
     },
     "parts-boundary-contract": {
-      "claim": {
-        "expires_at": "2026-12-21T02:18:06Z",
-        "generation": "5306cd89588d4a18b72fda2d37d498fe",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47"
-      },
+      "claim": null,
       "needs": [
         "write-part-selection"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Pin part boundaries in the output contract"
     },
     "release-0-4-4": {

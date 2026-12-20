@@ -11,6 +11,7 @@
     "Existing case digests are unchanged; the manifest only gains entries; released manifests are untouched.",
     "BenchBox can read the boundary cases through `output_contract_manifest` (documented in the README)."
   ],
+  "closing_note": "Merged in benchbox-datagen #83 as efb1789b. part_ranges(benchmark, sf, parts, options) returns per-part source-row ranges without generating data. Additive cases parts/<n>/<sf>: TPC-H and TPC-DS at {2,4,8} x SF {1,10,100}, each of 11 splittable synthetic benchmarks at 4 parts SF1 (29 manifest lines added; no existing digest changed; released manifests untouched). Tests: committed boundary data equals the library; shifting a boundary flags a patch violation; range lengths equal rows each part file holds. Readable through output_contract_manifest (README).",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
@@ -55,6 +56,15 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "0e4ca671022e4b8fb44916c142076745",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T02:18:10Z",
+      "client": "omp-coding-agent",
+      "generation": "5306cd89588d4a18b72fda2d37d498fe",
+      "op": "finish",
+      "op_id": "82cdb19932cd449ba2d62b96529c16f1",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
