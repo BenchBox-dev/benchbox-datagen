@@ -49,6 +49,9 @@ def active_locations(benchmark: str, scale_factor: float) -> dict[str, int]: ...
 def key_ranges(
     benchmark: str, scale_factor: float, options: Options | None = None
 ) -> dict[str, dict[str, tuple[int, int]]]: ...
+def part_ranges(
+    benchmark: str, scale_factor: float, parts: int, options: Options | None = None
+) -> dict[str, list[tuple[int, int]]]: ...
 def write_tables(
     benchmark: str,
     scale_factor: float,
@@ -60,6 +63,7 @@ def write_tables(
     seed: int | None = None,
     options: Options | None = None,
     tables: Sequence[str] | None = None,
+    part: int | Sequence[int] | None = None,
 ) -> list[FileStat]: ...
 def write_refresh(
     benchmark: str,

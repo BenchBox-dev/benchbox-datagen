@@ -135,6 +135,45 @@ pub(crate) fn row_count(table: &str, scale_factor: f64) -> u64 {
     }
 }
 
+pub(crate) fn part_driver_rows(table: &str, scale_factor: f64, part: i32, parts: i32) -> u64 {
+    let count = |rows: i64| rows as u64;
+    match table {
+        "nation" | "region" => {
+            if part == 1 {
+                row_count(table, scale_factor)
+            } else {
+                0
+            }
+        }
+        "part" => count(PartGenerator::calculate_row_count(
+            scale_factor,
+            part,
+            parts,
+        )),
+        "supplier" => count(SupplierGenerator::calculate_row_count(
+            scale_factor,
+            part,
+            parts,
+        )),
+        "partsupp" => count(PartSuppGenerator::calculate_row_count(
+            scale_factor,
+            part,
+            parts,
+        )),
+        "customer" => count(CustomerGenerator::calculate_row_count(
+            scale_factor,
+            part,
+            parts,
+        )),
+        "orders" | "lineitem" => count(OrderGenerator::calculate_row_count(
+            scale_factor,
+            part,
+            parts,
+        )),
+        other => unreachable!("table {other:?} was validated by the caller"),
+    }
+}
+
 pub(crate) fn chunk_driver_rows(table: &str, scale_factor: f64) -> (u64, u64) {
     match table {
         "nation" | "region" => (1, 1),

@@ -1,0 +1,52 @@
+from pathlib import Path
+
+import pytest
+
+import benchbox_datagen
+
+SPLIT_CASES = [
+    ("tpch", 0.01, "tbl", None, {"nation", "region"}),
+    ("tpch", 0.01, "tbl", "zstd", {"nation", "region"}),
+    ("ssb", 0.01, "tbl", None, {"date"}),
+]
+
+
+def contents(directory: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in directory.iterdir()}
+
+
+@pytest.mark.parametrize(("benchmark", "scale", "fmt", "codec", "whole"), SPLIT_CASES)
+def test_disjoint_selections_equal_a_full_parts_run(tmp_path, benchmark, scale, fmt, codec, whole):
+    common = {"format": fmt, "compression": codec, "parts": 4}
+    benchbox_datagen.write_tables(benchmark, scale, tmp_path / "full", **common)
+    benchbox_datagen.write_tables(benchmark, scale, tmp_path / "a", part=[1, 2], **common)
+    stats = benchbox_datagen.write_tables(benchmark, scale, tmp_path / "b", part=(3, 4), **common)
+    first, second = contents(tmp_path / "a"), contents(tmp_path / "b")
+    assert not set(first) & set(second)
+    assert {**first, **second} == contents(tmp_path / "full")
+    assert {stat.table for stat in stats}.isdisjoint(whole)
+
+
+def test_a_single_int_selects_one_part(tmp_path):
+    stats = benchbox_datagen.write_tables("tpch", 0.01, tmp_path, format="tbl", parts=3, part=2, tables=["orders", "nation"])
+    assert sorted(Path(stat.path).name for stat in stats) == ["orders.tbl.2"]
+
+
+@pytest.mark.parametrize(
+    "part",
+    [[], [1, 1], [0], [5], -1],
+)
+def test_invalid_selections_raise_value_error(tmp_path, part):
+    with pytest.raises(ValueError):
+        benchbox_datagen.write_tables("tpch", 0.01, tmp_path, format="tbl", parts=4, part=part)
+    assert not any(tmp_path.iterdir())
+
+
+def test_selection_needs_more_than_one_part(tmp_path):
+    with pytest.raises(ValueError):
+        benchbox_datagen.write_tables("tpch", 0.01, tmp_path, format="tbl", part=1)
+
+
+def test_a_non_integer_selection_is_a_type_error(tmp_path):
+    with pytest.raises(TypeError):
+        benchbox_datagen.write_tables("tpch", 0.01, tmp_path, format="tbl", parts=4, part="1")

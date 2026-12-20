@@ -15,12 +15,12 @@ use benchbox_datagen_core::{
     TsbsDevopsOptions, VectorSearchOptions, active_locations,
     generate_query as core_generate_query, generate_streams, generate_tpcds_query, key_ranges,
     output_contract as core_output_contract, output_contract_manifest as core_manifest,
-    output_contracts, record_batches, released_output_contracts as core_released,
+    output_contracts, part_ranges, record_batches, released_output_contracts as core_released,
     row_counts_cancellable, source_files_benchmark, table_scales, tpcdi_row_counts,
-    write_benchmark_cancellable, write_refresh_sets, write_tables_cancellable,
-    write_tpcdi_source_files, write_tpcds_obt_source_files,
+    write_benchmark_cancellable, write_parts_cancellable, write_refresh_sets,
+    write_tables_cancellable, write_tpcdi_source_files, write_tpcds_obt_source_files,
 };
-use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict};
 use pyo3_arrow::PyRecordBatchReader;
@@ -358,7 +358,7 @@ impl From<FileStats> for FileStat {
 }
 
 #[pyfunction]
-#[pyo3(signature = (benchmark, scale_factor, output_dir, format = "parquet", compression = None, threads = None, parts = 1, seed = None, options = None, tables = None))]
+#[pyo3(signature = (benchmark, scale_factor, output_dir, format = "parquet", compression = None, threads = None, parts = 1, seed = None, options = None, tables = None, part = None))]
 #[allow(clippy::too_many_arguments)]
 fn write_tables(
     py: Python<'_>,
@@ -372,7 +372,9 @@ fn write_tables(
     seed: Option<&Bound<'_, PyAny>>,
     options: Option<&Bound<'_, PyDict>>,
     tables: Option<Vec<String>>,
+    part: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Vec<FileStat>> {
+    let selection = part_selection(part)?;
     let seed = seed_value(seed)?;
     let threads = non_zero_threads(threads)?;
     let (codec, level) = compression_spec(compression)?;
@@ -392,9 +394,12 @@ fn write_tables(
     let cancel = Arc::new(AtomicBool::new(false));
     let worker = {
         let cancel = Arc::clone(&cancel);
-        thread::spawn(move || match tables {
-            Some(tables) => write_tables_cancellable(&request, &tables, &cancel),
-            None => write_benchmark_cancellable(&request, &cancel),
+        thread::spawn(move || match (selection, tables) {
+            (Some(selection), tables) => {
+                write_parts_cancellable(&request, tables.as_deref(), &selection, &cancel)
+            }
+            (None, Some(tables)) => write_tables_cancellable(&request, &tables, &cancel),
+            (None, None) => write_benchmark_cancellable(&request, &cancel),
         })
     };
     while !worker.is_finished() {
@@ -415,6 +420,18 @@ fn write_tables(
         other => value_error(other),
     })?;
     Ok(stats.into_iter().map(FileStat::from).collect())
+}
+
+fn part_selection(part: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<i32>>> {
+    let Some(part) = part.filter(|part| !part.is_none()) else {
+        return Ok(None);
+    };
+    if let Ok(single) = part.extract::<i32>() {
+        return Ok(Some(vec![single]));
+    }
+    part.extract::<Vec<i32>>()
+        .map(Some)
+        .map_err(|_| PyTypeError::new_err("part must be an int or a sequence of ints"))
 }
 
 fn non_zero_threads(threads: Option<usize>) -> PyResult<Option<NonZeroUsize>> {
@@ -725,6 +742,28 @@ fn key_ranges_py<'py>(
     Ok(result)
 }
 
+#[pyfunction(name = "part_ranges")]
+#[pyo3(signature = (benchmark, scale_factor, parts, options = None))]
+fn part_ranges_py<'py>(
+    py: Python<'py>,
+    benchmark: &str,
+    scale_factor: f64,
+    parts: i32,
+    options: Option<&Bound<'py, PyDict>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let benchmark = benchmark.parse::<Benchmark>().map_err(value_error)?;
+    let options = generator_options(benchmark, options)?;
+    let tables = py
+        .detach(|| part_ranges(benchmark, scale_factor, parts, &options))
+        .map_err(value_error)?;
+    let result = PyDict::new(py);
+    for (table, ranges) in tables {
+        let ranges: Vec<(u64, u64)> = ranges.into_iter().map(|r| (r.start, r.end)).collect();
+        result.set_item(table, ranges)?;
+    }
+    Ok(result)
+}
+
 fn distribution_bytes(source: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
     if let Ok(bytes) = source.extract::<Vec<u8>>() {
         return Ok(bytes);
@@ -935,6 +974,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(write_tables, module)?)?;
     module.add_function(wrap_pyfunction!(row_counts_py, module)?)?;
     module.add_function(wrap_pyfunction!(key_ranges_py, module)?)?;
+    module.add_function(wrap_pyfunction!(part_ranges_py, module)?)?;
     module.add_function(wrap_pyfunction!(active_locations_py, module)?)?;
     module.add_function(wrap_pyfunction!(table_scales_py, module)?)?;
     module.add_function(wrap_pyfunction!(write_refresh, module)?)?;

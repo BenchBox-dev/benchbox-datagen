@@ -65,6 +65,15 @@ def query_draws(benchmark: str) -> dict[str, str]:
     return entries
 
 
+def part_boundaries(benchmark: str) -> dict[str, str]:
+    if not (DATA / "part_boundaries.json").exists():
+        return {}
+    return {
+        f"parts/{case}": hashlib.sha256(canonical([case, tables]).encode()).hexdigest()
+        for case, tables in load("part_boundaries.json").get(benchmark, {}).items()
+    }
+
+
 def synthetic(name: str) -> dict[str, str]:
     entries = {}
     for kind, rows in (LEGACY[name] if LEGACY is not None else load(f"goldens/{name}.json")).items():
@@ -106,6 +115,7 @@ def golden_entries() -> dict[str, dict[str, str]]:
             **flat("refresh", load("tpch_refresh_sf0.01_sha256.json")),
             **arrow_schemas("tpch"),
             **query_corpus("tpch"),
+            **part_boundaries("tpch"),
         },
         "tpcds": {
             **nested("dsdgen", load("tpcds_dsdgen_sha256.json")),
@@ -114,12 +124,13 @@ def golden_entries() -> dict[str, dict[str, str]]:
             **rowcount_gate(),
             **query_corpus("tpcds"),
             **query_draws("tpcds"),
+            **part_boundaries("tpcds"),
         },
         "tpcdi": tpcdi(),
         "tpcds_obt": tpcds_obt(),
     }
     for name in synthetic_names():
-        entries[name] = {**synthetic(name), **arrow_schemas(name), **query_draws(name)}
+        entries[name] = {**synthetic(name), **arrow_schemas(name), **query_draws(name), **part_boundaries(name)}
     for name, goldens in entries.items():
         bad = [key for key, digest in goldens.items() if not DIGEST.fullmatch(digest) or "\n" in key or "\t" in key]
         assert goldens and not bad, (name, bad[:3])

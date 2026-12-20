@@ -181,7 +181,7 @@ pub fn write_benchmark_cancellable(
     request: &OutputRequest,
     cancel: &AtomicBool,
 ) -> Result<Vec<FileStats>, Error> {
-    write_with(request, None, cancel, None)
+    write_with(request, None, None, cancel, None)
 }
 
 pub fn write_tables_cancellable(
@@ -189,7 +189,38 @@ pub fn write_tables_cancellable(
     tables: &[String],
     cancel: &AtomicBool,
 ) -> Result<Vec<FileStats>, Error> {
-    write_with(request, Some(tables), cancel, None)
+    write_with(request, Some(tables), None, cancel, None)
+}
+
+pub fn write_parts_cancellable(
+    request: &OutputRequest,
+    tables: Option<&[String]>,
+    parts: &[i32],
+    cancel: &AtomicBool,
+) -> Result<Vec<FileStats>, Error> {
+    let selection = validated_parts(request.parts, parts)?;
+    write_with(request, tables, Some(&selection), cancel, None)
+}
+
+fn validated_parts(total: i32, parts: &[i32]) -> Result<Vec<i32>, Error> {
+    if total < 1 {
+        return Err(Error::InvalidParts(total));
+    }
+    if total == 1 {
+        return Err(Error::PartSelectionNeedsParts(total));
+    }
+    if parts.is_empty() {
+        return Err(Error::EmptyPartSelection);
+    }
+    let mut selection = parts.to_vec();
+    if let Some(&part) = selection.iter().find(|part| !(1..=total).contains(*part)) {
+        return Err(Error::InvalidPart { part, parts: total });
+    }
+    selection.sort_unstable();
+    if let Some(pair) = selection.windows(2).find(|pair| pair[0] == pair[1]) {
+        return Err(Error::DuplicatePart(pair[0]));
+    }
+    Ok(selection)
 }
 
 fn selected_tables(
@@ -217,6 +248,7 @@ fn selected_tables(
 fn write_with(
     request: &OutputRequest,
     tables: Option<&[String]>,
+    selection: Option<&[i32]>,
     cancel: &AtomicBool,
     chunk_rows: Option<u64>,
 ) -> Result<Vec<FileStats>, Error> {
@@ -257,8 +289,16 @@ fn write_with(
             let split = request.parts > 1
                 && generate::splittable(request.benchmark, table, request.scale_factor);
             if split {
-                job.write_parts(table, request.parts, &mut stats)?;
-            } else {
+                let all: Vec<i32>;
+                let wanted = match selection {
+                    Some(selection) => selection,
+                    None => {
+                        all = (1..=request.parts).collect();
+                        &all
+                    }
+                };
+                job.write_parts(table, request.parts, wanted, &mut stats)?;
+            } else if selection.is_none_or(|selection| selection.contains(&1)) {
                 stats.push(job.write_single(table)?);
             }
         }
@@ -324,17 +364,18 @@ impl TableJob<'_> {
         &self,
         table: &'static str,
         parts: i32,
+        wanted: &[i32],
         stats: &mut Vec<FileStats>,
     ) -> Result<(), Error> {
         let workers = if self.bounded(table) { 1 } else { self.workers };
         pipeline::ordered(
-            parts as usize,
+            wanted.len(),
             workers,
             workers,
             self.cancel,
             || Error::Cancelled,
             |index| {
-                let part = index as i32 + 1;
+                let part = wanted[index];
                 let path = file_path(
                     self.dir,
                     self.benchmark,
@@ -828,12 +869,24 @@ mod tests {
             for threads in [1, 4] {
                 let (single, many) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
                 let request = request(single.path(), format, threads, 1, 0.01);
-                let whole = write_with(&request, None, &AtomicBool::new(false), Some(u64::MAX / 2))
-                    .unwrap();
+                let whole = write_with(
+                    &request,
+                    None,
+                    None,
+                    &AtomicBool::new(false),
+                    Some(u64::MAX / 2),
+                )
+                .unwrap();
                 let mut chunked_request = request.clone();
                 chunked_request.output_dir = many.path().to_path_buf();
-                let chunked =
-                    write_with(&chunked_request, None, &AtomicBool::new(false), Some(97)).unwrap();
+                let chunked = write_with(
+                    &chunked_request,
+                    None,
+                    None,
+                    &AtomicBool::new(false),
+                    Some(97),
+                )
+                .unwrap();
                 for (a, b) in whole.iter().zip(&chunked) {
                     assert_eq!(a.table, b.table);
                     assert_eq!(
@@ -863,8 +916,14 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let mut request = request(dir.path(), Format::Tbl, threads, 1, 0.01);
             request.compression = codec;
-            let stats =
-                write_with(&request, None, &AtomicBool::new(false), Some(chunk_rows)).unwrap();
+            let stats = write_with(
+                &request,
+                None,
+                None,
+                &AtomicBool::new(false),
+                Some(chunk_rows),
+            )
+            .unwrap();
             stats
                 .into_iter()
                 .map(|file| (file.table, file.rows, fs::read(&file.path).unwrap()))
