@@ -209,6 +209,13 @@
       "priority": "high",
       "status": "done",
       "title": "Scale Vector Search row count by modeled row size so every width has similar output size"
+    },
+    "write-part-selection": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Write a chosen set of parts so each node can generate its own slice"
     }
   },
   "schema_version": 3
