@@ -146,7 +146,8 @@ Which tables split:
 
 - TPC-H: every table except `nation` and `region`.
 - TPC-DS: tables with at least 1,000,000 source rows at the chosen scale factor, dsdgen's rule. At scale
-  factor 1 only `customer_demographics` and `inventory` split; at scale factor 10 the sales and returns tables split too.
+  factor 1 only `customer_demographics` and `inventory` split; at scale factor 10 the store and catalog sales and
+  returns tables split too, and `web_sales` and `web_returns` split from scale factor 100.
 - Synthetic benchmarks: every table except `date` (`ssb`), `nation` and `region` (`tpch_skew`),
   `vector_queries` (`vector_search`), and every table but `order_lines` (`coffeeshop`). All
   other synthetic benchmarks split every table.
