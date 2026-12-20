@@ -7,6 +7,7 @@
     "Compare disjoint/range/reordered and repeated runs against all-parts by relative name, length and bytes for TPC-H and TPC-DS, plain and supported compression. Include a real split and an unsplit table, and non-golden N.",
     "Prove selected output excludes other parts, respects sales/returns pairing and stable boundaries. Demonstrate failure on a changed file or wrong boundary. Focused Rust and Python tests, contract guard and merged review."
   ],
+  "closing_note": "Merged benchbox-datagen #86 (8b9806cda5). 18 part selection tests passed locally, Rust and Python CI, wheel checks and review passed. Exact bytes, lengths, ownership, plain/gzip/zstd, N=3, SF10 paired returns and exclusive part-1 ownership verified. No production change or new wheel required.",
   "context": "Owner choices: BenchBox datagen-part-set decision 2. See #5167 and benchbox-datagen #83.",
   "description": "Extend #83 coverage using the existing writer and part_ranges. No wire format or golden change to force a pass. Stop on digest drift and quantify why before changing compatibility.",
   "sessions": [
@@ -33,6 +34,15 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "3562aa093f0e40afbbb6b5c02d69a482",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T16:52:02Z",
+      "client": "omp-coding-agent",
+      "generation": "f6dc4ad288aa4e1f95dd493666157a44",
+      "op": "finish",
+      "op_id": "e83a21cc141942b18c8366be37beeff8",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]

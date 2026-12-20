@@ -80,15 +80,10 @@
       "title": "Cluster Parquet output by z-order or Hilbert curve over several columns"
     },
     "multipart-deterministic-parity": {
-      "claim": {
-        "expires_at": "2026-12-21T15:45:07Z",
-        "generation": "f6dc4ad288aa4e1f95dd493666157a44",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Prove distributed part equivalence including compressed TPC-DS"
     },
     "omp-pin-19-4-8-20261211": {
