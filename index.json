@@ -131,6 +131,16 @@
       "status": "done",
       "title": "Release benchbox-datagen 0.4.5 with output contracts"
     },
+    "release-0-4-6": {
+      "claim": null,
+      "needs": [
+        "write-part-selection",
+        "parts-boundary-contract"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Release benchbox-datagen 0.4.6 with part selection and boundary cases"
+    },
     "released-plain-tpc-wall-budgets": {
       "claim": null,
       "needs": [

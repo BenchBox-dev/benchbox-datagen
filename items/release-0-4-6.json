@@ -1,0 +1,19 @@
+{
+  "acceptance": [
+    "Version PR merged with CI and hosted review; tag v0.4.6 pushed; all 9 files on PyPI (SHA-256 recorded).",
+    "output-contract-guard passes against 0.4.5 (no existing case digest changed; only new cases added).",
+    "Released-wheel TPC-DI check passes on all supported platforms.",
+    "BenchBox tracker datagen-part-set is told the release is out."
+  ],
+  "description": "Release write-part-selection and parts-boundary-contract as 0.4.6 through the normal version PR, tag and wheels workflow.\n\nDecision gate: if any existing case digest differs from 0.4.5, stop: that is an output change and needs a minor release and an owner decision.\n\nGuardrails: library 0.x releases keep their pre-approval to publish; no manual PyPI uploads; no force-pushed tags.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T00:18:52Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "d3e5df79f8de42f2b52207bf7b821053",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    }
+  ]
+}
