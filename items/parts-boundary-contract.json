@@ -5,6 +5,17 @@
     "Existing case digests are unchanged; the manifest only gains entries; released manifests are untouched.",
     "BenchBox can read the boundary cases through `output_contract_manifest` (documented in the README)."
   ],
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-20T00:18:50Z",
+      "session": "9814f02ce70c4232be751325a08d3f40",
+      "source": "owner, choice dialog 2026-12-19 (distributed=full, next=file_and_implement)",
+      "text": "Deliver distributed generation in full: library part selection, pinned part boundaries and a Spark recipe, plus a BenchBox part-set feature; file and implement in order."
+    }
+  ],
   "description": "## Problem\nContract cases pin single-file digests only. A patch release could move a part boundary (tpcds.rs split_work, synthetic part_rows, a tpchgen bump) while every case still passes, so nodes on different 0.4.x releases would overlap or lose rows.\n\n## Change\nAdd additive cases `parts/<n>/<sf>` per benchmark (TPC-H, TPC-DS, splittable synthetic) that hash each table's per-part source-row ranges or row counts for a few (n, sf) pairs, computed without generating data. The patch guard treats them like any case digest; a boundary change is an output change and ships as a minor release (ADR decision 10).\n\nDesign: adversarial review 2026-12-19 (findings F1-F9, all accepted; F4 owner gate rebutted as already covered by ADR decision 10's output-change rule).\n\nGuardrails: additive cases only; no change to split rules; no digests of generated data at large scale factors.",
   "sessions": [
     {
@@ -13,6 +24,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "89920f16a14741ce83589fca76c40631",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T00:18:50Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "1d843514f8444cb58f3eb10ac755d480",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
