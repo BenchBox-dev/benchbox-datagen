@@ -222,6 +222,15 @@
       "status": "done",
       "title": "Write TPC-DS delimited output in parts"
     },
+    "trusted-range-adopt-20261220": {
+      "claim": null,
+      "needs": [
+        "contract-history-pr-20261220"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Adopt verified Theseus release and retire datagen range copy"
+    },
     "upstream-contributions-followup": {
       "claim": null,
       "needs": [],
