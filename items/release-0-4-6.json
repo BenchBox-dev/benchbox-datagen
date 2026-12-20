@@ -6,6 +6,13 @@
     "BenchBox tracker datagen-part-set is told the release is out.",
     "After the wheels are on PyPI, install benchbox-datagen==0.4.6, run tools/output_contracts.py --record, and merge the recorded 0.4.6 manifests (README release step), so the next release's patch guard has its baseline."
   ],
+  "acceptance_met": [
+    "Version PR merged with CI and hosted review; tag v0.4.6 pushed; all 9 files on PyPI (SHA-256 recorded).",
+    "output-contract-guard passes against 0.4.5 (no existing case digest changed; only new cases added).",
+    "Released-wheel TPC-DI check passes on all supported platforms.",
+    "BenchBox tracker datagen-part-set is told the release is out.",
+    "After the wheels are on PyPI, install benchbox-datagen==0.4.6, run tools/output_contracts.py --record, and merge the recorded 0.4.6 manifests (README release step), so the next release's patch guard has its baseline."
+  ],
   "context": "2026-12-20: the release PR (#84) first failed output-contract-guard and the Python suite because 0.4.5's exported manifests were never recorded after its release (the README's post-release --record step was missed). Recorded from the published 0.4.5 wheel in d616e2e on #84.",
   "decisions": [
     {
@@ -51,6 +58,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "29711c41e497497db09b2695c74494bf",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T04:56:27Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "107ea8fbc574457392dbf55a2ae07cf7",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
