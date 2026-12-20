@@ -12,6 +12,7 @@
     "If implemented: concatenated parts equal the single-file output byte for byte at the measured scales (tests); parts unset or 1 keeps today's bytes; existing contract case digests unchanged and any new part cases are additive; released through the normal tag and wheels workflow with output-contract-guard and TPC-DI checks passing.",
     "BenchBox datagen-p3-legacy-retirement-decision criterion 'TPC-DS delimited parts are native ... before dsdgen is removed' is checked against the release or adoption that delivers parts; the closing note names it."
   ],
+  "closing_note": "No library change was needed: the library already splits TPC-DS with dsdgen's rule (SF1: customer_demographics, inventory; SF10 adds store/catalog sales and returns; web_sales/web_returns from SF100). BenchBox adopted it in #5163 (ae3cb312), which satisfies BenchBox datagen-p3-legacy-retirement-decision criterion 'TPC-DS delimited parts are native before dsdgen is removed'. Part boundaries are pinned by the parts/<n>/<sf> cases released in 0.4.6.",
   "context": "2026-12-19 adversarial review (F1): the library already splits TPC-DS. write_with routes splittable tables to write_parts (output.rs:256-264); part_range uses dsdgen's split_work rule at SF >= 1 (tpcds.rs:224-225, 1,000,000-row threshold). Measured with the 0.4.5 wheel: at SF 1 customer_demographics and inventory split; at SF 10 store_sales, store_returns, catalog_sales and catalog_returns also split. Parquet parts work too (output.rs:728-739). The gap is in BenchBox (tpcds/generator/manager.py:308 passes no parts and :311 keeps only file.path). Re-scoped to BenchBox tpcds-native-parts-adoption; no library change. Close when that merges.",
   "decisions": [
     {
@@ -106,6 +107,15 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "6b4f84b2daaf47a8881c4bb915b89a88",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T05:21:25Z",
+      "client": "omp-coding-agent",
+      "generation": "3f71ed45e1d344c880544845f4bed11c",
+      "op": "finish",
+      "op_id": "a2a9fe57a70a477a9c0e950ff57682fd",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
