@@ -50,3 +50,77 @@ def test_selection_needs_more_than_one_part(tmp_path):
 def test_a_non_integer_selection_is_a_type_error(tmp_path):
     with pytest.raises(TypeError):
         benchbox_datagen.write_tables("tpch", 0.01, tmp_path, format="tbl", parts=4, part="1")
+
+
+PARITY_CASES = [
+    ("tpch", 0.01, ["lineitem", "orders", "nation", "region"], {"nation", "region"}, 3),
+    ("tpch", 0.01, ["customer", "nation"], {"nation"}, 7),
+    (
+        "tpcds",
+        1.0,
+        ["customer_demographics", "web_sales", "web_returns", "call_center"],
+        {"web_sales", "web_returns", "call_center"},
+        3,
+    ),
+    ("tpcds", 1.0, ["customer_demographics", "web_sales", "web_returns"], {"web_sales", "web_returns"}, 5),
+]
+CODECS = [(None, ""), ("gzip", ".gz"), ("zstd", ".zst")]
+
+
+def expected_names(tables, unsplit, suffix, selection):
+    names = []
+    for table in tables:
+        if table in unsplit:
+            names += [f"{table}.tbl{suffix}"] if 1 in selection else []
+        else:
+            names += [f"{table}.tbl.{part}{suffix}" for part in selection]
+    return sorted(names)
+
+
+@pytest.mark.parametrize(("benchmark", "scale", "tables", "unsplit", "parts"), PARITY_CASES)
+@pytest.mark.parametrize(("codec", "suffix"), CODECS)
+def test_selections_equal_the_local_all_parts_run(tmp_path, benchmark, scale, tables, unsplit, parts, codec, suffix):
+    def write(name, **extra):
+        stats = benchbox_datagen.write_tables(
+            benchmark, scale, tmp_path / name, format="tbl", compression=codec, parts=parts, tables=tables, **extra
+        )
+        assert {Path(stat.path).name: stat.bytes for stat in stats} == {
+            path.name: path.stat().st_size for path in (tmp_path / name).iterdir()
+        }
+
+    everything = list(range(1, parts + 1))
+    write("full")
+    reference = contents(tmp_path / "full")
+    assert sorted(reference) == expected_names(tables, unsplit, suffix, everything)
+
+    selections = {
+        "reversed": everything[::-1],
+        "odd": everything[0::2],
+        "even": everything[1::2],
+        "range": list(range(2, parts)),
+        "tail": [parts],
+        "repeat_a": [parts, 2],
+        "repeat_b": [parts, 2],
+    }
+    for name, selection in selections.items():
+        write(name, part=selection)
+    write("repeat_b", part=selections["repeat_b"])
+
+    for name, selection in selections.items():
+        written = contents(tmp_path / name)
+        assert sorted(written) == expected_names(tables, unsplit, suffix, selection), name
+        assert all(data == reference[file] for file, data in written.items()), name
+
+    odd, even = contents(tmp_path / "odd"), contents(tmp_path / "even")
+    assert not set(odd) & set(even)
+    assert {**odd, **even} == reference
+
+
+@pytest.mark.parametrize("selection", [[1], [3, 1], [4, 2, 1], [2], [4, 3]])
+def test_tpcds_sales_and_returns_are_written_together(tmp_path, selection):
+    tables = ["store_sales", "store_returns", "catalog_sales", "catalog_returns"]
+    common = {"format": "tbl", "parts": 4, "tables": tables}
+    benchbox_datagen.write_tables("tpcds", 1.0, tmp_path / "full", **common)
+    benchbox_datagen.write_tables("tpcds", 1.0, tmp_path / "picked", part=selection, **common)
+    expected = contents(tmp_path / "full") if 1 in selection else {}
+    assert contents(tmp_path / "picked") == expected
