@@ -190,6 +190,50 @@ pub(crate) fn splittable(benchmark: Benchmark, table: &str, scale_factor: f64) -
     }
 }
 
+pub(crate) fn part_ranges(
+    benchmark: Benchmark,
+    table: &str,
+    scale_factor: f64,
+    parts: i32,
+    seed: u64,
+    options: &GeneratorOptions,
+) -> Vec<Range<u64>> {
+    match benchmark {
+        Benchmark::Tpch => {
+            let mut start = 0;
+            (1..=parts)
+                .map(|part| {
+                    let rows = tpch::part_driver_rows(table, scale_factor, part, parts);
+                    start += rows;
+                    start - rows..start
+                })
+                .collect()
+        }
+        Benchmark::Tpcds => (1..=parts)
+            .map(|part| {
+                let range = tpcds::part_range(table, scale_factor, part, parts);
+                range.start() - 1..*range.end()
+            })
+            .collect(),
+        Benchmark::Synthetic(id) => (1..=parts)
+            .map(|part| {
+                match synthetic_part(
+                    id.generator(),
+                    table,
+                    scale_factor,
+                    part,
+                    parts,
+                    seed,
+                    options,
+                ) {
+                    Slice::Synthetic { rows, .. } => rows,
+                    _ => unreachable!("synthetic parts are synthetic slices"),
+                }
+            })
+            .collect(),
+    }
+}
+
 pub(crate) fn plan(
     benchmark: Benchmark,
     table: &str,

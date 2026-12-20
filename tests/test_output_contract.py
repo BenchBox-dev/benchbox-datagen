@@ -172,3 +172,68 @@ def test_every_release_since_0_4_0_is_recorded_and_only_vector_search_changed_be
         if output_contracts.diff_manifests(released[old][name], released[new][name]) != {"changed": [], "removed": [], "added": []}
     }
     assert changed == {("0.4.2", "0.4.3", "vector_search"), ("0.4.3", "0.4.4", "vector_search")}
+
+
+PART_BOUNDARY_BENCHMARKS = {"tpch", "tpcds", *synthetic_configs.names()}
+
+
+def boundary_document():
+    return output_contracts.load("part_boundaries.json")
+
+
+def test_every_table_benchmark_has_part_boundary_cases():
+    document = boundary_document()
+    assert set(document) == PART_BOUNDARY_BENCHMARKS
+    for name in ("tpch", "tpcds"):
+        assert set(document[name]) == {f"{parts}/{scale}" for parts in (2, 4, 8) for scale in (1, 10, 100)}
+    for name in PART_BOUNDARY_BENCHMARKS:
+        cases = {case for case in benchbox_datagen.output_contract_manifest(name) if case.startswith("parts/")}
+        assert cases == {f"parts/{case}" for case in document[name]}
+
+
+def test_the_committed_part_boundaries_are_what_the_library_splits():
+    for name, cases in boundary_document().items():
+        for case, tables in cases.items():
+            parts, scale = case.split("/")
+            found = benchbox_datagen.part_ranges(name, float(scale), int(parts))
+            assert {table: [list(rows) for rows in ranges] for table, ranges in found.items()} == tables, (name, case)
+
+
+def test_part_boundaries_cover_every_table_without_gaps():
+    for name, cases in boundary_document().items():
+        for case, tables in cases.items():
+            parts = int(case.split("/")[0])
+            for table, ranges in tables.items():
+                assert len(ranges) == parts, (name, case, table)
+                split = [rows for rows in ranges if rows[1] > rows[0]]
+                assert all(a[1] == b[0] for a, b in zip(split, split[1:])), (name, case, table)
+                assert not split or split[0][0] == 0
+
+
+def shifted_boundaries(monkeypatch, benchmark, case, table):
+    real = output_contracts.load
+
+    def load(name):
+        document = real(name)
+        if name == "part_boundaries.json":
+            ranges = document[benchmark][case][table]
+            ranges[0][1] -= 1
+            ranges[1][0] -= 1
+        return document
+
+    monkeypatch.setattr(output_contracts, "load", load)
+
+
+@pytest.mark.parametrize(("benchmark", "case", "table"), [("tpch", "4/10", "lineitem"), ("tpcds", "8/100", "store_sales"), ("ssb", "4/1", "lineorder")])
+def test_the_patch_guard_rejects_a_moved_part_boundary(monkeypatch, benchmark, case, table):
+    previous = output_contracts.golden_entries()
+    shifted_boundaries(monkeypatch, benchmark, case, table)
+    current = output_contracts.golden_entries()
+    assert output_contracts.patch_violations(current, previous) == {benchmark: {"changed": [f"parts/{case}"], "removed": []}}
+    assert output_contracts.contract_ids(current)[benchmark] != output_contracts.contract_ids(previous)[benchmark]
+
+
+def test_adding_a_part_boundary_case_is_not_a_patch_violation():
+    previous = output_contracts.golden_entries()
+    grown = {**previous, "tpch": {**previous["tpch"], "parts/16/1": "f" * 64}}
+    assert output_contracts.patch_violations(grown, previous) == {}

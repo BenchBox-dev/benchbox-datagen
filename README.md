@@ -290,11 +290,17 @@ published, `pip install benchbox-datagen==X.Y.Z` and run `python3 tools/output_c
 to record the manifests that wheel exports. The releases that predate the API are recomputed from
 the goldens committed at their tags with `python3 tools/output_contracts.py --released <tag>...`.
 
+The `parts/<n>/<scale factor>` cases pin where each table splits: each hashes the half-open source-row
+range every part generates, as returned by `part_ranges(benchmark, scale_factor, parts)`, so moving a part
+boundary changes the case and breaks the patch guard. TPC-H and TPC-DS are pinned at 2, 4 and 8 parts and
+scale factors 1, 10 and 100, each synthetic benchmark at 4 parts. `tools/part_boundaries.py` regenerates
+`tests/data/part_boundaries.json`; run `tools/output_contracts.py` afterwards.
+
 The goldens are the JSON files committed under `tests/data`: the `*_sha256.json` digests, the
 `*_arrow_schemas.json` schemas and the `tpcds_rowcount_gate.json` counts (each hashed per table or
 value), `goldens/<benchmark>.json` for the synthetic generators, `query_corpus_sha256.json` (the
-SHA-256 of each decompressed shard of the pinned BenchBox query corpus), `query_draws.json` and
-the released manifests. `tools/output_contracts.py` derives the manifests from them and writes
+SHA-256 of each decompressed shard of the pinned BenchBox query corpus), `query_draws.json`,
+`part_boundaries.json` and the released manifests. `tools/output_contracts.py` derives the manifests from them and writes
 `contracts/output_contracts.txt`, which the library embeds. CI recomputes
 every manifest from the committed files, fails when the exported value differs and fails when a JSON
 file under `tests/data` feeds no contract, so a change to a golden needs

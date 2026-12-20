@@ -8,8 +8,8 @@ use std::sync::atomic::AtomicBool;
 use arrow::compute::concat_batches;
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_core::{
-    Benchmark, Compression, Error, Format, GeneratorOptions, OutputRequest, write_benchmark,
-    write_parts_cancellable,
+    Benchmark, Compression, Error, Format, GeneratorOptions, OutputRequest, part_ranges,
+    write_benchmark, write_parts_cancellable, write_tables_cancellable,
 };
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
@@ -255,4 +255,48 @@ fn invalid_selections_are_rejected_before_any_output() {
     assert_eq!(run(1, &[1]), Some(Error::PartSelectionNeedsParts(1)));
     assert_eq!(run(0, &[1]), Some(Error::InvalidParts(0)));
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn part_ranges_match_the_rows_each_part_file_holds() {
+    for (benchmark, scale_factor) in [
+        ("tpch", 0.01),
+        ("ssb", 0.01),
+        ("amplab", 0.001),
+        ("tpcds", 1.0),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let request = request(benchmark, dir.path(), Format::Tbl, None, 3, scale_factor);
+        let stats = if benchmark == "tpcds" {
+            let tables = ["customer_demographics".to_string()];
+            write_tables_cancellable(&request, &tables, &AtomicBool::new(false)).unwrap()
+        } else {
+            write_benchmark(&request).unwrap()
+        };
+        let ranges = part_ranges(
+            request.benchmark,
+            scale_factor,
+            3,
+            &GeneratorOptions::default(),
+        )
+        .unwrap();
+        for (table, parts) in ranges {
+            let files: Vec<_> = stats.iter().filter(|file| file.table == table).collect();
+            if files.is_empty() || (benchmark == "tpch" && table == "lineitem") {
+                continue;
+            }
+            let rows_per_source = if benchmark == "tpch" && table == "partsupp" {
+                4
+            } else {
+                1
+            };
+            let expected: Vec<u64> = parts
+                .iter()
+                .take(files.len())
+                .map(|rows| (rows.end - rows.start) * rows_per_source)
+                .collect();
+            let written: Vec<u64> = files.iter().map(|file| file.rows).collect();
+            assert_eq!(written, expected, "{benchmark} {table}");
+        }
+    }
 }

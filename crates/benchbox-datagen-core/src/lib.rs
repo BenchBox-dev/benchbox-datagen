@@ -461,6 +461,38 @@ pub fn key_ranges(
     Ok(generate::key_ranges(benchmark, scale_factor, options))
 }
 
+pub type TablePartRanges = Vec<(&'static str, Vec<std::ops::Range<u64>>)>;
+
+/// The half-open source-row range each part of every table generates, in table order;
+/// a table that does not split has its whole range in part 1 and empty ranges after.
+pub fn part_ranges(
+    benchmark: Benchmark,
+    scale_factor: f64,
+    parts: i32,
+    options: &GeneratorOptions,
+) -> Result<TablePartRanges, Error> {
+    validate_scale_factor(benchmark, options, scale_factor)?;
+    if parts < 1 {
+        return Err(Error::InvalidParts(parts));
+    }
+    let seed = benchmark.resolve_seed(None)?;
+    Ok(benchmark
+        .tables()
+        .iter()
+        .map(|&table| {
+            let ranges = if generate::splittable(benchmark, table, scale_factor) {
+                generate::part_ranges(benchmark, table, scale_factor, parts, seed, options)
+            } else {
+                let mut whole =
+                    generate::part_ranges(benchmark, table, scale_factor, 1, seed, options);
+                whole.resize(parts as usize, 0..0);
+                whole
+            };
+            (table, ranges)
+        })
+        .collect())
+}
+
 pub(crate) fn validate_options(
     benchmark: Benchmark,
     options: &GeneratorOptions,
