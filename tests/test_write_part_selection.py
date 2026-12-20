@@ -84,7 +84,13 @@ def test_repeat_and_range_match_local_files(tmp_path, benchmark, scale, tables, 
 
 def test_tpcds_sales_and_returns_share_the_same_owner(tmp_path):
     tables = ["store_sales", "store_returns", "catalog_sales", "catalog_returns"]
-    common = {"format": "tbl", "parts": 4, "tables": tables}
-    for part in (1, 2):
-        stats = benchbox_datagen.write_tables("tpcds", 0.01, tmp_path / str(part), part=part, **common)
-        assert {stat.table for stat in stats} == (set(tables) if part == 1 else set())
+    parts = 1024
+    ranges = benchbox_datagen.part_ranges("tpcds", 10.0, parts, {})
+    for sales, returns in zip(tables[::2], tables[1::2]):
+        assert ranges[sales] == ranges[returns]
+    for part in (2, parts):
+        stats = benchbox_datagen.write_tables(
+            "tpcds", 10.0, tmp_path / str(part), part=part, format="tbl", parts=parts, tables=tables
+        )
+        assert {Path(stat.path).name for stat in stats} == {f"{table}.tbl.{part}" for table in tables}
+        assert all(stat.rows > 0 for stat in stats)
