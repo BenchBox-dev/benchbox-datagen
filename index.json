@@ -118,6 +118,13 @@
       "status": "blocked",
       "title": "Pin newest qualified stable omp in datagen"
     },
+    "ordered-native-batches": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Deliver ordered batches to deterministic native writers"
+    },
     "output-contract-api": {
       "claim": null,
       "needs": [],

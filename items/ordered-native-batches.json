@@ -1,0 +1,19 @@
+{
+  "acceptance": [
+    "Use existing typed input, bounded spill/merge, index or source position tie-break, prefix plus sort or clustering. Test nulls, signed values, finite boundaries, overflow, unicode, nested payload, skew, failed scratch writes and cleanup.",
+    "Byte-identical Parquet, paths and sizes across batches, workers and spill settings at fixed contract. Verify global file boundaries, row groups and typed rows independently, >64 groups, empty/small partitions and wide vector cap. No new mandatory output copy.",
+    "Existing released output contracts and wheel tests unchanged. Merge after required Rust/Python, wheel and independent review checks. Coordinate next compatible tag through BenchBox native-organized-wheel only."
+  ],
+  "context": "Native organized generation only. Owner decisions 2026-12-20 on BenchBox native-organized-bounded-defaults and native-organized-certified-evidence supersede earlier migration requirements. No legacy inputs, existing-data transforms, SSB rebaseline, mandatory companions, plain contract drift or distributed global shuffle. Verify exact revision, checks and review before merging. Record evidence or exact failure; never certify omissions.",
+  "description": "Cross-repo gate: wait for BenchBox native-organized-engine-selection. Extend pinned library only if selected; preserve streaming ABI, independent plain parts and released fixtures.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-20T23:13:32Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "2959e07143fd4bf49b9ca2185507166f",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    }
+  ]
+}
