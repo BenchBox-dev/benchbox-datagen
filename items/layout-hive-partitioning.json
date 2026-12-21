@@ -14,6 +14,16 @@
       "recorded_at": "2026-12-21T00:48:12Z",
       "session": "9814f02ce70c4232be751325a08d3f40",
       "text": "Do partition columns stay in the data files? The library item drops them by default; BenchBox native-organized-hive-repair requires that readers lose no key and see no duplicate column. Recommended: drop them from the files (Hive and Spark convention) and prove with DuckDB and Arrow hive_partitioning reads that every key is present exactly once."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "answers": 1,
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-21T00:52:33Z",
+      "session": "9814f02ce70c4232be751325a08d3f40",
+      "source": "Owner, choice dialog, tracker review session, 2026-12-21",
+      "text": "Hive partition columns are dropped from the data files (Hive and Spark convention). Prove with DuckDB and Arrow hive_partitioning reads that every key appears exactly once: none lost, none duplicated."
     }
   ],
   "description": "## Problem\nPartitioned layouts (key=value directories) are needed for partition-pruning benchmarks and table formats; BenchBox currently rewrites generated files to produce them.\n\n## Outcome\nTables can be written as hive-style partitions by one or more columns, with optional year, month, day, bucket(n) and truncate(w) transforms, in delimited and Parquet output.\n\n## Change\n- Route rows to partition writers with a bounded number of open files; when the limit is reached, sort or buffer by partition so memory stays bounded.\n- Partition columns are dropped from data files by default, with an option to keep them; directory names escape values the same way Hive and Spark do; null goes to __HIVE_DEFAULT_PARTITION__.\n- Partition order and file names are deterministic.\n\n## Guardrails\n- Work in a ~/Developer/worktrees/benchbox-datagen.wt-<slug> worktree; CI builds and tests (no local cargo or maturin builds).\n- Default output (no layout requested) stays byte-identical: committed golden hashes must not change.\n- Layout output is deterministic: identical bytes across thread counts, hosts and reruns for the same layout spec.\n- Memory and time rows for new cells are approved by the owner before measuring; a miss blocks the option.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
@@ -56,6 +66,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "01445751cbd747ef9ec1b70202f083c5",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-21T00:52:33Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "67aa1ef17d1a4aba9751ee7ffeff63d7",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
