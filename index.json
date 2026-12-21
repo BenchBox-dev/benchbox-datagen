@@ -57,7 +57,7 @@
     "layout-parquet-indexes-and-physical-options": {
       "claim": null,
       "needs": [
-        "layout-spec-api-and-identity"
+        "layout-sorted-output"
       ],
       "priority": "medium",
       "status": "open",

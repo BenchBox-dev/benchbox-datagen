@@ -4,6 +4,7 @@
     "Bloom filters answer membership with no false negatives on sampled keys (test).",
     "Defaults leave golden hashes unchanged (CI)."
   ],
+  "context": "2026-12-20: needs corrected. layout-spec-api-and-identity was dropped on 2026-12-15 and its spec, validation and identity moved into layout-sorted-output, so that item is now the prerequisite.",
   "description": "## Problem\nParquet output uses one fixed configuration (ROW_GROUP_ROWS, default statistics, no bloom filters, fixed encodings). Benchmarks of scan pruning and file-format tuning need these controls, and today they need a post-processing rewrite.\n\n## Outcome\nCallers control, per table and per column, the settings that affect pruning and size, and the defaults stay byte-identical.\n\n## Change\n- Row-group size in rows or bytes, data page size, and dictionary page limit.\n- Statistics level (none, chunk, page) and the column and offset page index.\n- Bloom filters per column with false-positive probability and NDV hint.\n- Per-column encoding (plain, dictionary, delta binary packed, delta byte array, byte stream split) and per-column compression codec and level.\n- Record the effective settings in file metadata.\n\n## Guardrails\n- Work in a ~/Developer/worktrees/benchbox-datagen.wt-<slug> worktree; CI builds and tests (no local cargo or maturin builds).\n- Default output (no layout requested) stays byte-identical: committed golden hashes must not change.\n- Layout output is deterministic: identical bytes across thread counts, hosts and reruns for the same layout spec.\n- Memory and time rows for new cells are approved by the owner before measuring; a miss blocks the option.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
   "sessions": [
     {
@@ -13,6 +14,14 @@
       "op": "create",
       "op_id": "0f8cc57ad27b45caae8f05685d063d90",
       "session_id": "ca0c283653624fc7973ee25091a00069"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-21T00:38:17Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "639da88dcf834b979c3d4e4b21dd04d7",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
 }
