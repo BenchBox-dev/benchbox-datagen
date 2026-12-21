@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow::array::{
     Array, ArrayRef, BooleanArray, BooleanBuilder, Date32Array, Decimal128Array,
-    FixedSizeBinaryArray, FixedSizeBinaryBuilder, Int8Array, Int16Array, Int32Array, Int64Array,
+    FixedSizeBinaryBuilder, Int8Array, Int16Array, Int32Array, Int64Array,
     StringArray, TimestampMicrosecondArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
 };
 use arrow::datatypes::{DataType, SchemaRef, TimeUnit};
@@ -363,7 +363,7 @@ pub(crate) fn compute_clustering_keys(
     }
 
     let null_array: ArrayRef = Arc::new(null_flags.finish());
-    let key_array: ArrayRef = Arc::new(FixedSizeBinaryArray::from(key_builder.finish()));
+    let key_array: ArrayRef = Arc::new(key_builder.finish());
     Ok((null_array, key_array))
 }
 
