@@ -1,6 +1,7 @@
 //! Deterministic benchmark data generators for BenchBox: TPC-H, TPC-DS, TPC-DI, SSB and the
 //! synthetic benchmarks, with their query generators, refresh sets and TPC-DI source files.
 
+mod cluster;
 mod dsqgen;
 mod generate;
 mod layout;

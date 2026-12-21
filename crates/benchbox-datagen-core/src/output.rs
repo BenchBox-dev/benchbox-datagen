@@ -19,8 +19,8 @@ use parquet::errors::ParquetError;
 
 use crate::generate;
 use crate::layout::{
-    LayoutSpec, NormalizedTableLayout, SortKey, is_generation_order, parquet_sorting_columns,
-    validate_layout,
+    ClusteringSpec, LayoutSpec, NormalizedTableLayout, SortKey, is_generation_order,
+    parquet_sorting_columns, validate_layout,
 };
 use crate::sort::{SortConfig, sort_table_into};
 use crate::synthetic;
@@ -291,9 +291,15 @@ fn write_with(
             || !spec.parquet.bloom_filters.is_empty()
             || !spec.parquet.column_encodings.is_empty()
             || !spec.parquet.dictionary_columns.is_empty();
-        if spec.clustering.is_some() || !spec.partition_by.is_empty() || unsupported_parquet {
+        if !spec.partition_by.is_empty() || unsupported_parquet {
             return Err(Error::InvalidLayout(format!(
-                "only sorting and parquet.row_group_rows are supported when writing table {name:?}"
+                "only sorting, clustering, and parquet.row_group_rows are supported when writing table {name:?}"
+            )));
+        }
+        if spec.clustering.is_some() && request.format != Format::Parquet {
+            return Err(Error::InvalidLayout(format!(
+                "clustering for table {name:?} requires format=\"parquet\", got {}",
+                request.format.name()
             )));
         }
     }
@@ -327,15 +333,20 @@ fn write_with(
                 .get(table)
                 .map(NormalizedTableLayout::effective_sort)
                 .unwrap_or_default();
+            let clustering = layouts
+                .get(table)
+                .and_then(|layout| layout.clustering.as_ref());
             let row_group_rows = layouts.get(table).and_then(|layout| layout.row_group_rows);
-            let needs_sort = !effective_sort.is_empty()
-                && !is_generation_order(request.benchmark, table, &effective_sort);
+            let needs_sort = clustering.is_some()
+                || (!effective_sort.is_empty()
+                    && !is_generation_order(request.benchmark, table, &effective_sort));
             if needs_sort || (row_group_rows.is_some() && request.format == Format::Parquet) {
                 let output_parts = if split { request.parts } else { 1 };
                 job.write_sorted(
                     table,
                     output_parts,
                     &effective_sort,
+                    clustering,
                     row_group_rows,
                     &mut stats,
                 )?;
@@ -479,6 +490,7 @@ impl TableJob<'_> {
         table: &'static str,
         parts: i32,
         sort_keys: &[SortKey],
+        clustering: Option<&ClusteringSpec>,
         row_group_rows: Option<usize>,
         stats: &mut Vec<FileStats>,
     ) -> Result<(), Error> {
@@ -504,6 +516,7 @@ impl TableJob<'_> {
             options: self.options,
             slices: &slices,
             sort_keys,
+            clustering,
             spill_parent: self.dir,
             workers,
             window,

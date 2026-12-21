@@ -15,8 +15,9 @@ use parquet::arrow::arrow_reader::{ParquetRecordBatchReader, ParquetRecordBatchR
 use parquet::basic::Compression;
 use parquet::file::properties::WriterProperties;
 
+use crate::cluster::{compute_clustering_keys, validate_clustering_spec};
 use crate::generate::{self, Slice};
-use crate::layout::{NullOrder, SortDirection, SortKey};
+use crate::layout::{ClusteringMethod, ClusteringSpec, NullOrder, SortDirection, SortKey};
 use crate::{Benchmark, Error, GeneratorOptions, conformed, pipeline};
 
 const DEFAULT_RUN_ROW_LIMIT: usize = 122_880;
@@ -97,14 +98,17 @@ fn is_nan_array(col: &ArrayRef) -> Result<ArrayRef, Error> {
 
 struct SortKeyPlan {
     columns: Vec<(usize, bool)>,
+    clustering: Option<(ClusteringMethod, Vec<usize>)>,
     preserve_order: bool,
 }
 
 fn build_row_converter(
+    table: &str,
     schema: &SchemaRef,
     sort_keys: &[SortKey],
+    clustering: Option<&ClusteringSpec>,
 ) -> Result<(RowConverter, SortKeyPlan), Error> {
-    let mut fields = Vec::with_capacity(sort_keys.len() * 2 + 1);
+    let mut fields = Vec::with_capacity(sort_keys.len() * 2 + 2);
     let mut indices = Vec::with_capacity(sort_keys.len());
     for key in sort_keys {
         let idx = schema.index_of(&key.column).map_err(|e| {
@@ -129,6 +133,23 @@ fn build_row_converter(
         fields.push(SortField::new_with_options(data_type, options));
         indices.push((idx, is_float));
     }
+    let resolved_clustering = match clustering {
+        Some(spec) => {
+            let col_indices = validate_clustering_spec(table, schema, spec)?;
+            let asc = SortOptions {
+                descending: false,
+                nulls_first: false,
+            };
+            let key_bytes = (col_indices.len() * 8) as i32;
+            fields.push(SortField::new_with_options(DataType::Boolean, asc));
+            fields.push(SortField::new_with_options(
+                DataType::FixedSizeBinary(key_bytes),
+                asc,
+            ));
+            Some((spec.method, col_indices))
+        }
+        None => None,
+    };
     let preserve_order = fields.is_empty();
     if preserve_order {
         fields.push(SortField::new(DataType::Boolean));
@@ -139,6 +160,7 @@ fn build_row_converter(
         converter,
         SortKeyPlan {
             columns: indices,
+            clustering: resolved_clustering,
             preserve_order,
         },
     ))
@@ -153,13 +175,18 @@ fn key_columns(batch: &RecordBatch, plan: &SortKeyPlan) -> Result<Vec<ArrayRef>,
                 )
         ]))]);
     }
-    let mut cols = Vec::with_capacity(plan.columns.len() * 2);
+    let mut cols = Vec::with_capacity(plan.columns.len() * 2 + 2);
     for &(idx, is_float) in &plan.columns {
         let col = batch.column(idx);
         if is_float {
             cols.push(is_nan_array(col)?);
         }
         cols.push(col.clone());
+    }
+    if let Some((method, ref cluster_cols)) = plan.clustering {
+        let (null_flags, curve_keys) = compute_clustering_keys(batch, method, cluster_cols)?;
+        cols.push(null_flags);
+        cols.push(curve_keys);
     }
     Ok(cols)
 }
@@ -447,6 +474,7 @@ pub(crate) struct SortConfig<'a> {
     pub(crate) options: &'a GeneratorOptions,
     pub(crate) slices: &'a [Slice],
     pub(crate) sort_keys: &'a [SortKey],
+    pub(crate) clustering: Option<&'a ClusteringSpec>,
     pub(crate) spill_parent: &'a Path,
     pub(crate) workers: usize,
     pub(crate) window: usize,
@@ -470,7 +498,8 @@ where
     F: FnMut(u64, RecordBatch) -> Result<(), Error>,
 {
     let schema = generate::schema(config.benchmark, config.table, config.options);
-    let (converter, key_indices) = build_row_converter(&schema, config.sort_keys)?;
+    let (converter, key_indices) =
+        build_row_converter(config.table, &schema, config.sort_keys, config.clustering)?;
 
     let mut spill_dir: Option<SpillDir> = None;
     let mut spill_runs: Vec<PathBuf> = Vec::new();
@@ -672,7 +701,7 @@ mod tests {
                 direction,
                 nulls: NullOrder::Last,
             }];
-            let (converter, key_indices) = build_row_converter(&schema, &keys).unwrap();
+            let (converter, key_indices) = build_row_converter("t", &schema, &keys, None).unwrap();
             let sorted = sort_batch(&batch, &converter, &key_indices).unwrap();
             let ids = sorted
                 .column(1)
@@ -709,6 +738,7 @@ mod tests {
             options: &GeneratorOptions::Default,
             slices: &slices,
             sort_keys: &sort_keys,
+            clustering: None,
             spill_parent: dir.path(),
             workers: 2,
             window: 4,
@@ -754,6 +784,7 @@ mod tests {
             options: &options,
             slices: &slices,
             sort_keys: &[SortKey::new("id")],
+            clustering: None,
             spill_parent: dir.path(),
             workers: 1,
             window: 1,
@@ -800,6 +831,7 @@ mod tests {
             options: &GeneratorOptions::Default,
             slices: &slices,
             sort_keys: &sort_keys,
+            clustering: None,
             spill_parent: dir.path(),
             workers: 1,
             window: 2,
