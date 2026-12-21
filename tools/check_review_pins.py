@@ -49,8 +49,12 @@ def check(root: Path) -> list[str]:
         if not (uses[0] == refs[0] == workflow_sha):
             errors.append(f"{name}: uses {uses[0]} / theseus_ref {refs[0]} / lock {workflow_sha} differ")
     policy_text = (root / ".github" / "review.yml").read_text(encoding="utf-8")
-    if not RANGE_CHECK.search(policy_text):
-        errors.append("review.yml: promotion.verify_first_parent_range must be true")
+    if (
+        not RANGE_CHECK.search(policy_text)
+        or len(re.findall(r"^promotion:", policy_text, re.MULTILINE)) != 1
+        or policy_text.count("verify_first_parent_range") != 1
+    ):
+        errors.append("review.yml: promotion.verify_first_parent_range must be true, once, in the one promotion block")
     policy = ATTESTERS.search(policy_text)
     attesters = sorted(line.strip()[2:] for line in policy.group(1).splitlines()) if policy else []
     commenters = COMMENTERS.findall((root / ".github" / "workflows" / "review-verdict.yml").read_text(encoding="utf-8"))
