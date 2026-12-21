@@ -37,12 +37,17 @@
       "title": "Extract contributor guides and preserve checked TPC attribution"
     },
     "datagen-readme-cutover": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-22T17:44:41Z",
+        "generation": "d5457125150c472aa80c49c73715d4e2",
+        "renewals": 0,
+        "worker": "datagen-docs-migration-20261221"
+      },
       "needs": [
         "datagen-maintainer-docs"
       ],
       "priority": "medium-high",
-      "status": "open",
+      "status": "active",
       "title": "Replace the package README and point PyPI to verified public documentation"
     },
     "dynamic-query-draws": {
