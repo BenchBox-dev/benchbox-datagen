@@ -120,10 +120,13 @@
     },
     "ordered-native-batches": {
       "claim": null,
-      "needs": [],
+      "needs": [
+        "layout-sorted-output",
+        "layout-zorder-hilbert-clustering"
+      ],
       "priority": "high",
-      "status": "blocked",
-      "title": "Deliver ordered batches to deterministic native writers"
+      "status": "open",
+      "title": "Qualify the layout features BenchBox organized generation needs for one release"
     },
     "output-contract-api": {
       "claim": null,
