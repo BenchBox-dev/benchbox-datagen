@@ -139,6 +139,7 @@ classifier:
     - .github/workflows/review-verdict.yml
     - .github/workflows/review-pins.yml
     - tools/check_review_pins.py
+    - tools/review-pins-requirements.txt
   logic_paths:
     - "*rng*"
     - "*seed*"
