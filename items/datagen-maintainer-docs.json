@@ -4,6 +4,7 @@
     "Prove missing entries fail and notices unchanged; validate links, licence and required review CI. Record release-wheel example results for the site manual separately.",
     "Generator: reviewed PR to main with required licences, tests and review-gate green; do not weaken validation."
   ],
+  "closing_note": "Merged #99 e1fefbbc after required CI, licences and review-verdict SHIP. Added contributor guide and six maintenance documents. Moved attribution table and its validator together; missing qgen.rs entry rejected in isolated copy, existing third-party notices unchanged. Verified link inventory, output contract checks including published 0.4.8 patch guard. README cutover remains gated on live site verification.",
   "context": "Owner choices 2026-12-21: independent generator 0.4.8 manual, retain all README fragments, merge after review and green checks, normal deploy and next normal PyPI release only. Stop on missing evidence or conflicting release and record the exact gap. See BenchBox-dev/benchbox-site docs/datagen/ and tracker. No site reads of generator sources at build time.",
   "description": "Move maintenance content out of the future README into CONTRIBUTING.md and docs/{adding-a-generator,deterministic-generation,validation-and-goldens,upstream-patches,releasing,tpc-derived-files}.md. Keep docs/tpcds-obt-design.md. Keep all README user sections and headings until site live. Move the attribution table with its validator and link it from the README so it cannot claim to check a duplicate.",
   "links": [
@@ -34,6 +35,15 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "9ac8760cf946411ba82cbbead056909b",
+      "session_id": "aeb4b930f84b4c8cb48dfc1db4cbe173"
+    },
+    {
+      "actor": "datagen-docs-migration-20261221",
+      "at": "2026-12-21T17:08:07Z",
+      "client": "omp-coding-agent",
+      "generation": "96b80850e25e44869fd0008f4447490b",
+      "op": "finish",
+      "op_id": "e44dbda176bf4a919f406cf8cadea320",
       "session_id": "aeb4b930f84b4c8cb48dfc1db4cbe173"
     }
   ]
