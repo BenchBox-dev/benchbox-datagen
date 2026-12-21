@@ -17,6 +17,7 @@ classifiers = [
 ]
 
 [project.urls]
+Documentation = "https://benchbox.dev/docs/datagen/index.html"
 Repository = "https://github.com/BenchBox-dev/benchbox-datagen"
 
 [dependency-groups]
