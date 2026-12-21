@@ -113,12 +113,13 @@ def tpc_derived_notice() -> str:
     )
     if unlisted:
         raise SystemExit(f"TPC-derived files missing from TPC_DERIVED in tools/third_party_licenses.py: {unlisted}")
-    readme = (ROOT / "README.md").read_text()
+    attribution_doc = "docs/tpc-derived-files.md"
+    attribution = (ROOT / attribution_doc).read_text(encoding="utf-8")
     for path, _ in TPC_DERIVED + TPC_DI_DERIVED:
         if not (ROOT / path).exists():
             raise SystemExit(f"the TPC-derived lists name a missing path: {path}")
-        if f"`{path}`" not in readme:
-            raise SystemExit(f"README.md does not list the TPC-derived path {path}")
+        if f"`{path}`" not in attribution:
+            raise SystemExit(f"{attribution_doc} does not list the TPC-derived path {path}")
     entries = "\n".join(f"- {path}: {what}" for path, what in TPC_DERIVED + TPC_DI_DERIVED)
     return (
         "================================================================================\n"
