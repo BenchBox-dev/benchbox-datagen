@@ -119,7 +119,26 @@ pub(crate) fn validate_hive_partition_keys(
         })?;
         let dt = field.data_type();
         let valid = match key.transform {
-            PartitionTransform::Identity => !dt.is_nested(),
+            PartitionTransform::Identity => matches!(
+                dt,
+                DataType::Boolean
+                    | DataType::Int8
+                    | DataType::Int16
+                    | DataType::Int32
+                    | DataType::Int64
+                    | DataType::UInt8
+                    | DataType::UInt16
+                    | DataType::UInt32
+                    | DataType::UInt64
+                    | DataType::Float32
+                    | DataType::Float64
+                    | DataType::Decimal128(_, _)
+                    | DataType::Date32
+                    | DataType::Date64
+                    | DataType::Timestamp(_, _)
+                    | DataType::Utf8
+                    | DataType::LargeUtf8
+            ),
             PartitionTransform::Year | PartitionTransform::Month | PartitionTransform::Day => {
                 matches!(
                     dt,
@@ -195,13 +214,17 @@ pub(crate) fn partition_sort_data_type(
         .data_type()
         .clone();
     Ok(match key.transform {
-        PartitionTransform::Identity => dt,
+        PartitionTransform::Identity => match dt {
+            DataType::LargeUtf8 => DataType::Utf8,
+            other => other,
+        },
         PartitionTransform::Year | PartitionTransform::Bucket(_) => DataType::Int32,
         PartitionTransform::Month | PartitionTransform::Day | PartitionTransform::Hour => {
             DataType::Utf8
         }
         PartitionTransform::Truncate(_) => match dt {
             DataType::Utf8 | DataType::LargeUtf8 => DataType::Utf8,
+            DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 => DataType::Int64,
             other => other,
         },
     })
@@ -545,7 +568,11 @@ fn compute_truncate_array(col: &ArrayRef, width: u32) -> Result<ArrayRef, Error>
                     builder.append_null();
                 } else {
                     let truncated: String = arr.value(i).chars().take(width as usize).collect();
-                    builder.append_value(&truncated);
+                    if truncated.is_empty() || truncated == HIVE_NULL_PARTITION {
+                        builder.append_null();
+                    } else {
+                        builder.append_value(&truncated);
+                    }
                 }
             }
             Ok(Arc::new(builder.finish()))
@@ -561,42 +588,57 @@ fn compute_truncate_array(col: &ArrayRef, width: u32) -> Result<ArrayRef, Error>
                     builder.append_null();
                 } else {
                     let truncated: String = arr.value(i).chars().take(width as usize).collect();
-                    builder.append_value(&truncated);
+                    if truncated.is_empty() || truncated == HIVE_NULL_PARTITION {
+                        builder.append_null();
+                    } else {
+                        builder.append_value(&truncated);
+                    }
                 }
             }
             Ok(Arc::new(builder.finish()))
         }
         DataType::Int8 => {
             let arr = col.as_any().downcast_ref::<Int8Array>().expect("Int8");
-            let out: Int8Array = arr
-                .iter()
-                .map(|v| v.map(|x| (i128::from(x) - i128::from(x).rem_euclid(w_i128)) as i8))
-                .collect();
-            Ok(Arc::new(out))
-        }
-        DataType::Int16 => {
-            let arr = col.as_any().downcast_ref::<Int16Array>().expect("Int16");
-            let out: Int16Array = arr
-                .iter()
-                .map(|v| v.map(|x| (i128::from(x) - i128::from(x).rem_euclid(w_i128)) as i16))
-                .collect();
-            Ok(Arc::new(out))
-        }
-        DataType::Int32 => {
-            let arr = col.as_any().downcast_ref::<Int32Array>().expect("Int32");
-            let out: Int32Array = arr
-                .iter()
-                .map(|v| v.map(|x| (i128::from(x) - i128::from(x).rem_euclid(w_i128)) as i32))
-                .collect();
-            Ok(Arc::new(out))
-        }
-        DataType::Int64 => {
-            let arr = col.as_any().downcast_ref::<Int64Array>().expect("Int64");
             let out: Int64Array = arr
                 .iter()
                 .map(|v| v.map(|x| (i128::from(x) - i128::from(x).rem_euclid(w_i128)) as i64))
                 .collect();
             Ok(Arc::new(out))
+        }
+        DataType::Int16 => {
+            let arr = col.as_any().downcast_ref::<Int16Array>().expect("Int16");
+            let out: Int64Array = arr
+                .iter()
+                .map(|v| v.map(|x| (i128::from(x) - i128::from(x).rem_euclid(w_i128)) as i64))
+                .collect();
+            Ok(Arc::new(out))
+        }
+        DataType::Int32 => {
+            let arr = col.as_any().downcast_ref::<Int32Array>().expect("Int32");
+            let out: Int64Array = arr
+                .iter()
+                .map(|v| v.map(|x| (i128::from(x) - i128::from(x).rem_euclid(w_i128)) as i64))
+                .collect();
+            Ok(Arc::new(out))
+        }
+        DataType::Int64 => {
+            let arr = col.as_any().downcast_ref::<Int64Array>().expect("Int64");
+            let mut values = Vec::with_capacity(n);
+            for v in arr.iter() {
+                match v {
+                    None => values.push(None),
+                    Some(x) => {
+                        let truncated = i128::from(x) - i128::from(x).rem_euclid(w_i128);
+                        let checked = i64::try_from(truncated).map_err(|_| {
+                            Error::InvalidLayout(format!(
+                                "truncate({width}) overflowed Int64 for value {x}"
+                            ))
+                        })?;
+                        values.push(Some(checked));
+                    }
+                }
+            }
+            Ok(Arc::new(Int64Array::from(values)))
         }
         DataType::UInt8 => {
             let arr = col.as_any().downcast_ref::<UInt8Array>().expect("UInt8");
@@ -666,7 +708,46 @@ pub(crate) fn compute_partition_array(
     let col = batch.column(idx);
     let n = batch.num_rows();
     match key.transform {
-        PartitionTransform::Identity => Ok(col.clone()),
+        PartitionTransform::Identity => match col.data_type() {
+            DataType::Utf8 => {
+                let arr = col.as_any().downcast_ref::<StringArray>().expect("Utf8");
+                let mut builder = StringBuilder::with_capacity(n, arr.get_buffer_memory_size());
+                for i in 0..n {
+                    if arr.is_null(i) {
+                        builder.append_null();
+                    } else {
+                        let s = arr.value(i);
+                        if s.is_empty() || s == HIVE_NULL_PARTITION {
+                            builder.append_null();
+                        } else {
+                            builder.append_value(s);
+                        }
+                    }
+                }
+                Ok(Arc::new(builder.finish()))
+            }
+            DataType::LargeUtf8 => {
+                let arr = col
+                    .as_any()
+                    .downcast_ref::<LargeStringArray>()
+                    .expect("LargeUtf8");
+                let mut builder = StringBuilder::with_capacity(n, arr.get_buffer_memory_size());
+                for i in 0..n {
+                    if arr.is_null(i) {
+                        builder.append_null();
+                    } else {
+                        let s = arr.value(i);
+                        if s.is_empty() || s == HIVE_NULL_PARTITION {
+                            builder.append_null();
+                        } else {
+                            builder.append_value(s);
+                        }
+                    }
+                }
+                Ok(Arc::new(builder.finish()))
+            }
+            _ => Ok(col.clone()),
+        },
         PartitionTransform::Year => {
             let mut builder = Int32Builder::with_capacity(n);
             for i in 0..n {

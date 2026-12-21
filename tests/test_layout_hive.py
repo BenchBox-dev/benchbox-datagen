@@ -179,6 +179,7 @@ def test_hive_validation_rejects_invalid_specs_before_output(tmp_path):
     for label, spec in [
         ("missing_partition_by", {"hive_partitioning": True}),
         ("drop_without_hive", {"partition_by": ["o_orderstatus"], "drop_partition_columns": False}),
+        ("max_open_files_without_hive", {"max_open_files": 4}),
         ("zero_open_files", {"partition_by": ["o_orderstatus"], "hive_partitioning": True, "max_open_files": 0}),
         ("year_on_string", {"partition_by": [{"column": "o_orderstatus", "transform": "year"}], "hive_partitioning": True}),
     ]:

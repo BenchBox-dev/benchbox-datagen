@@ -551,6 +551,11 @@ fn normalize_table_layout(
             "max_open_files for table {table:?} must be positive"
         )));
     }
+    if spec.max_open_files.is_some() && !spec.hive_partitioning {
+        return Err(invalid_layout(format!(
+            "max_open_files for table {table:?} requires hive_partitioning=true"
+        )));
+    }
     if spec.drop_partition_columns.is_some() && !spec.hive_partitioning {
         return Err(invalid_layout(format!(
             "drop_partition_columns for table {table:?} requires hive_partitioning=true"
@@ -561,6 +566,9 @@ fn normalize_table_layout(
         crate::hive::validate_hive_partition_keys(table, schema, &normalized_partition, drop_cols)?;
         root.insert("hive_partitioning".to_owned(), Value::Bool(true));
         root.insert("drop_partition_columns".to_owned(), Value::Bool(drop_cols));
+        if let Some(limit) = spec.max_open_files {
+            root.insert("max_open_files".to_owned(), Value::from(limit as u64));
+        }
         drop_cols
     } else {
         false

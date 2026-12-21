@@ -423,6 +423,15 @@ impl TableJob<'_> {
         }
     }
 
+    fn create_new(&self, path: &Path) -> Result<File, Error> {
+        let file = File::create_new(path).map_err(|e| io_error(path, e))?;
+        self.created
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(path.to_path_buf());
+        Ok(file)
+    }
+
     fn create(&self, path: &Path) -> Result<File, Error> {
         let file = File::create(path).map_err(|e| io_error(path, e))?;
         self.created
@@ -733,7 +742,7 @@ impl TableJob<'_> {
                 }
                 fs::create_dir_all(&dir).map_err(|e| io_error(&dir, e))?;
                 let path = dir.join(format!("part-{file_idx:05}.{extension}{suffix}"));
-                let file = self.create(&path)?;
+                let file = self.create_new(&path)?;
                 let sink = match self.format {
                     Format::Parquet => PartSink::Parquet(Box::new(
                         IncrementalParquetWriter::with_options_and_row_group_rows(
@@ -784,6 +793,7 @@ impl TableJob<'_> {
             };
 
         let mut current_segments: Option<Vec<String>> = None;
+        let mut next_part_by_dir: BTreeMap<Vec<String>, usize> = BTreeMap::new();
         let mut part_in_dir = 0usize;
         let mut active: Option<(PathBuf, PartSink<'_>, u64)> = None;
         let mut buf = Vec::new();
@@ -832,8 +842,11 @@ impl TableJob<'_> {
                     if let Some((path, sink, written)) = active.take() {
                         stats.push(close_part(path, sink, written)?);
                     }
+                    if let Some(prev) = current_segments.take() {
+                        next_part_by_dir.insert(prev, part_in_dir + 1);
+                    }
+                    part_in_dir = *next_part_by_dir.get(&segments).unwrap_or(&0);
                     current_segments = Some(segments);
-                    part_in_dir = 0;
                 }
                 let mut offset = run_start;
                 while offset < row {
