@@ -42,7 +42,7 @@
         "datagen-maintainer-docs"
       ],
       "priority": "medium-high",
-      "status": "open",
+      "status": "blocked",
       "title": "Replace the package README and point PyPI to verified public documentation"
     },
     "dynamic-query-draws": {
