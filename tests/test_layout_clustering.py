@@ -109,3 +109,19 @@ def test_clustering_rejects_unsupported_types_and_single_hilbert_column_before_o
             layout={"orders": {"clustering": {"method": "hilbert", "columns": ["o_orderkey"]}}},
         )
     assert not out_b.exists()
+
+
+def test_layout_output_contract_goldens_match_committed_digests(tmp_path):
+    goldens = json.loads((Path(__file__).parent / "data/layout_outputs.json").read_text(encoding="utf-8"))
+    for benchmark, cases in goldens.items():
+        for case_name, spec in cases.items():
+            out_dir = tmp_path / f"{benchmark}_{case_name.replace('/', '_')}"
+            (stat,) = bd.write_tables(
+                benchmark,
+                spec["scale_factor"],
+                out_dir,
+                format=spec["format"],
+                tables=[spec["table"]],
+                layout=spec["layout"],
+            )
+            assert _sha256(stat.path) == spec["sha256"], (benchmark, case_name)
