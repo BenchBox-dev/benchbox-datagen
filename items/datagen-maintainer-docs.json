@@ -5,7 +5,7 @@
     "Generator: reviewed PR to main with required licences, tests and review-gate green; do not weaken validation."
   ],
   "context": "Owner choices 2026-12-21: independent generator 0.4.8 manual, retain all README fragments, merge after review and green checks, normal deploy and next normal PyPI release only. Stop on missing evidence or conflicting release and record the exact gap. See BenchBox-dev/benchbox-site docs/datagen/ and tracker. No site reads of generator sources at build time.",
-  "description": "Move maintenance content out of the future README into CONTRIBUTING.md and docs/{adding-a-generator,deterministic-generation,validation-and-goldens,upstream-patches,releasing,tpc-derived-files}.md. Keep docs/tpcds-obt-design.md. Leave original README intact until site live.",
+  "description": "Move maintenance content out of the future README into CONTRIBUTING.md and docs/{adding-a-generator,deterministic-generation,validation-and-goldens,upstream-patches,releasing,tpc-derived-files}.md. Keep docs/tpcds-obt-design.md. Keep all README user sections and headings until site live. Move the attribution table with its validator and link it from the README so it cannot claim to check a duplicate.",
   "links": [
     "https://github.com/BenchBox-dev/benchbox-datagen/blob/v0.4.8/README.md",
     "tools/third_party_licenses.py"
@@ -26,6 +26,14 @@
       "generation": "96b80850e25e44869fd0008f4447490b",
       "op": "take",
       "op_id": "9f439a18893f40bfb647d22ec79b1c55",
+      "session_id": "aeb4b930f84b4c8cb48dfc1db4cbe173"
+    },
+    {
+      "actor": "datagen-docs-migration-20261221",
+      "at": "2026-12-21T16:32:42Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "9ac8760cf946411ba82cbbead056909b",
       "session_id": "aeb4b930f84b4c8cb48dfc1db4cbe173"
     }
   ]
