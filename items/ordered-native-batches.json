@@ -2,9 +2,10 @@
   "acceptance": [
     "Use existing typed input, bounded spill/merge, index or source position tie-break, prefix plus sort or clustering. Test nulls, signed values, finite boundaries, overflow, unicode, nested payload, skew, failed scratch writes and cleanup.",
     "Byte-identical Parquet, paths and sizes across batches, workers and spill settings at fixed contract. Verify global file boundaries, row groups and typed rows independently, >64 groups, empty/small partitions and wide vector cap. No new mandatory output copy.",
-    "Existing released output contracts and wheel tests unchanged. Merge after required Rust/Python, wheel and independent review checks. Coordinate next compatible tag through BenchBox native-organized-wheel only."
+    "Existing released output contracts and wheel tests unchanged. Merge after required Rust/Python, wheel and independent review checks. Coordinate next compatible tag through BenchBox native-organized-wheel only.",
+    "Representative sorted and clustered output-contract cases are added to the contract manifest (tools/output_contracts.py), so a later patch release cannot change organized bytes unnoticed; existing cases unchanged."
   ],
-  "context": "Native organized generation only. Owner decisions 2026-12-20 on BenchBox native-organized-bounded-defaults and native-organized-certified-evidence supersede earlier migration requirements. No legacy inputs, existing-data transforms, SSB rebaseline, mandatory companions, plain contract drift or distributed global shuffle. Verify exact revision, checks and review before merging. Record evidence or exact failure; never certify omissions.\n\n2026-12-20: repurposed. It was filed before the existing layout items and PR #67 were found; it no longer asks for a new sorter. BenchBox native-organized-engine-selection records the qualification outcome here.",
+  "context": "Native organized generation only. Owner decisions 2026-12-20 on BenchBox native-organized-bounded-defaults and native-organized-certified-evidence supersede earlier migration requirements. No legacy inputs, existing-data transforms, SSB rebaseline, mandatory companions, plain contract drift or distributed global shuffle. Verify exact revision, checks and review before merging. Record evidence or exact failure; never certify omissions.\n\n2026-12-20: repurposed. It was filed before the existing layout items and PR #67 were found; it no longer asks for a new sorter. BenchBox native-organized-engine-selection records the qualification outcome here.\n\n2026-12-21: BenchBox native-organized-wheel starts only after this item is done; record the merged SHAs of PR #67 and the clustering PR here and there. Next: library release-0-4-7.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
@@ -48,6 +49,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "448825ae45c84313a79146e13434433a",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-21T00:47:56Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "153d4827b8f6461987dde75a25ffa4c9",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
