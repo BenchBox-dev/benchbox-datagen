@@ -269,6 +269,9 @@ pub struct TableLayoutSpec {
     pub sort: Vec<SortKey>,
     pub clustering: Option<ClusteringSpec>,
     pub partition_by: Vec<PartitionKey>,
+    pub hive_partitioning: bool,
+    pub drop_partition_columns: Option<bool>,
+    pub max_open_files: Option<usize>,
     pub parquet: ParquetLayoutOptions,
 }
 
@@ -277,6 +280,9 @@ impl TableLayoutSpec {
         self.sort.is_empty()
             && self.clustering.is_none()
             && self.partition_by.is_empty()
+            && !self.hive_partitioning
+            && self.drop_partition_columns.is_none()
+            && self.max_open_files.is_none()
             && self.parquet.is_empty()
     }
 }
@@ -298,6 +304,9 @@ pub struct NormalizedTableLayout {
     pub sort: Vec<SortKey>,
     pub clustering: Option<ClusteringSpec>,
     pub partition_by: Vec<PartitionKey>,
+    pub hive_partitioning: bool,
+    pub drop_partition_columns: bool,
+    pub max_open_files: Option<usize>,
     pub row_group_rows: Option<usize>,
     pub spec_json: String,
     pub hash: String,
@@ -537,6 +546,26 @@ fn normalize_table_layout(
         root.insert("partition_by".to_owned(), Value::Array(keys));
     }
 
+    if spec.max_open_files == Some(0) {
+        return Err(invalid_layout(format!(
+            "max_open_files for table {table:?} must be positive"
+        )));
+    }
+    if spec.drop_partition_columns.is_some() && !spec.hive_partitioning {
+        return Err(invalid_layout(format!(
+            "drop_partition_columns for table {table:?} requires hive_partitioning=true"
+        )));
+    }
+    let drop_partition_columns = if spec.hive_partitioning {
+        let drop_cols = spec.drop_partition_columns.unwrap_or(true);
+        crate::hive::validate_hive_partition_keys(table, schema, &normalized_partition, drop_cols)?;
+        root.insert("hive_partitioning".to_owned(), Value::Bool(true));
+        root.insert("drop_partition_columns".to_owned(), Value::Bool(drop_cols));
+        drop_cols
+    } else {
+        false
+    };
+
     if !spec.parquet.is_empty() {
         let mut pq = Map::new();
         if let Some(rows) = spec.parquet.row_group_rows {
@@ -627,6 +656,9 @@ fn normalize_table_layout(
         sort: normalized_sort,
         clustering: normalized_clustering,
         partition_by: normalized_partition,
+        hive_partitioning: spec.hive_partitioning,
+        drop_partition_columns,
+        max_open_files: spec.max_open_files,
         row_group_rows: spec.parquet.row_group_rows,
         spec_json,
         hash,
