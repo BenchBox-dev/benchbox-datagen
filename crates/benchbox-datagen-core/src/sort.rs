@@ -140,9 +140,10 @@ fn build_row_converter(
                 descending: false,
                 nulls_first: false,
             };
+            let key_bytes = (col_indices.len() * 8) as i32;
             fields.push(SortField::new_with_options(DataType::Boolean, asc));
             fields.push(SortField::new_with_options(
-                DataType::FixedSizeBinary(16),
+                DataType::FixedSizeBinary(key_bytes),
                 asc,
             ));
             Some((spec.method, col_indices))

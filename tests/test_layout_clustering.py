@@ -77,29 +77,45 @@ def test_clustering_reduces_row_group_overlap_on_lineitem(tmp_path, method):
 
 
 def test_clustering_supports_three_columns_with_strings_and_decimals(tmp_path):
-    layout = {
+    plain_layout = {"lineitem": {"parquet": {"row_group_rows": 5000}}}
+    clust_layout = {
         "lineitem": {
             "clustering": {"method": "hilbert", "columns": ["l_shipdate", "l_extendedprice", "l_shipmode"]},
+            "parquet": {"row_group_rows": 5000},
         }
     }
-    (file,) = bd.write_tables("tpch", 0.01, tmp_path, tables=["lineitem"], layout=layout)
-    table = pq.read_table(file.path)
-    assert table.num_rows == 60_175
+    (plain,) = bd.write_tables("tpch", 0.02, tmp_path / "plain", tables=["lineitem"], layout=plain_layout)
+    (clust,) = bd.write_tables("tpch", 0.02, tmp_path / "clust", tables=["lineitem"], layout=clust_layout)
+    assert clust.rows == plain.rows > 0
+    assert _sha256(clust.path) != _sha256(plain.path)
+
+    schema = pq.read_schema(plain.path)
+    for col in ("l_shipdate", "l_extendedprice", "l_shipmode"):
+        idx = schema.get_field_index(col)
+        assert _row_group_overlap(clust.path, idx) < _row_group_overlap(plain.path, idx), col
 
 
 @pytest.mark.parametrize("method", ["zorder", "hilbert"])
 def test_clustering_supports_three_columns_with_microsecond_timestamp(tmp_path, method):
-    layout = {
+    plain_layout = {"disk": {"parquet": {"row_group_rows": 250}}}
+    clust_layout = {
         "disk": {
             "clustering": {"method": method, "columns": ["time", "hostname", "reads_completed"]},
+            "parquet": {"row_group_rows": 250},
         }
     }
-    (plain,) = bd.write_tables("tsbs_devops", 0.01, tmp_path / "plain", tables=["disk"])
-    (clust,) = bd.write_tables("tsbs_devops", 0.01, tmp_path / "clust", tables=["disk"], layout=layout)
+    (plain,) = bd.write_tables("tsbs_devops", 0.01, tmp_path / "plain", tables=["disk"], layout=plain_layout)
+    (clust,) = bd.write_tables("tsbs_devops", 0.01, tmp_path / "clust", tables=["disk"], layout=clust_layout)
     assert clust.rows == plain.rows > 0
+    assert _sha256(clust.path) != _sha256(plain.path)
     meta = pq.read_metadata(clust.path).metadata
     spec = json.loads(meta[b"benchbox.layout_spec"].decode())
-    assert spec["clustering"]["bits_per_column"] == 42
+    assert spec["clustering"]["bits_per_column"] == 64
+
+    schema = pq.read_schema(plain.path)
+    for col in ("hostname", "reads_completed"):
+        idx = schema.get_field_index(col)
+        assert _row_group_overlap(clust.path, idx) < _row_group_overlap(plain.path, idx), col
 
 
 def test_clustering_rejects_unsupported_types_and_single_hilbert_column_before_output(tmp_path):
