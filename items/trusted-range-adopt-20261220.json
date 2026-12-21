@@ -5,7 +5,7 @@
     "Pilot real data-only and mixed reviews; no exempt pass or payload reading requirement. Revert declaration via review on missed code."
   ],
   "blocked_reason": "Wait for Theseus verified-patch-20261220 release.",
-  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.\n\nbenchbox-datagen #88 merged 661d2215153d35ea5c39e4abca94a03d5b7ee40a: lock and both callers on Theseus 0.3.9 (6414725b). Hosted SHIP, independent MarkerCheck SHIP (all hashes recomputed, both URLs re-hashed, permissions unchanged), review pins and range check green (6/6 gated). Offline 0.3.9 replay of #85 data-only and #77 mixed correct. Remaining: live data-only and mixed hosted review on a natural change; enable verify_first_parent_range on trusted base; parity, then remove tools/check_theseus_range.py.",
+  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.\n\nbenchbox-datagen #88 merged 661d2215153d35ea5c39e4abca94a03d5b7ee40a: lock and both callers on Theseus 0.3.9 (6414725b). Hosted SHIP, independent MarkerCheck SHIP (all hashes recomputed, both URLs re-hashed, permissions unchanged), review pins and range check green (6/6 gated). Offline 0.3.9 replay of #85 data-only and #77 mixed correct. Remaining: live data-only and mixed hosted review on a natural change; enable verify_first_parent_range on trusted base; parity, then remove tools/check_theseus_range.py.\n\nbenchbox-datagen #89 merged cb72e3393b4b5ded51c02c90dac4060fc75e7271: promotion.verify_first_parent_range enabled on trusted main. Parity run on real 0.3.8→0.3.9 data plus 14 mutated cases: Theseus refuses everything the datagen tool refuses and is stricter on lock hashes, tag commit and tip verdict text. Independent MarkerCheck SHIP with its own ungated-commit spot check; hosted SHIP from the 0.3.9 pin (first live 0.3.9 review). Duplicate removal PR in progress. Live data-only/mixed review still awaits a natural data change.",
   "description": "Use trusted base first, then remove local script and update callers with proof. Keep existing required check. External gate: Theseus verified-patch-20261220 published; no exposure before checks.",
   "sessions": [
     {
@@ -30,6 +30,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "24e632f93cc14f5894425d5c2b50f838",
+      "session_id": "b8a0fc872dcd4be2a963968fd92d434a"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:df4721f5b800381e12ec71cb",
+      "at": "2026-12-21T02:39:52Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "952a8668145d407a87642faff96b2a4f",
       "session_id": "b8a0fc872dcd4be2a963968fd92d434a"
     }
   ]
