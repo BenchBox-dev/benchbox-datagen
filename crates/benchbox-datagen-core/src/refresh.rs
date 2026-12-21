@@ -78,6 +78,7 @@ impl Sink {
             path: self.path,
             rows: self.buffer.rows(),
             bytes: self.bytes,
+            layout_hash: None,
         })
     }
 }

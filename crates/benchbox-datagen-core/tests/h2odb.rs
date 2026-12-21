@@ -41,6 +41,7 @@ fn request(
         seed,
         options: GeneratorOptions::default(),
         output_dir: dir.to_path_buf(),
+        layout: Default::default(),
     }
 }
 
