@@ -16,6 +16,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent
 CALLERS = ("review-verdict.yml", "review-gate.yml")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -24,7 +26,28 @@ REF = re.compile(r"^\s*theseus_ref:\s*(\S+)\s*$", re.MULTILINE)
 ANY_THESEUS = re.compile(r"joeharris76/theseus/\S*@", re.MULTILINE)
 COMMENTERS = re.compile(r"contains\(fromJSON\('(\[[^']*\])'\), github\.event\.comment\.user\.login\)")
 ATTESTERS = re.compile(r"^  attesters:\n((?:    - \S+\n)+)", re.MULTILINE)
-RANGE_CHECK = re.compile(r"^promotion:\n(?:  .*\n)*?  verify_first_parent_range: true[ \t]*$", re.MULTILINE)
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that refuses a repeated mapping key instead of keeping the last one, as Theseus's loader does."""
+
+    def construct_mapping(self, node, deep=False):
+        keys = [self.construct_object(key, deep=deep) for key, _ in node.value]
+        repeated = sorted({str(key) for key in keys if keys.count(key) > 1})
+        if repeated:
+            raise yaml.constructor.ConstructorError(None, None, f"duplicate keys {repeated}", node.start_mark)
+        return super().construct_mapping(node, deep=deep)
+
+
+def range_check_errors(policy_text: str) -> list[str]:
+    try:
+        policy = yaml.load(policy_text, Loader=_UniqueKeyLoader)
+    except yaml.YAMLError as error:
+        return [f"review.yml: cannot be read without ambiguity: {error}"]
+    promotion = policy.get("promotion") if isinstance(policy, dict) else None
+    if not isinstance(promotion, dict) or promotion.get("verify_first_parent_range") is not True:
+        return ["review.yml: promotion.verify_first_parent_range must be true"]
+    return []
 
 
 def check(root: Path) -> list[str]:
@@ -49,12 +72,7 @@ def check(root: Path) -> list[str]:
         if not (uses[0] == refs[0] == workflow_sha):
             errors.append(f"{name}: uses {uses[0]} / theseus_ref {refs[0]} / lock {workflow_sha} differ")
     policy_text = (root / ".github" / "review.yml").read_text(encoding="utf-8")
-    if (
-        not RANGE_CHECK.search(policy_text)
-        or len(re.findall(r"^promotion:", policy_text, re.MULTILINE)) != 1
-        or policy_text.count("verify_first_parent_range") != 1
-    ):
-        errors.append("review.yml: promotion.verify_first_parent_range must be true, once, in the one promotion block")
+    errors.extend(range_check_errors(policy_text))
     policy = ATTESTERS.search(policy_text)
     attesters = sorted(line.strip()[2:] for line in policy.group(1).splitlines()) if policy else []
     commenters = COMMENTERS.findall((root / ".github" / "workflows" / "review-verdict.yml").read_text(encoding="utf-8"))
