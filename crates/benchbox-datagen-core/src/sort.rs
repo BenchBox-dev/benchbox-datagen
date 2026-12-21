@@ -2,9 +2,10 @@ use std::cmp::{Ordering as CmpOrdering, Reverse};
 use std::collections::BinaryHeap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use arrow::array::{ArrayRef, UInt32Array};
+use arrow::array::{Array, ArrayRef, BooleanBuilder, Float32Array, Float64Array, UInt32Array};
 use arrow::compute::{SortOptions, concat_batches, take};
 use arrow::datatypes::{DataType, SchemaRef};
 use arrow::record_batch::RecordBatch;
@@ -52,10 +53,52 @@ impl Drop for SpillDir {
     }
 }
 
+fn is_float_type(dt: &DataType) -> bool {
+    matches!(dt, DataType::Float32 | DataType::Float64)
+}
+
+fn is_nan_array(col: &ArrayRef) -> Result<ArrayRef, Error> {
+    let mut builder = BooleanBuilder::with_capacity(col.len());
+    match col.data_type() {
+        DataType::Float32 => {
+            let arr = col
+                .as_any()
+                .downcast_ref::<Float32Array>()
+                .expect("Float32Array");
+            for i in 0..arr.len() {
+                if arr.is_null(i) {
+                    builder.append_null();
+                } else {
+                    builder.append_value(arr.value(i).is_nan());
+                }
+            }
+        }
+        DataType::Float64 => {
+            let arr = col
+                .as_any()
+                .downcast_ref::<Float64Array>()
+                .expect("Float64Array");
+            for i in 0..arr.len() {
+                if arr.is_null(i) {
+                    builder.append_null();
+                } else {
+                    builder.append_value(arr.value(i).is_nan());
+                }
+            }
+        }
+        other => {
+            return Err(Error::Encode(format!(
+                "expected float array for NaN check, got {other}"
+            )));
+        }
+    }
+    Ok(Arc::new(builder.finish()))
+}
+
 fn build_row_converter(
     schema: &SchemaRef,
     sort_keys: &[SortKey],
-) -> Result<(RowConverter, Vec<usize>), Error> {
+) -> Result<(RowConverter, Vec<(usize, bool)>), Error> {
     let mut fields = Vec::with_capacity(sort_keys.len());
     let mut indices = Vec::with_capacity(sort_keys.len());
     for key in sort_keys {
@@ -63,35 +106,51 @@ fn build_row_converter(
             Error::InvalidLayout(format!("sort column {:?} not in schema: {e}", key.column))
         })?;
         let data_type = schema.field(idx).data_type().clone();
+        let nulls_first = key.nulls == NullOrder::First;
+        let is_float = is_float_type(&data_type);
+        if is_float {
+            fields.push(SortField::new_with_options(
+                DataType::Boolean,
+                SortOptions {
+                    descending: false,
+                    nulls_first,
+                },
+            ));
+        }
         let options = SortOptions {
             descending: key.direction == SortDirection::Desc,
-            nulls_first: key.nulls == NullOrder::First,
+            nulls_first,
         };
         fields.push(SortField::new_with_options(data_type, options));
-        indices.push(idx);
+        indices.push((idx, is_float));
     }
     let converter = RowConverter::new(fields)
         .map_err(|e| Error::Encode(format!("failed to initialize sort key converter: {e}")))?;
     Ok((converter, indices))
 }
 
-fn key_columns(batch: &RecordBatch, key_indices: &[usize]) -> Vec<ArrayRef> {
-    key_indices
-        .iter()
-        .map(|&idx| batch.column(idx).clone())
-        .collect()
+fn key_columns(batch: &RecordBatch, key_indices: &[(usize, bool)]) -> Result<Vec<ArrayRef>, Error> {
+    let mut cols = Vec::with_capacity(key_indices.len());
+    for &(idx, is_float) in key_indices {
+        let col = batch.column(idx);
+        if is_float {
+            cols.push(is_nan_array(col)?);
+        }
+        cols.push(col.clone());
+    }
+    Ok(cols)
 }
 
 fn sort_batch(
     batch: &RecordBatch,
     converter: &RowConverter,
-    key_indices: &[usize],
+    key_indices: &[(usize, bool)],
 ) -> Result<RecordBatch, Error> {
     let n = batch.num_rows();
     if n <= 1 {
         return Ok(batch.clone());
     }
-    let cols = key_columns(batch, key_indices);
+    let cols = key_columns(batch, key_indices)?;
     let rows = converter
         .convert_columns(&cols)
         .map_err(|e| Error::Encode(format!("failed to encode sort keys: {e}")))?;
@@ -192,7 +251,7 @@ impl RunCursor {
     fn open(
         path: &Path,
         converter: &RowConverter,
-        key_indices: &[usize],
+        key_indices: &[(usize, bool)],
         batch_size: usize,
     ) -> Result<Self, Error> {
         let file =
@@ -215,7 +274,7 @@ impl RunCursor {
     fn load_next_batch(
         &mut self,
         converter: &RowConverter,
-        key_indices: &[usize],
+        key_indices: &[(usize, bool)],
     ) -> Result<bool, Error> {
         self.batch = None;
         self.rows = None;
@@ -226,7 +285,7 @@ impl RunCursor {
             if batch.num_rows() == 0 {
                 continue;
             }
-            let cols = key_columns(&batch, key_indices);
+            let cols = key_columns(&batch, key_indices)?;
             let rows = converter
                 .convert_columns(&cols)
                 .map_err(|e| Error::Encode(format!("failed to encode merge keys: {e}")))?;
@@ -247,7 +306,7 @@ impl RunCursor {
         run_idx: usize,
         max_rows: usize,
         converter: &RowConverter,
-        key_indices: &[usize],
+        key_indices: &[(usize, bool)],
     ) -> Result<(RecordBatch, Option<OwnedRow>), Error> {
         let batch = self
             .batch
@@ -292,7 +351,7 @@ fn merge_runs<F>(
     run_paths: &[PathBuf],
     schema: &SchemaRef,
     converter: &RowConverter,
-    key_indices: &[usize],
+    key_indices: &[(usize, bool)],
     cancel: &AtomicBool,
     mut sink: F,
 ) -> Result<u64, Error>
@@ -556,6 +615,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn float_nan_follows_finite_values_and_precedes_nulls_in_both_directions() {
+        use arrow::array::{Float64Array, Int64Array};
+        use arrow::datatypes::{Field, Schema};
+
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("val", DataType::Float64, true),
+            Field::new("id", DataType::Int64, false),
+        ]));
+        let batch = RecordBatch::try_new(
+            schema.clone(),
+            vec![
+                Arc::new(Float64Array::from(vec![
+                    Some(f64::NAN),
+                    None,
+                    Some(-1.5),
+                    Some(f64::INFINITY),
+                    Some(2.0),
+                    Some(f64::NEG_INFINITY),
+                    Some(f64::NAN),
+                ])),
+                Arc::new(Int64Array::from(vec![0, 1, 2, 3, 4, 5, 6])),
+            ],
+        )
+        .unwrap();
+
+        for (direction, expected_ids) in [
+            (SortDirection::Asc, vec![5, 2, 4, 3, 0, 6, 1]),
+            (SortDirection::Desc, vec![3, 4, 2, 5, 0, 6, 1]),
+        ] {
+            let keys = [SortKey {
+                column: "val".to_owned(),
+                direction,
+                nulls: NullOrder::Last,
+            }];
+            let (converter, key_indices) = build_row_converter(&schema, &keys).unwrap();
+            let sorted = sort_batch(&batch, &converter, &key_indices).unwrap();
+            let ids = sorted
+                .column(1)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap()
+                .values()
+                .to_vec();
+            assert_eq!(ids, expected_ids, "direction={direction:?}");
+        }
+    }
+
+    #[test]
     fn external_merge_sort_spills_merges_and_cleans_up() {
         let dir = tempfile::tempdir().unwrap();
         let cancel = AtomicBool::new(false);
@@ -644,8 +751,9 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert_eq!(total, 19);
-        assert_eq!(ids.len(), 19);
+        let expected = crate::vector_search_vectors(0.02, dimensions).unwrap();
+        assert_eq!(total, expected);
+        assert_eq!(ids.len() as u64, expected);
         assert!(ids.windows(2).all(|pair| pair[1] == pair[0] + 1));
     }
 

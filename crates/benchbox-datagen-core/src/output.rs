@@ -12,14 +12,15 @@ use std::thread;
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_writers::{
     Compression, Error as WriterError, IncrementalParquetWriter, LAYOUT_HASH_KEY, LAYOUT_SPEC_KEY,
-    ParquetTableWriter, SortingColumn, TextCodec, TextCompression, TextEncoder,
+    ParquetTableWriter, ROW_GROUP_ROWS_KEY, SortingColumn, TextCodec, TextCompression, TextEncoder,
+    effective_row_group_rows,
 };
 use parquet::errors::ParquetError;
 
 use crate::generate;
 use crate::layout::{
-    LayoutSpec, NormalizedTableLayout, SortKey, is_generation_order, parquet_sorting_columns,
-    validate_layout,
+    LayoutSpec, NormalizedTableLayout, PartitionTransform, SortKey, is_generation_order,
+    parquet_sorting_columns, validate_layout,
 };
 use crate::sort::{SortConfig, sort_table_into};
 use crate::synthetic;
@@ -278,10 +279,25 @@ fn write_with(
         &request.options,
         &request.layout,
     )?;
+    if selection.is_some() && !layouts.is_empty() {
+        return Err(Error::InvalidLayout(
+            "organized layout cannot be combined with part selection; independent parts cannot guarantee global order".to_owned(),
+        ));
+    }
     for (name, spec) in &request.layout.tables {
-        if spec.clustering.is_some() || !spec.partition_by.is_empty() || !spec.parquet.is_empty() {
+        let unsupported_parquet = spec.parquet.data_page_size_bytes.is_some()
+            || spec.parquet.statistics.is_some()
+            || spec.parquet.page_index.is_some()
+            || !spec.parquet.bloom_filters.is_empty()
+            || !spec.parquet.column_encodings.is_empty()
+            || !spec.parquet.dictionary_columns.is_empty();
+        let unsupported_partition = spec
+            .partition_by
+            .iter()
+            .any(|p| p.transform != PartitionTransform::Identity);
+        if spec.clustering.is_some() || unsupported_partition || unsupported_parquet {
             return Err(Error::InvalidLayout(format!(
-                "only sorting is supported when writing table {name:?}"
+                "only sorting, identity partition_by prefix, and parquet.row_group_rows are supported when writing table {name:?}"
             )));
         }
     }
@@ -306,23 +322,27 @@ fn write_with(
         dir: &request.output_dir,
         created: Mutex::new(Vec::new()),
     };
-    if selection.is_some() && !layouts.is_empty() {
-        return Err(Error::InvalidLayout(
-            "organized layout cannot be combined with part selection; independent parts cannot guarantee global order".to_owned(),
-        ));
-    }
     let mut stats = Vec::new();
     let outcome = (|| {
         for table in tables {
             let split = request.parts > 1
                 && generate::splittable(request.benchmark, table, request.scale_factor);
-            let sort_keys = layouts
+            let effective_sort = layouts
                 .get(table)
-                .map(|layout| layout.sort.as_slice())
-                .unwrap_or(&[]);
-            if !sort_keys.is_empty() && !is_generation_order(request.benchmark, table, sort_keys) {
+                .map(NormalizedTableLayout::effective_sort)
+                .unwrap_or_default();
+            let row_group_rows = layouts.get(table).and_then(|layout| layout.row_group_rows);
+            let needs_sort = !effective_sort.is_empty()
+                && !is_generation_order(request.benchmark, table, &effective_sort);
+            if needs_sort || (row_group_rows.is_some() && request.format == Format::Parquet) {
                 let output_parts = if split { request.parts } else { 1 };
-                job.write_sorted(table, output_parts, sort_keys, &mut stats)?;
+                job.write_sorted(
+                    table,
+                    output_parts,
+                    &effective_sort,
+                    row_group_rows,
+                    &mut stats,
+                )?;
             } else if split {
                 let all: Vec<i32>;
                 let wanted = match selection {
@@ -430,11 +450,19 @@ impl TableJob<'_> {
         )
     }
 
-    fn layout_metadata(&self, table: &str) -> Vec<(String, String)> {
+    fn layout_metadata(
+        &self,
+        table: &str,
+        schema: &arrow::datatypes::SchemaRef,
+    ) -> Vec<(String, String)> {
         match self.layouts.get(table) {
             Some(layout) => vec![
                 (LAYOUT_SPEC_KEY.to_owned(), layout.spec_json.clone()),
                 (LAYOUT_HASH_KEY.to_owned(), layout.hash.clone()),
+                (
+                    ROW_GROUP_ROWS_KEY.to_owned(),
+                    effective_row_group_rows(schema, layout.row_group_rows).to_string(),
+                ),
             ],
             None => Vec::new(),
         }
@@ -447,7 +475,7 @@ impl TableJob<'_> {
     ) -> Option<Vec<SortingColumn>> {
         self.layouts
             .get(table)
-            .and_then(|layout| parquet_sorting_columns(schema, &layout.sort))
+            .and_then(|layout| parquet_sorting_columns(schema, &layout.effective_sort()))
     }
 
     fn write_sorted(
@@ -455,6 +483,7 @@ impl TableJob<'_> {
         table: &'static str,
         parts: i32,
         sort_keys: &[SortKey],
+        row_group_rows: Option<usize>,
         stats: &mut Vec<FileStats>,
     ) -> Result<(), Error> {
         let schema = generate::schema(self.benchmark, table, self.options);
@@ -493,7 +522,7 @@ impl TableJob<'_> {
         if self.format == Format::Tbl {
             synthetic::delimited::check(&schema).map_err(|e| io_error(self.dir, e))?;
         }
-        let extra_metadata = self.layout_metadata(table);
+        let extra_metadata = self.layout_metadata(table, &schema);
         let sorting = self.sorting_columns(table, &schema);
 
         let open_part = |part: i32| -> Result<(PathBuf, PartSink<'_>), Error> {
@@ -508,12 +537,13 @@ impl TableJob<'_> {
             let file = self.create(&path)?;
             let sink = match self.format {
                 Format::Parquet => PartSink::Parquet(Box::new(
-                    IncrementalParquetWriter::with_options(
+                    IncrementalParquetWriter::with_options_and_row_group_rows(
                         BufWriter::new(file),
                         schema.clone(),
                         self.compression,
                         &extra_metadata,
                         sorting.clone(),
+                        row_group_rows,
                     )
                     .map_err(|e| writer_error(&path, e))?,
                 )),
@@ -672,7 +702,7 @@ impl TableJob<'_> {
                         inner: BufWriter::new(file),
                         cancel: self.cancel,
                     };
-                    let extra_metadata = self.layout_metadata(table);
+                    let extra_metadata = self.layout_metadata(table, &reader.schema_ref());
                     let sorting = self.sorting_columns(table, &reader.schema_ref());
                     let mut writer = IncrementalParquetWriter::with_options(
                         sink,
@@ -694,7 +724,7 @@ impl TableJob<'_> {
                     sink.flush().map_err(|e| io_error(path, e))?;
                     return Ok(rows);
                 }
-                let extra_metadata = self.layout_metadata(table);
+                let extra_metadata = self.layout_metadata(table, &reader.schema_ref());
                 let sorting = self.sorting_columns(table, &reader.schema_ref());
                 let mut writer = ParquetTableWriter::with_options(
                     BufWriter::new(file),
@@ -797,7 +827,7 @@ impl TableJob<'_> {
                     (workers, window, self.buffered)
                 };
                 let schema = generate::schema(self.benchmark, table, self.options);
-                let extra_metadata = self.layout_metadata(table);
+                let extra_metadata = self.layout_metadata(table, &schema);
                 let sorting = self.sorting_columns(table, &schema);
                 let mut writer = ParquetTableWriter::with_options(
                     BufWriter::new(file),

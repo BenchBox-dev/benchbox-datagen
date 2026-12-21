@@ -296,8 +296,32 @@ impl LayoutSpec {
 pub struct NormalizedTableLayout {
     pub table: &'static str,
     pub sort: Vec<SortKey>,
+    pub partition_by: Vec<PartitionKey>,
+    pub row_group_rows: Option<usize>,
     pub spec_json: String,
     pub hash: String,
+}
+
+impl NormalizedTableLayout {
+    pub fn effective_sort(&self) -> Vec<SortKey> {
+        let mut keys = Vec::with_capacity(self.partition_by.len() + self.sort.len());
+        let mut seen = BTreeSet::new();
+        for part in &self.partition_by {
+            if part.transform == PartitionTransform::Identity && seen.insert(part.column.as_str()) {
+                keys.push(SortKey {
+                    column: part.column.clone(),
+                    direction: SortDirection::Asc,
+                    nulls: NullOrder::Last,
+                });
+            }
+        }
+        for key in &self.sort {
+            if seen.insert(key.column.as_str()) {
+                keys.push(key.clone());
+            }
+        }
+        keys
+    }
 }
 
 pub(crate) fn is_generation_order(benchmark: Benchmark, table: &str, sort: &[SortKey]) -> bool {
@@ -380,6 +404,7 @@ fn normalize_table_layout(
     let mut root = Map::new();
     root.insert("version".to_owned(), Value::from(1));
     let mut normalized_sort = Vec::with_capacity(spec.sort.len());
+    let mut normalized_partition = Vec::with_capacity(spec.partition_by.len());
 
     if !spec.sort.is_empty() {
         let mut seen = BTreeSet::new();
@@ -470,6 +495,10 @@ fn normalize_table_layout(
                     "duplicate partition column {canonical:?} for table {table:?}"
                 )));
             }
+            normalized_partition.push(PartitionKey {
+                column: canonical.to_owned(),
+                transform: key.transform,
+            });
             let mut entry = Map::new();
             entry.insert("column".to_owned(), Value::String(canonical.to_owned()));
             entry.insert("transform".to_owned(), key.transform.to_json());
@@ -566,6 +595,8 @@ fn normalize_table_layout(
     Ok(NormalizedTableLayout {
         table,
         sort: normalized_sort,
+        partition_by: normalized_partition,
+        row_group_rows: spec.parquet.row_group_rows,
         spec_json,
         hash,
     })

@@ -148,12 +148,58 @@ def test_partsupp_supplier_wraparound_requires_a_real_secondary_sort(tmp_path):
 
 @pytest.mark.parametrize("option", [
     {"sort": ["embedding"]},
-    {"partition_by": ["category"]},
+    {"partition_by": [{"column": "category", "transform": "bucket(4)"}]},
     {"clustering": {"method": "zorder", "columns": ["id", "category"]}},
-    {"parquet": {"row_group_rows": 10}},
+    {"parquet": {"bloom_filters": ["id"]}},
 ])
 def test_unimplemented_layout_is_rejected_before_publication(tmp_path, option):
     output = tmp_path / "data"
     with pytest.raises(ValueError):
         bd.write_tables("vector_search", 0.01, output, tables=["vectors"], layout={"vectors": option})
     assert not output.exists()
+
+
+def test_part_selection_is_refused_with_organized_layout(tmp_path):
+    output = tmp_path / "data"
+    layout = {"orders": {"sort": ["o_orderdate"]}}
+    with pytest.raises(ValueError, match="part selection"):
+        bd.write_tables("tpch", 0.01, output, parts=2, part=1, tables=["orders"], layout=layout)
+    assert not output.exists()
+
+
+def test_partition_by_identity_orders_as_ascending_prefix_ahead_of_sort(tmp_path):
+    layout = {
+        "lineitem": {
+            "partition_by": ["l_returnflag"],
+            "sort": [
+                {"column": "l_shipdate", "direction": "asc"},
+                {"column": "l_orderkey", "direction": "desc"},
+            ],
+        }
+    }
+    (file,) = bd.write_tables("tpch", 0.01, tmp_path, tables=["lineitem"], layout=layout)
+    table = pq.read_table(file.path)
+    tuples = [
+        (flag, date, -key)
+        for flag, date, key in zip(
+            table["l_returnflag"].to_pylist(),
+            table["l_shipdate"].to_pylist(),
+            table["l_orderkey"].to_pylist(),
+            strict=True,
+        )
+    ]
+    assert tuples == sorted(tuples)
+
+
+def test_parquet_row_group_rows_override_applies_and_records_metadata(tmp_path):
+    layout = {
+        "orders": {
+            "sort": ["o_orderdate"],
+            "parquet": {"row_group_rows": 4000},
+        }
+    }
+    (file,) = bd.write_tables("tpch", 0.01, tmp_path, tables=["orders"], layout=layout)
+    meta = pq.read_metadata(file.path)
+    sizes = [meta.row_group(i).num_rows for i in range(meta.num_row_groups)]
+    assert sizes == [4000, 4000, 4000, 3000]
+    assert meta.metadata[b"benchbox.parquet_row_group_rows"] == b"4000"

@@ -27,13 +27,11 @@ use parquet::file::writer::SerializedFileWriter;
 
 pub const ROW_GROUP_ROWS: usize = 122_880;
 pub const PARQUET_WRITER_KEY: &str = "benchbox.parquet_writer";
-<<<<<<< HEAD
+pub const ROW_GROUP_ROWS_KEY: &str = "benchbox.parquet_row_group_rows";
 pub const ROW_GROUP_BYTES_KEY: &str = "benchbox.parquet_row_group_bytes";
 const VECTOR_ROW_GROUP_BYTES: usize = 128 << 20;
-=======
 pub const LAYOUT_SPEC_KEY: &str = "benchbox.layout_spec";
 pub const LAYOUT_HASH_KEY: &str = "benchbox.layout_hash";
->>>>>>> 39bdfe8 (Add deterministic bounded-memory sorted output and layout spec)
 
 /// Identity recorded in every Parquet file. It carries only the major version,
 /// so Parquet bytes change only when generation changes, not on every release.
@@ -250,11 +248,30 @@ fn properties_with_rows(
         .set_created_by(parquet_writer_identity())
         .set_key_value_metadata(Some(metadata));
     if let Some(columns) = sorting_columns {
-        builder = builder
-            .set_sorting_columns(Some(columns))
-            .set_max_row_group_bytes(Some(64 * 1024 * 1024));
+        builder = builder.set_sorting_columns(Some(columns));
     }
     builder.build()
+}
+
+pub fn effective_row_group_rows(schema: &SchemaRef, row_group_rows: Option<usize>) -> usize {
+    if let Some(rows) = row_group_rows {
+        return rows.max(1);
+    }
+    let vector_bytes: usize = schema
+        .fields()
+        .iter()
+        .filter_map(|field| match field.data_type() {
+            DataType::FixedSizeList(item, width) if item.data_type() == &DataType::Float32 => {
+                Some(*width as usize * size_of::<f32>())
+            }
+            _ => None,
+        })
+        .sum();
+    if vector_bytes == 0 {
+        ROW_GROUP_ROWS
+    } else {
+        (VECTOR_ROW_GROUP_BYTES / (vector_bytes + 128)).clamp(1, ROW_GROUP_ROWS)
+    }
 }
 
 /// Streams batches through one Arrow writer. Fixed-width float vectors use a lower row ceiling
@@ -286,21 +303,25 @@ impl<W: Write + Send> IncrementalParquetWriter<W> {
         extra_metadata: &[(String, String)],
         sorting_columns: Option<Vec<SortingColumn>>,
     ) -> Result<Self, Error> {
-        let vector_bytes: usize = schema
-            .fields()
-            .iter()
-            .filter_map(|field| match field.data_type() {
-                DataType::FixedSizeList(item, width) if item.data_type() == &DataType::Float32 => {
-                    Some(*width as usize * size_of::<f32>())
-                }
-                _ => None,
-            })
-            .sum();
-        let max_rows = if vector_bytes == 0 {
-            ROW_GROUP_ROWS
-        } else {
-            (VECTOR_ROW_GROUP_BYTES / (vector_bytes + 128)).clamp(1, ROW_GROUP_ROWS)
-        };
+        Self::with_options_and_row_group_rows(
+            sink,
+            schema,
+            compression,
+            extra_metadata,
+            sorting_columns,
+            None,
+        )
+    }
+
+    pub fn with_options_and_row_group_rows(
+        sink: W,
+        schema: SchemaRef,
+        compression: Compression,
+        extra_metadata: &[(String, String)],
+        sorting_columns: Option<Vec<SortingColumn>>,
+        row_group_rows: Option<usize>,
+    ) -> Result<Self, Error> {
+        let max_rows = effective_row_group_rows(&schema, row_group_rows);
         Ok(Self {
             writer: ArrowWriter::try_new(
                 sink,
