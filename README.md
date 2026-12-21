@@ -61,6 +61,19 @@ Scale factors are workload-specific: the same number does not imply the same num
 - <a name="tpc-ds-refresh-sets"></a>[Generate refresh sets](https://benchbox.dev/docs/datagen/reference/refresh-sets.html) and
   <a name="differences-from-c-dsqgen"></a>[check differences from the reference tools](https://benchbox.dev/docs/datagen/reference/compatibility.html).
 
+## Upstream acknowledgements
+
+Our TPC-H and TPC-DS generators build on the Apache-2.0 crates from
+[datafusion-contrib/tpcgen-rs](https://github.com/datafusion-contrib/tpcgen-rs).
+Thank you to clflushopt, Andrew Lamb, Kevin Liu and all the project’s contributors.
+
+We submit fixes and improvements to `tpcgen-rs` rather than let our fork diverge.
+We keep [local patches](https://github.com/BenchBox-dev/benchbox-datagen/blob/main/docs/upstream-patches.md)
+small, pin them to specific commits and remove them once an upstream release includes the change.
+Examples include our [TPC-DS scaling override](https://github.com/datafusion-contrib/tpcgen-rs/pull/677),
+[TPC-H fix for duplicate suppliers at fractional scales](https://github.com/datafusion-contrib/tpcgen-rs/pull/679) and
+[proposal for TPC-DS refresh sets](https://github.com/datafusion-contrib/tpcgen-rs/issues/678).
+
 ## Contributing
 
 <a name="development"></a>See [Contributing](https://github.com/BenchBox-dev/benchbox-datagen/blob/main/CONTRIBUTING.md) for development setup,
