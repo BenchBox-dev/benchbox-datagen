@@ -4,7 +4,11 @@
     "Demonstrate parity on ungated history, changed trees, missing identity and ordinary changes before removing copy; guard against candidate tampering.",
     "Pilot real data-only and mixed reviews; no exempt pass or payload reading requirement. Revert declaration via review on missed code."
   ],
-  "blocked_reason": "Wait for Theseus verified-patch-20261220 release.",
+  "acceptance_met": [
+    "Verify current lock, wheel, range, exact caller pins, permissions and independent gate before migration.",
+    "Demonstrate parity on ungated history, changed trees, missing identity and ordinary changes before removing copy; guard against candidate tampering."
+  ],
+  "blocked_reason": "0.3.9 adoption and range consolidation merged in #88–#90. Wait for natural, main-targeted data-only and mixed PRs to verify hosted review scope; no artificial production changes or draft dispatch.",
   "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.\n\nbenchbox-datagen #88 merged 661d2215153d35ea5c39e4abca94a03d5b7ee40a: lock and both callers on Theseus 0.3.9 (6414725b). Hosted SHIP, independent MarkerCheck SHIP (all hashes recomputed, both URLs re-hashed, permissions unchanged), review pins and range check green (6/6 gated). Offline 0.3.9 replay of #85 data-only and #77 mixed correct. Remaining: live data-only and mixed hosted review on a natural change; enable verify_first_parent_range on trusted base; parity, then remove tools/check_theseus_range.py.\n\nbenchbox-datagen #89 merged cb72e3393b4b5ded51c02c90dac4060fc75e7271: promotion.verify_first_parent_range enabled on trusted main. Parity run on real 0.3.8→0.3.9 data plus 14 mutated cases: Theseus refuses everything the datagen tool refuses and is stricter on lock hashes, tag commit and tip verdict text. Independent MarkerCheck SHIP with its own ungated-commit spot check; hosted SHIP from the 0.3.9 pin (first live 0.3.9 review). Duplicate removal PR in progress. Live data-only/mixed review still awaits a natural data change.\n\nbenchbox-datagen #90 merged dd1fe24f594b245b47cfacef4144772a159d5d55: duplicate tools/check_theseus_range.py removed. Hosted review found the flag unpinned (D1, D2); fixed by parsing review.yml with a duplicate-key-rejecting loader in check_review_pins.py (hash-pinned pyyaml 6.0.5 in a throwaway venv; requirements file is a gate path). 11 bypass variants fail, real policy passes, review-pins green on the runner. Independent MarkerCheck SHIP at each head. Acceptance 1 and 2 met. Remaining: acceptance 3, a live hosted review of a natural data-only and a mixed change; no artificial production edit. Offline 0.3.9 replay of #85 and #77 already passed.",
   "description": "Use trusted base first, then remove local script and update callers with proof. Keep existing required check. External gate: Theseus verified-patch-20261220 published; no exposure before checks.",
   "sessions": [
@@ -46,6 +50,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "c8ecfe258cb44427bea6fe46f6f8578f",
+      "session_id": "b8a0fc872dcd4be2a963968fd92d434a"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:df4721f5b800381e12ec71cb",
+      "at": "2026-12-21T04:46:27Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "4278aebe71a04324bcb28310ac5ae32b",
       "session_id": "b8a0fc872dcd4be2a963968fd92d434a"
     }
   ]
