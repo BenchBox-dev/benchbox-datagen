@@ -1,0 +1,19 @@
+{
+  "acceptance": [
+    "Release PR merged with CI green, review SHIP and output-contract-guard passing against the recorded 0.4.6 manifests (no existing case digest changed; only layout cases added).",
+    "Tag v0.4.7 pushed; wheels run publishes nine files; their SHA-256 recorded here. Released-wheel TPC-DI check passes on all 8 platforms (rerun only a job that failed on PyPI mirror lag).",
+    "0.4.7 manifests recorded with tools/output_contracts.py --record in a merged PR, so the next release has a baseline. BenchBox native-organized-wheel is told the version and hashes."
+  ],
+  "context": "Consumer: BenchBox native-organized-wheel. 0.4.5 and 0.4.6 each missed one post-release step (manifest recording; mirror-lag rerun); the third criterion exists for that.",
+  "description": "## Problem\nBenchBox organized generation needs write_tables(layout=) from a published wheel. The layout features (layout-sorted-output, layout-zorder-hilbert-clustering) are not released.\n\n## Outcome\n0.4.7 on PyPI with nine files, default output unchanged, and the release's manifests recorded.\n\n## Decision gates\n- The owner authorized this compatible release on 2026-12-20 (BenchBox native-organized-bounded-defaults decision). A changed or removed existing contract case digest makes it a minor release: stop and ask.\n- Do not tag while another release is in progress.\n\n## Guardrails\nRelease PR bumps version, lock and licence list only; tag after merge; no force push; no stand-in review unless the owner names the head.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-21T00:47:53Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "539962b3be6b461ca0ce999e7256210e",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    }
+  ]
+}

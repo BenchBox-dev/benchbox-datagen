@@ -181,6 +181,15 @@
       "status": "done",
       "title": "Release benchbox-datagen 0.4.6 with part selection and boundary cases"
     },
+    "release-0-4-7": {
+      "claim": null,
+      "needs": [
+        "ordered-native-batches"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Release 0.4.7 with sorted and clustered layout output"
+    },
     "released-plain-tpc-wall-budgets": {
       "claim": null,
       "needs": [
