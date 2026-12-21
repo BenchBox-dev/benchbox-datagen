@@ -7,9 +7,10 @@
     "For TPC-H, TPC-DS, SSB and each synthetic at SF 0.01, sorted output equals the unsorted rows sorted by the keys (tests, both formats).",
     "Generation-order keys produce bytes identical to unsorted output plus sorting metadata (test).",
     "Output is identical across 1, 4 and default threads (test); spill files are gone after success, error and cancellation (tests).",
-    "Released-wheel N=3 on quiet macOS arm64 and hosted Linux x86_64 for TPC-H and TPC-DS SF 1 and SF 10 sorted Parquet meets owner-approved rows.",
     "Rebased on current main (part selection #83, output contracts #77): no released output-contract case digest changes (output-contract-guard passes), and an organized layout is refused together with part= selection, because independent parts cannot promise global order.",
-    "Ordering matches the BenchBox layout contract (BenchBox ADR, native layout contract): ascending partition prefix first, nulls last, NaN after finite values and before nulls, source position as the final tie-break; Parquet file names, sizes and SHA-256 are identical across threads, input batch sizes and forced-spill settings (tests)."
+    "Ordering matches the BenchBox layout contract (BenchBox ADR, native layout contract): ascending partition prefix first, nulls last, NaN after finite values and before nulls, source position as the final tie-break; Parquet file names, sizes and SHA-256 are identical across threads, input batch sizes and forced-spill settings (tests).",
+    "Sorted Parquet uses the plain writer's row-group rule (122,880 rows with the wide-row byte cap) and accepts a row-group-rows override in the layout spec; the effective value is in the file metadata (test).",
+    "Two-host released-wheel measurement is covered by BenchBox native-organized-certified-evidence, not repeated here; this item needs only CI-scale bounds (forced spill, wide vectors) before merge."
   ],
   "context": "Draft #67 rebased on #66 b52aa4734c; head 1936a17cc7. cargo fmt, Clippy for core and writers including tests, 26 focused Rust tests and 34 Python tests passed. Complete SF0.01 rows and text bytes checked for both TPC families and all 11 synthetics, plus TPC-H partsupp SF0.0102 multipart and forced spill including 131072-wide vectors. Pending parent review, CI, release and actual wheel measurements.\n\nRust CI on 1936a17 caught two TPC-H Skew text golden mismatches. 7c3edbe077 scopes integer quantity formatting to native TPC writers; no golden changes. cargo fmt passed, CI requested again.\n\n 2026-12-15 fold_and_defer: absorbs #66 (spec, validation, identity of applied layouts). Deferred until after the migration-critical work; not a retirement blocker.\n\n2026-12-20: resumed. The owner asked for organized generation to be delivered in the library (ordering in Rust, no Python sorting) and authorized the next compatible release once checks and review pass; this ends the 2026-12-15 deferral. State: PR #67 is a draft at 7c3edbe077 and conflicts with main; worktree ~/Developer/worktrees/benchbox-datagen.wt-layout-sorted-output. BenchBox consumer items: native-organized-engine-selection (qualifies this PR first), native-organized-stream-writer, native-organized-wheel. Guardrails: an absent layout must leave every default byte unchanged; stop and ask if a default digest moves.",
   "decisions": [
@@ -71,6 +72,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "658fbb4db1b64fbd81ade4d72fd0eea2",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-21T00:47:58Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "93739cc8614549f09779e933e7066b5f",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
