@@ -87,6 +87,21 @@ def test_clustering_supports_three_columns_with_strings_and_decimals(tmp_path):
     assert table.num_rows == 60_175
 
 
+@pytest.mark.parametrize("method", ["zorder", "hilbert"])
+def test_clustering_supports_three_columns_with_microsecond_timestamp(tmp_path, method):
+    layout = {
+        "disk": {
+            "clustering": {"method": method, "columns": ["time", "hostname", "reads_completed"]},
+        }
+    }
+    (plain,) = bd.write_tables("tsbs_devops", 0.01, tmp_path / "plain", tables=["disk"])
+    (clust,) = bd.write_tables("tsbs_devops", 0.01, tmp_path / "clust", tables=["disk"], layout=layout)
+    assert clust.rows == plain.rows > 0
+    meta = pq.read_metadata(clust.path).metadata
+    spec = json.loads(meta[b"benchbox.layout_spec"].decode())
+    assert spec["clustering"]["bits_per_column"] == 42
+
+
 def test_clustering_rejects_unsupported_types_and_single_hilbert_column_before_output(tmp_path):
     out_a = tmp_path / "a"
     with pytest.raises(ValueError, match="unsupported type"):

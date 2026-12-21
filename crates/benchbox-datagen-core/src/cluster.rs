@@ -77,36 +77,33 @@ pub(crate) fn bits_per_dimension(dims: usize) -> u32 {
     (128 / dims.max(1)).min(64) as u32
 }
 
-fn encode_signed(value: i128, bits: u32, col_name: &str) -> Result<u64, Error> {
-    if bits == 64 {
-        let v = i64::try_from(value).map_err(|_| {
-            Error::InvalidLayout(format!(
-                "clustering value {value} in column {col_name:?} exceeds 64-bit signed domain"
-            ))
-        })?;
-        return Ok((v as u64) ^ (1_u64 << 63));
+fn encode_signed_domain(value: i128, type_bits: u32, target_bits: u32) -> u64 {
+    debug_assert!((1..=128).contains(&type_bits));
+    debug_assert!((1..=64).contains(&target_bits));
+    if target_bits == 64 && type_bits <= 64 {
+        return (value as i64 as u64) ^ (1_u64 << 63);
     }
-    let min_val = -(1_i128 << (bits - 1));
-    let max_val = (1_i128 << (bits - 1)) - 1;
-    if value < min_val || value > max_val {
-        return Err(Error::InvalidLayout(format!(
-            "clustering value {value} in column {col_name:?} is outside [{min_val}, {max_val}] for {bits}-bit key width"
-        )));
+    let ordered = if type_bits == 128 {
+        (value as u128) ^ (1_u128 << 127)
+    } else {
+        let mask = (1_u128 << type_bits) - 1;
+        ((value as u128) ^ (1_u128 << (type_bits - 1))) & mask
+    };
+    if target_bits >= type_bits {
+        ordered as u64
+    } else {
+        (ordered >> (type_bits - target_bits)) as u64
     }
-    Ok((value - min_val) as u64)
 }
 
-fn encode_unsigned(value: u64, bits: u32, col_name: &str) -> Result<u64, Error> {
-    if bits == 64 {
-        return Ok(value);
+fn encode_unsigned_domain(value: u64, type_bits: u32, target_bits: u32) -> u64 {
+    debug_assert!((1..=64).contains(&type_bits));
+    debug_assert!((1..=64).contains(&target_bits));
+    if target_bits >= type_bits {
+        value
+    } else {
+        value >> (type_bits - target_bits)
     }
-    let limit = 1_u64 << bits;
-    if value >= limit {
-        return Err(Error::InvalidLayout(format!(
-            "clustering value {value} in column {col_name:?} is outside [0, {limit}) for {bits}-bit key width"
-        )));
-    }
-    Ok(value)
 }
 
 fn encode_utf8_prefix(s: &str, bits: u32) -> u64 {
@@ -138,112 +135,112 @@ fn extract_ordered_coord(
                 .expect("BooleanArray")
                 .value(row),
         ),
-        DataType::Int8 => encode_signed(
+        DataType::Int8 => encode_signed_domain(
             i128::from(
                 col.as_any()
                     .downcast_ref::<Int8Array>()
                     .expect("Int8Array")
                     .value(row),
             ),
+            8,
             bits,
-            col_name,
-        )?,
-        DataType::Int16 => encode_signed(
+        ),
+        DataType::Int16 => encode_signed_domain(
             i128::from(
                 col.as_any()
                     .downcast_ref::<Int16Array>()
                     .expect("Int16Array")
                     .value(row),
             ),
+            16,
             bits,
-            col_name,
-        )?,
-        DataType::Int32 => encode_signed(
+        ),
+        DataType::Int32 => encode_signed_domain(
             i128::from(
                 col.as_any()
                     .downcast_ref::<Int32Array>()
                     .expect("Int32Array")
                     .value(row),
             ),
+            32,
             bits,
-            col_name,
-        )?,
-        DataType::Int64 => encode_signed(
+        ),
+        DataType::Int64 => encode_signed_domain(
             i128::from(
                 col.as_any()
                     .downcast_ref::<Int64Array>()
                     .expect("Int64Array")
                     .value(row),
             ),
+            64,
             bits,
-            col_name,
-        )?,
-        DataType::UInt8 => encode_unsigned(
+        ),
+        DataType::UInt8 => encode_unsigned_domain(
             u64::from(
                 col.as_any()
                     .downcast_ref::<UInt8Array>()
                     .expect("UInt8Array")
                     .value(row),
             ),
+            8,
             bits,
-            col_name,
-        )?,
-        DataType::UInt16 => encode_unsigned(
+        ),
+        DataType::UInt16 => encode_unsigned_domain(
             u64::from(
                 col.as_any()
                     .downcast_ref::<UInt16Array>()
                     .expect("UInt16Array")
                     .value(row),
             ),
+            16,
             bits,
-            col_name,
-        )?,
-        DataType::UInt32 => encode_unsigned(
+        ),
+        DataType::UInt32 => encode_unsigned_domain(
             u64::from(
                 col.as_any()
                     .downcast_ref::<UInt32Array>()
                     .expect("UInt32Array")
                     .value(row),
             ),
+            32,
             bits,
-            col_name,
-        )?,
-        DataType::UInt64 => encode_unsigned(
+        ),
+        DataType::UInt64 => encode_unsigned_domain(
             col.as_any()
                 .downcast_ref::<UInt64Array>()
                 .expect("UInt64Array")
                 .value(row),
+            64,
             bits,
-            col_name,
-        )?,
-        DataType::Date32 => encode_signed(
+        ),
+        DataType::Date32 => encode_signed_domain(
             i128::from(
                 col.as_any()
                     .downcast_ref::<Date32Array>()
                     .expect("Date32Array")
                     .value(row),
             ),
+            32,
             bits,
-            col_name,
-        )?,
-        DataType::Timestamp(TimeUnit::Microsecond, _) => encode_signed(
+        ),
+        DataType::Timestamp(TimeUnit::Microsecond, _) => encode_signed_domain(
             i128::from(
                 col.as_any()
                     .downcast_ref::<TimestampMicrosecondArray>()
                     .expect("TimestampMicrosecondArray")
                     .value(row),
             ),
+            64,
             bits,
-            col_name,
-        )?,
-        DataType::Decimal128(_, _) => encode_signed(
+        ),
+        DataType::Decimal128(_, _) => encode_signed_domain(
             col.as_any()
                 .downcast_ref::<Decimal128Array>()
                 .expect("Decimal128Array")
                 .value(row),
+            128,
             bits,
-            col_name,
-        )?,
+        ),
         DataType::Utf8 => encode_utf8_prefix(
             col.as_any()
                 .downcast_ref::<StringArray>()
@@ -405,13 +402,22 @@ mod tests {
     }
 
     #[test]
-    fn out_of_range_values_are_rejected_without_clamping() {
-        assert!(encode_signed(0, 4, "c").is_ok());
-        assert!(encode_signed(-8, 4, "c").is_ok());
-        assert!(encode_signed(7, 4, "c").is_ok());
-        assert!(encode_signed(8, 4, "c").is_err());
-        assert!(encode_signed(-9, 4, "c").is_err());
-        assert!(encode_unsigned(15, 4, "c").is_ok());
-        assert!(encode_unsigned(16, 4, "c").is_err());
+    fn full_domain_encoding_preserves_order_and_fits_target_bits() {
+        let a = encode_signed_domain(i64::MIN as i128, 64, 42);
+        let b = encode_signed_domain(-1, 64, 42);
+        let c = encode_signed_domain(0, 64, 42);
+        let d = encode_signed_domain(1_704_067_200_000_000, 64, 42);
+        let e = encode_signed_domain(i64::MAX as i128, 64, 42);
+        assert!(a < b && b <= c && c < d && d < e);
+        assert!(e < (1_u64 << 42));
+
+        let d_min = encode_signed_domain(i128::MIN, 128, 42);
+        let d_zero = encode_signed_domain(0, 128, 42);
+        let d_max = encode_signed_domain(i128::MAX, 128, 42);
+        assert!(d_min < d_zero && d_zero < d_max);
+        assert!(d_max < (1_u64 << 42));
+
+        assert_eq!(encode_unsigned_domain(0, 64, 8), 0);
+        assert_eq!(encode_unsigned_domain(u64::MAX, 64, 8), 255);
     }
 }

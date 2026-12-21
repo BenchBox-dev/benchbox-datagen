@@ -113,10 +113,15 @@ write and come back in the benchmark's table order. An empty list or an unknown 
 passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
 
 `layout` is an optional per-table dict (`{table_name: {...}}`) describing the requested layout.
-`write_tables` supports sorting on scalar keys for both Parquet and delimited files.
-Ties retain generation order. Multipart output follows global sort order in the returned file list.
-Parquet row groups record their sorting columns. Other layout options are reserved for
-validation and raise `ValueError` on write rather than labeling unchanged output.
+`write_tables` supports sorting on scalar keys for both Parquet and delimited files,
+Z-order (1 to 16 columns) and Hilbert (2 to 16 columns) clustering for Parquet output,
+and `parquet.row_group_rows`.
+Clustering accepts integers, booleans, decimals, dates, microsecond timestamps, and UTF-8 strings (8-byte prefix),
+maps each column's full type domain into `bits_per_column = min(64, 128 // len(columns))` order-preserving bits
+(recorded as `bits_per_column` in `benchbox.layout_spec`), and places rows with any null clustering column last.
+Ties retain generation order. Multipart output follows global order in the returned file list.
+Parquet row groups record their sorting columns when `sort` is set.
+`partition_by` and the remaining `parquet` options are reserved for validation and raise `ValueError` on write rather than labeling unchanged output.
 The specification accepts:
 `sort` (sequence of column names or `{"column": ..., "direction": "asc"|"desc", "nulls": "first"|"last"}`),
 `clustering` (`{"method": "zorder"|"hilbert", "columns": [...]}`),
