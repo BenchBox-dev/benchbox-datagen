@@ -1,0 +1,691 @@
+use std::cmp::{Ordering as CmpOrdering, Reverse};
+use std::collections::BinaryHeap;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use arrow::array::{ArrayRef, UInt32Array};
+use arrow::compute::{SortOptions, concat_batches, take};
+use arrow::datatypes::{DataType, SchemaRef};
+use arrow::record_batch::RecordBatch;
+use arrow::row::{OwnedRow, RowConverter, Rows, SortField};
+use parquet::arrow::ArrowWriter;
+use parquet::arrow::arrow_reader::{ParquetRecordBatchReader, ParquetRecordBatchReaderBuilder};
+use parquet::basic::Compression;
+use parquet::file::properties::WriterProperties;
+
+use crate::generate::{self, Slice};
+use crate::layout::{NullOrder, SortDirection, SortKey};
+use crate::{Benchmark, Error, GeneratorOptions, conformed, pipeline};
+
+const DEFAULT_RUN_ROW_LIMIT: usize = 122_880;
+const DEFAULT_RUN_BYTE_LIMIT: usize = 64 * 1024 * 1024;
+const MERGE_FAN_IN: usize = 16;
+const OUTPUT_BATCH_ROWS: usize = 8_192;
+
+static SPILL_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+struct SpillDir {
+    path: PathBuf,
+    next_file: u64,
+}
+
+impl SpillDir {
+    fn create(parent: &Path, table: &str) -> Result<Self, Error> {
+        let pid = std::process::id();
+        let seq = SPILL_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = parent.join(format!(".benchbox-sort-{table}-{pid}-{seq}"));
+        fs::create_dir(&path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
+        Ok(Self { path, next_file: 0 })
+    }
+
+    fn next_run_path(&mut self) -> PathBuf {
+        let idx = self.next_file;
+        self.next_file += 1;
+        self.path.join(format!("run-{idx:06}.parquet"))
+    }
+}
+
+impl Drop for SpillDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn build_row_converter(
+    schema: &SchemaRef,
+    sort_keys: &[SortKey],
+) -> Result<(RowConverter, Vec<usize>), Error> {
+    let mut fields = Vec::with_capacity(sort_keys.len());
+    let mut indices = Vec::with_capacity(sort_keys.len());
+    for key in sort_keys {
+        let idx = schema.index_of(&key.column).map_err(|e| {
+            Error::InvalidLayout(format!("sort column {:?} not in schema: {e}", key.column))
+        })?;
+        let data_type = schema.field(idx).data_type().clone();
+        let options = SortOptions {
+            descending: key.direction == SortDirection::Desc,
+            nulls_first: key.nulls == NullOrder::First,
+        };
+        fields.push(SortField::new_with_options(data_type, options));
+        indices.push(idx);
+    }
+    let converter = RowConverter::new(fields)
+        .map_err(|e| Error::Encode(format!("failed to initialize sort key converter: {e}")))?;
+    Ok((converter, indices))
+}
+
+fn key_columns(batch: &RecordBatch, key_indices: &[usize]) -> Vec<ArrayRef> {
+    key_indices
+        .iter()
+        .map(|&idx| batch.column(idx).clone())
+        .collect()
+}
+
+fn sort_batch(
+    batch: &RecordBatch,
+    converter: &RowConverter,
+    key_indices: &[usize],
+) -> Result<RecordBatch, Error> {
+    let n = batch.num_rows();
+    if n <= 1 {
+        return Ok(batch.clone());
+    }
+    let cols = key_columns(batch, key_indices);
+    let rows = converter
+        .convert_columns(&cols)
+        .map_err(|e| Error::Encode(format!("failed to encode sort keys: {e}")))?;
+    let mut order: Vec<u32> = (0..n as u32).collect();
+    order.sort_unstable_by(|&a, &b| {
+        rows.row(a as usize)
+            .cmp(&rows.row(b as usize))
+            .then_with(|| a.cmp(&b))
+    });
+    let index_array = UInt32Array::from(order);
+    let sorted_columns = batch
+        .columns()
+        .iter()
+        .map(|col| take(col.as_ref(), &index_array, None))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| Error::Encode(format!("failed to permute sorted batch: {e}")))?;
+    RecordBatch::try_new(batch.schema(), sorted_columns)
+        .map_err(|e| Error::Encode(format!("failed to build sorted batch: {e}")))
+}
+
+fn batch_rows(schema: &SchemaRef) -> usize {
+    let bytes_per_row: usize = schema
+        .fields()
+        .iter()
+        .map(|field| match field.data_type() {
+            DataType::FixedSizeList(_, width) => *width as usize * size_of::<f32>(),
+            DataType::Utf8 => 64,
+            _ => 16,
+        })
+        .sum();
+    (DEFAULT_RUN_BYTE_LIMIT / MERGE_FAN_IN / bytes_per_row.max(1)).clamp(1, OUTPUT_BATCH_ROWS)
+}
+
+fn spill_writer(path: &Path, schema: &SchemaRef) -> Result<ArrowWriter<File>, Error> {
+    let file =
+        File::create_new(path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
+    let props = WriterProperties::builder()
+        .set_compression(Compression::SNAPPY)
+        .set_max_row_group_row_count(Some(batch_rows(schema)))
+        .set_max_row_group_bytes(Some(DEFAULT_RUN_BYTE_LIMIT / MERGE_FAN_IN))
+        .build();
+    ArrowWriter::try_new(file, schema.clone(), Some(props))
+        .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))
+}
+
+fn spill_sorted_batch(path: &Path, schema: &SchemaRef, batch: &RecordBatch) -> Result<(), Error> {
+    let mut writer = spill_writer(path, schema)?;
+    let rows = batch_rows(schema);
+    let mut offset = 0;
+    while offset < batch.num_rows() {
+        let len = (batch.num_rows() - offset).min(rows);
+        writer
+            .write(&batch.slice(offset, len))
+            .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?;
+        offset += len;
+    }
+    writer
+        .finish()
+        .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?;
+    Ok(())
+}
+
+struct HeapItem {
+    key: OwnedRow,
+    run_idx: usize,
+}
+
+impl PartialEq for HeapItem {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key && self.run_idx == other.run_idx
+    }
+}
+
+impl Eq for HeapItem {}
+
+impl PartialOrd for HeapItem {
+    fn partial_cmp(&self, other: &Self) -> Option<CmpOrdering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for HeapItem {
+    fn cmp(&self, other: &Self) -> CmpOrdering {
+        self.key
+            .cmp(&other.key)
+            .then_with(|| self.run_idx.cmp(&other.run_idx))
+    }
+}
+
+struct RunCursor {
+    reader: ParquetRecordBatchReader,
+    batch: Option<RecordBatch>,
+    rows: Option<Rows>,
+    offset: usize,
+}
+
+impl RunCursor {
+    fn open(
+        path: &Path,
+        converter: &RowConverter,
+        key_indices: &[usize],
+        batch_size: usize,
+    ) -> Result<Self, Error> {
+        let file =
+            File::open(path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
+        let reader = ParquetRecordBatchReaderBuilder::try_new(file)
+            .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?
+            .with_batch_size(batch_size)
+            .build()
+            .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?;
+        let mut cursor = Self {
+            reader,
+            batch: None,
+            rows: None,
+            offset: 0,
+        };
+        cursor.load_next_batch(converter, key_indices)?;
+        Ok(cursor)
+    }
+
+    fn load_next_batch(
+        &mut self,
+        converter: &RowConverter,
+        key_indices: &[usize],
+    ) -> Result<bool, Error> {
+        self.batch = None;
+        self.rows = None;
+        self.offset = 0;
+        for next in self.reader.by_ref() {
+            let batch =
+                next.map_err(|e| Error::Encode(format!("failed to read spill run: {e}")))?;
+            if batch.num_rows() == 0 {
+                continue;
+            }
+            let cols = key_columns(&batch, key_indices);
+            let rows = converter
+                .convert_columns(&cols)
+                .map_err(|e| Error::Encode(format!("failed to encode merge keys: {e}")))?;
+            self.batch = Some(batch);
+            self.rows = Some(rows);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn current_key(&self) -> Option<OwnedRow> {
+        self.rows.as_ref().map(|rows| rows.row(self.offset).owned())
+    }
+
+    fn take_while_le(
+        &mut self,
+        limit_key: Option<&HeapItem>,
+        run_idx: usize,
+        max_rows: usize,
+        converter: &RowConverter,
+        key_indices: &[usize],
+    ) -> Result<(RecordBatch, Option<OwnedRow>), Error> {
+        let batch = self
+            .batch
+            .as_ref()
+            .expect("take_while_le called on exhausted cursor");
+        let rows = self
+            .rows
+            .as_ref()
+            .expect("take_while_le called on exhausted cursor");
+        let start = self.offset;
+        let end_cap = (start + max_rows).min(batch.num_rows());
+        let mut end = start + 1;
+        if let Some(limit) = limit_key {
+            while end < end_cap {
+                let cmp = rows
+                    .row(end)
+                    .as_ref()
+                    .cmp(limit.key.as_ref())
+                    .then_with(|| run_idx.cmp(&limit.run_idx));
+                if cmp == CmpOrdering::Greater {
+                    break;
+                }
+                end += 1;
+            }
+        } else {
+            end = end_cap;
+        }
+        let slice = batch.slice(start, end - start);
+        self.offset = end;
+        let next_key = if self.offset < batch.num_rows() {
+            Some(rows.row(self.offset).owned())
+        } else if self.load_next_batch(converter, key_indices)? {
+            self.current_key()
+        } else {
+            None
+        };
+        Ok((slice, next_key))
+    }
+}
+
+fn merge_runs<F>(
+    run_paths: &[PathBuf],
+    schema: &SchemaRef,
+    converter: &RowConverter,
+    key_indices: &[usize],
+    cancel: &AtomicBool,
+    mut sink: F,
+) -> Result<u64, Error>
+where
+    F: FnMut(RecordBatch) -> Result<(), Error>,
+{
+    let batch_size = batch_rows(schema);
+    let mut cursors = Vec::with_capacity(run_paths.len());
+    let mut heap: BinaryHeap<Reverse<HeapItem>> = BinaryHeap::with_capacity(run_paths.len());
+    for (run_idx, path) in run_paths.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        let cursor = RunCursor::open(path, converter, key_indices, batch_size)?;
+        if let Some(key) = cursor.current_key() {
+            heap.push(Reverse(HeapItem { key, run_idx }));
+        }
+        cursors.push(cursor);
+    }
+
+    let mut total_rows = 0u64;
+    let mut pending: Vec<RecordBatch> = Vec::new();
+    let mut pending_rows = 0usize;
+
+    while let Some(Reverse(top)) = heap.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        let limit = heap.peek().map(|Reverse(item)| item);
+        let budget = batch_size - pending_rows;
+        let (slice, next_key) = cursors[top.run_idx].take_while_le(
+            limit,
+            top.run_idx,
+            budget,
+            converter,
+            key_indices,
+        )?;
+        if let Some(key) = next_key {
+            heap.push(Reverse(HeapItem {
+                key,
+                run_idx: top.run_idx,
+            }));
+        }
+        pending_rows += slice.num_rows();
+        pending.push(slice);
+        if pending_rows == batch_size {
+            let merged = concat_batches(schema, &pending)
+                .map_err(|e| Error::Encode(format!("failed to concat merged batches: {e}")))?;
+            pending.clear();
+            pending_rows = 0;
+            total_rows += merged.num_rows() as u64;
+            sink(merged)?;
+        }
+    }
+
+    if pending_rows > 0 {
+        let merged = concat_batches(schema, &pending)
+            .map_err(|e| Error::Encode(format!("failed to concat merged batches: {e}")))?;
+        total_rows += merged.num_rows() as u64;
+        sink(merged)?;
+    }
+
+    Ok(total_rows)
+}
+
+pub(crate) struct SortConfig<'a> {
+    pub(crate) benchmark: Benchmark,
+    pub(crate) table: &'static str,
+    pub(crate) scale_factor: f64,
+    pub(crate) options: &'a GeneratorOptions,
+    pub(crate) slices: &'a [Slice],
+    pub(crate) sort_keys: &'a [SortKey],
+    pub(crate) spill_parent: &'a Path,
+    pub(crate) workers: usize,
+    pub(crate) window: usize,
+    pub(crate) cancel: &'a AtomicBool,
+}
+
+pub(crate) fn sort_table_into<F>(config: &SortConfig<'_>, sink: F) -> Result<u64, Error>
+where
+    F: FnMut(u64, RecordBatch) -> Result<(), Error>,
+{
+    sort_table_with_limits(config, DEFAULT_RUN_ROW_LIMIT, DEFAULT_RUN_BYTE_LIMIT, sink)
+}
+
+fn sort_table_with_limits<F>(
+    config: &SortConfig<'_>,
+    run_row_limit: usize,
+    run_byte_limit: usize,
+    mut sink: F,
+) -> Result<u64, Error>
+where
+    F: FnMut(u64, RecordBatch) -> Result<(), Error>,
+{
+    let schema = generate::schema(config.benchmark, config.table, config.options);
+    let (converter, key_indices) = build_row_converter(&schema, config.sort_keys)?;
+
+    let mut spill_dir: Option<SpillDir> = None;
+    let mut spill_runs: Vec<PathBuf> = Vec::new();
+    let mut pending: Vec<RecordBatch> = Vec::new();
+    let mut pending_rows = 0usize;
+    let mut pending_bytes = 0usize;
+    let mut total_input_rows = 0u64;
+
+    let flush_run = |pending: &mut Vec<RecordBatch>,
+                     pending_rows: &mut usize,
+                     pending_bytes: &mut usize,
+                     spill_dir: &mut Option<SpillDir>,
+                     spill_runs: &mut Vec<PathBuf>|
+     -> Result<(), Error> {
+        if *pending_rows == 0 {
+            return Ok(());
+        }
+        let merged = concat_batches(&schema, &*pending)
+            .map_err(|e| Error::Encode(format!("failed to concat run batches: {e}")))?;
+        pending.clear();
+        *pending_rows = 0;
+        *pending_bytes = 0;
+        let sorted = sort_batch(&merged, &converter, &key_indices)?;
+        let dir = match spill_dir {
+            Some(dir) => dir,
+            None => spill_dir.insert(SpillDir::create(config.spill_parent, config.table)?),
+        };
+        let run_path = dir.next_run_path();
+        spill_sorted_batch(&run_path, &schema, &sorted)?;
+        spill_runs.push(run_path);
+        Ok(())
+    };
+
+    pipeline::ordered(
+        config.slices.len(),
+        config.workers,
+        config.window,
+        config.cancel,
+        || Error::Cancelled,
+        |index| {
+            conformed(
+                config.benchmark,
+                config.table,
+                config.scale_factor,
+                config.options,
+                &config.slices[index],
+            )
+            .collect::<Result<Vec<RecordBatch>, _>>()
+            .map_err(|e| Error::Encode(format!("failed to generate batches for sort: {e}")))
+        },
+        |batches: Vec<RecordBatch>| {
+            for batch in batches {
+                if batch.num_rows() == 0 {
+                    continue;
+                }
+                total_input_rows += batch.num_rows() as u64;
+                let row_bytes = batch
+                    .get_array_memory_size()
+                    .div_ceil(batch.num_rows())
+                    .max(1);
+                let mut offset = 0;
+                while offset < batch.num_rows() {
+                    let room = (run_row_limit - pending_rows)
+                        .min(run_byte_limit.saturating_sub(pending_bytes) / row_bytes);
+                    if room == 0 && pending_rows > 0 {
+                        flush_run(
+                            &mut pending,
+                            &mut pending_rows,
+                            &mut pending_bytes,
+                            &mut spill_dir,
+                            &mut spill_runs,
+                        )?;
+                        continue;
+                    }
+                    let len = (batch.num_rows() - offset).min(room.max(1));
+                    pending_rows += len;
+                    pending_bytes += len * row_bytes;
+                    pending.push(batch.slice(offset, len));
+                    offset += len;
+                }
+            }
+            Ok(())
+        },
+    )?;
+
+    if spill_runs.is_empty() {
+        if pending_rows == 0 {
+            return Ok(0);
+        }
+        let merged = concat_batches(&schema, &pending)
+            .map_err(|e| Error::Encode(format!("failed to concat run batches: {e}")))?;
+        let sorted = sort_batch(&merged, &converter, &key_indices)?;
+        let mut total = 0u64;
+        let mut offset = 0;
+        let batch_size = batch_rows(&schema);
+        while offset < sorted.num_rows() {
+            if config.cancel.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            let len = (sorted.num_rows() - offset).min(batch_size);
+            let piece = sorted.slice(offset, len);
+            total += piece.num_rows() as u64;
+            sink(total_input_rows, piece)?;
+            offset += len;
+        }
+        return Ok(total);
+    }
+
+    if pending_rows > 0 {
+        flush_run(
+            &mut pending,
+            &mut pending_rows,
+            &mut pending_bytes,
+            &mut spill_dir,
+            &mut spill_runs,
+        )?;
+    }
+
+    let dir = spill_dir
+        .as_mut()
+        .expect("spill_dir exists whenever spill_runs is non-empty");
+    while spill_runs.len() > MERGE_FAN_IN {
+        let mut next_level = Vec::new();
+        for group in spill_runs.chunks(MERGE_FAN_IN) {
+            if config.cancel.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            let out_path = dir.next_run_path();
+            let mut writer = spill_writer(&out_path, &schema)?;
+            merge_runs(
+                group,
+                &schema,
+                &converter,
+                &key_indices,
+                config.cancel,
+                |batch| {
+                    writer
+                        .write(&batch)
+                        .map_err(|e| Error::Encode(format!("{}: {e}", out_path.display())))
+                },
+            )?;
+            writer
+                .finish()
+                .map_err(|e| Error::Encode(format!("{}: {e}", out_path.display())))?;
+            for consumed in group {
+                let _ = fs::remove_file(consumed);
+            }
+            next_level.push(out_path);
+        }
+        spill_runs = next_level;
+    }
+
+    merge_runs(
+        &spill_runs,
+        &schema,
+        &converter,
+        &key_indices,
+        config.cancel,
+        |batch| sink(total_input_rows, batch),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_merge_sort_spills_merges_and_cleans_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let slices = generate::plan(
+            Benchmark::Tpch,
+            "orders",
+            0.01,
+            None,
+            0,
+            &GeneratorOptions::Default,
+        );
+        let sort_keys = vec![SortKey {
+            column: "o_orderdate".to_owned(),
+            direction: SortDirection::Desc,
+            nulls: NullOrder::Last,
+        }];
+        let config = SortConfig {
+            benchmark: Benchmark::Tpch,
+            table: "orders",
+            scale_factor: 0.01,
+            options: &GeneratorOptions::Default,
+            slices: &slices,
+            sort_keys: &sort_keys,
+            spill_parent: dir.path(),
+            workers: 2,
+            window: 4,
+            cancel: &cancel,
+        };
+
+        let mut collected = Vec::new();
+        let total = sort_table_with_limits(&config, 500, usize::MAX, |_total, batch| {
+            collected.push(batch);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(total, 15_000);
+        let schema = collected[0].schema();
+        let spilled = concat_batches(&schema, &collected).unwrap();
+        let mut in_memory = Vec::new();
+        sort_table_with_limits(&config, 20_000, usize::MAX, |_, batch| {
+            in_memory.push(batch);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(spilled, concat_batches(&schema, &in_memory).unwrap());
+        let failed = sort_table_with_limits(&config, 500, usize::MAX, |_, _| {
+            Err(Error::Write("sink failed".into()))
+        });
+        assert_eq!(failed, Err(Error::Write("sink failed".into())));
+
+        let leftover: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
+        assert!(leftover.is_empty(), "spill directory was not cleaned up");
+    }
+
+    #[test]
+    fn merge_bounds_wide_vector_batches_without_losing_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let benchmark = "vector_search".parse::<Benchmark>().unwrap();
+        let dimensions = 131_072;
+        let options = GeneratorOptions::VectorSearch(crate::VectorSearchOptions { dimensions });
+        let slices = generate::plan(benchmark, "vectors", 0.02, None, 42, &options);
+        let config = SortConfig {
+            benchmark,
+            table: "vectors",
+            scale_factor: 0.02,
+            options: &options,
+            slices: &slices,
+            sort_keys: &[SortKey::new("id")],
+            spill_parent: dir.path(),
+            workers: 1,
+            window: 1,
+            cancel: &AtomicBool::new(false),
+        };
+        let mut ids = Vec::new();
+        let total = sort_table_with_limits(&config, 4, usize::MAX, |_, batch| {
+            assert!(
+                batch.num_rows() * dimensions * size_of::<f32>()
+                    <= DEFAULT_RUN_BYTE_LIMIT / MERGE_FAN_IN
+            );
+            let column = batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<arrow::array::Int64Array>()
+                .unwrap();
+            ids.extend_from_slice(column.values());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(total, 19);
+        assert_eq!(ids.len(), 19);
+        assert!(ids.windows(2).all(|pair| pair[1] == pair[0] + 1));
+    }
+
+    #[test]
+    fn cancellation_cleans_up_spill_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let slices = generate::plan(
+            Benchmark::Tpch,
+            "orders",
+            0.01,
+            None,
+            0,
+            &GeneratorOptions::Default,
+        );
+        let sort_keys = vec![SortKey::new("o_orderdate")];
+        let config = SortConfig {
+            benchmark: Benchmark::Tpch,
+            table: "orders",
+            scale_factor: 0.01,
+            options: &GeneratorOptions::Default,
+            slices: &slices,
+            sort_keys: &sort_keys,
+            spill_parent: dir.path(),
+            workers: 1,
+            window: 2,
+            cancel: &cancel,
+        };
+
+        let err = sort_table_with_limits(&config, 500, usize::MAX, |_total, _batch| {
+            cancel.store(true, Ordering::Relaxed);
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(err, Error::Cancelled);
+
+        let leftover: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
+        assert!(
+            leftover.is_empty(),
+            "spill directory leaked after cancellation"
+        );
+    }
+}

@@ -3,6 +3,7 @@
 
 mod dsqgen;
 mod generate;
+mod layout;
 mod options;
 mod output;
 mod output_contract;
@@ -12,6 +13,7 @@ mod query_draws;
 mod query_order;
 mod refresh;
 mod schema;
+mod sort;
 mod synthetic;
 mod tpcdi;
 mod tpcds;
@@ -31,13 +33,18 @@ use arrow::datatypes::SchemaRef;
 use arrow::error::ArrowError;
 use arrow::record_batch::{RecordBatch, RecordBatchReader};
 
-pub use benchbox_datagen_writers::Compression;
+pub use benchbox_datagen_writers::{Compression, LAYOUT_HASH_KEY, LAYOUT_SPEC_KEY};
 pub use dsqgen::{
     DsqgenError, DsqgenQuery, DsqgenQueryRequest, GeneratedStatement, StreamOutput, StreamsOutput,
     StreamsRequest, TemplateSource, generate_query as generate_tpcds_query, generate_streams,
     split_statements, substitute_parameters,
 };
 pub use generate::{KeyRange, TableScale};
+pub use layout::{
+    ClusteringMethod, ClusteringSpec, ColumnEncoding, LayoutSpec, NormalizedTableLayout, NullOrder,
+    ParquetLayoutOptions, PartitionKey, PartitionTransform, SortDirection, SortKey,
+    StatisticsLevel, TableLayoutSpec, validate_layout,
+};
 pub use options::GeneratorOptions;
 pub use output::{
     FileStats, Format, OutputRequest, write_benchmark, write_benchmark_cancellable,
@@ -151,6 +158,8 @@ pub enum Error {
         benchmark: Benchmark,
         options: &'static str,
     },
+    #[error("invalid layout: {0}")]
+    InvalidLayout(String),
     #[error("generation was cancelled")]
     Cancelled,
 }

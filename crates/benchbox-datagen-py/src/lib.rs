@@ -9,10 +9,12 @@ use std::thread;
 use std::time::Duration;
 
 use benchbox_datagen_core::{
-    Benchmark, Compression, DsqgenQueryRequest, Error, FileStats, GeneratorOptions, ObtFormat,
-    OutputRequest, QueryRequest, ReleasedContracts, SkewDistribution, SkewPreset, SourceFile,
-    StreamsRequest, TPCDS_OBT, TableRequest, TemplateSource, TpcdsObtOptions, TpchSkewOptions,
-    TsbsDevopsOptions, VectorSearchOptions, active_locations,
+    Benchmark, ClusteringMethod, ClusteringSpec, ColumnEncoding, Compression, DsqgenQueryRequest,
+    Error, FileStats, GeneratorOptions, LayoutSpec, NullOrder, ObtFormat, OutputRequest,
+    ParquetLayoutOptions, PartitionKey, PartitionTransform, QueryRequest, ReleasedContracts,
+    SkewDistribution, SkewPreset, SortDirection, SortKey, SourceFile, StatisticsLevel,
+    StreamsRequest, TPCDS_OBT, TableLayoutSpec, TableRequest, TemplateSource, TpcdsObtOptions,
+    TpchSkewOptions, TsbsDevopsOptions, VectorSearchOptions, active_locations,
     generate_query as core_generate_query, generate_streams, generate_tpcds_query, key_ranges,
     output_contract as core_output_contract, output_contract_manifest as core_manifest,
     output_contracts, part_ranges, record_batches, released_output_contracts as core_released,
@@ -22,7 +24,7 @@ use benchbox_datagen_core::{
 };
 use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict};
+use pyo3::types::{PyBool, PyDict, PySequence};
 use pyo3_arrow::PyRecordBatchReader;
 
 const SIGNAL_POLL: Duration = Duration::from_millis(20);
@@ -334,15 +336,22 @@ struct FileStat {
     path: String,
     rows: u64,
     bytes: u64,
+    layout_hash: Option<String>,
 }
 
 #[pymethods]
 impl FileStat {
     fn __repr__(&self) -> String {
-        format!(
-            "FileStat(table={:?}, path={:?}, rows={}, bytes={})",
-            self.table, self.path, self.rows, self.bytes
-        )
+        match &self.layout_hash {
+            Some(hash) => format!(
+                "FileStat(table={:?}, path={:?}, rows={}, bytes={}, layout_hash={:?})",
+                self.table, self.path, self.rows, self.bytes, hash
+            ),
+            None => format!(
+                "FileStat(table={:?}, path={:?}, rows={}, bytes={})",
+                self.table, self.path, self.rows, self.bytes
+            ),
+        }
     }
 }
 
@@ -353,12 +362,290 @@ impl From<FileStats> for FileStat {
             path: stats.path.to_string_lossy().into_owned(),
             rows: stats.rows,
             bytes: stats.bytes,
+            layout_hash: stats.layout_hash,
         }
     }
 }
 
+fn layout_usize(name: &str, value: &Bound<'_, PyAny>) -> PyResult<usize> {
+    if value.is_instance_of::<PyBool>() {
+        return Err(PyValueError::new_err(format!(
+            "layout option {name} must be an integer, got a bool"
+        )));
+    }
+    value.extract::<usize>().map_err(|_| {
+        PyValueError::new_err(format!(
+            "layout option {name} must be a non-negative integer"
+        ))
+    })
+}
+
+fn layout_bool(name: &str, value: &Bound<'_, PyAny>) -> PyResult<bool> {
+    if !value.is_instance_of::<PyBool>() {
+        return Err(PyValueError::new_err(format!(
+            "layout option {name} must be a bool"
+        )));
+    }
+    value.extract::<bool>()
+}
+
+fn layout_string(name: &str, value: &Bound<'_, PyAny>) -> PyResult<String> {
+    value
+        .extract::<String>()
+        .map_err(|_| PyValueError::new_err(format!("layout option {name} must be a string")))
+}
+
+fn layout_string_list(name: &str, value: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+    if value.extract::<String>().is_ok() {
+        return Err(PyValueError::new_err(format!(
+            "layout option {name} must be a sequence of strings, not a string"
+        )));
+    }
+    let seq = value.cast::<PySequence>().map_err(|_| {
+        PyValueError::new_err(format!(
+            "layout option {name} must be a sequence of strings"
+        ))
+    })?;
+    let mut out = Vec::with_capacity(seq.len()?);
+    for item in seq.try_iter()? {
+        let item = item?;
+        out.push(layout_string(name, &item)?);
+    }
+    Ok(out)
+}
+
+fn parse_sort_keys(value: &Bound<'_, PyAny>) -> PyResult<Vec<SortKey>> {
+    if value.extract::<String>().is_ok() {
+        return Err(PyValueError::new_err(
+            "layout sort must be a sequence of column names or sort key dicts",
+        ));
+    }
+    let seq = value
+        .cast::<PySequence>()
+        .map_err(|_| PyValueError::new_err("layout sort must be a sequence"))?;
+    let mut keys = Vec::with_capacity(seq.len()?);
+    for item in seq.try_iter()? {
+        let item = item?;
+        if let Ok(column) = item.extract::<String>() {
+            keys.push(SortKey::new(column));
+            continue;
+        }
+        let dict = item.cast::<PyDict>().map_err(|_| {
+            PyValueError::new_err("each sort entry must be a column name or a dict")
+        })?;
+        let mut column = None;
+        let mut direction = SortDirection::default();
+        let mut nulls = NullOrder::default();
+        for (k, v) in dict.iter() {
+            match layout_string("sort key", &k)?.as_str() {
+                "column" => column = Some(layout_string("sort.column", &v)?),
+                "direction" => {
+                    let text = layout_string("sort.direction", &v)?;
+                    direction = SortDirection::parse(&text).ok_or_else(|| {
+                        PyValueError::new_err(format!(
+                            "invalid sort direction {text:?}; supported: asc, desc"
+                        ))
+                    })?;
+                }
+                "nulls" => {
+                    let text = layout_string("sort.nulls", &v)?;
+                    nulls = NullOrder::parse(&text).ok_or_else(|| {
+                        PyValueError::new_err(format!(
+                            "invalid sort nulls order {text:?}; supported: first, last"
+                        ))
+                    })?;
+                }
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "unknown sort key {other:?}; supported: column, direction, nulls"
+                    )));
+                }
+            }
+        }
+        let column = column.ok_or_else(|| PyValueError::new_err("sort entry requires 'column'"))?;
+        keys.push(SortKey {
+            column,
+            direction,
+            nulls,
+        });
+    }
+    Ok(keys)
+}
+
+fn parse_clustering(value: &Bound<'_, PyAny>) -> PyResult<ClusteringSpec> {
+    let dict = value
+        .cast::<PyDict>()
+        .map_err(|_| PyValueError::new_err("layout clustering must be a dict"))?;
+    let mut method = None;
+    let mut columns = None;
+    for (k, v) in dict.iter() {
+        match layout_string("clustering key", &k)?.as_str() {
+            "method" => {
+                let text = layout_string("clustering.method", &v)?;
+                method = Some(ClusteringMethod::parse(&text).ok_or_else(|| {
+                    PyValueError::new_err(format!(
+                        "invalid clustering method {text:?}; supported: zorder, hilbert"
+                    ))
+                })?);
+            }
+            "columns" => columns = Some(layout_string_list("clustering.columns", &v)?),
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown clustering key {other:?}; supported: method, columns"
+                )));
+            }
+        }
+    }
+    let method =
+        method.ok_or_else(|| PyValueError::new_err("clustering spec requires 'method'"))?;
+    let columns =
+        columns.ok_or_else(|| PyValueError::new_err("clustering spec requires 'columns'"))?;
+    Ok(ClusteringSpec { method, columns })
+}
+
+fn parse_partition_by(value: &Bound<'_, PyAny>) -> PyResult<Vec<PartitionKey>> {
+    if value.extract::<String>().is_ok() {
+        return Err(PyValueError::new_err(
+            "layout partition_by must be a sequence of column names or partition key dicts",
+        ));
+    }
+    let seq = value
+        .cast::<PySequence>()
+        .map_err(|_| PyValueError::new_err("layout partition_by must be a sequence"))?;
+    let mut keys = Vec::with_capacity(seq.len()?);
+    for item in seq.try_iter()? {
+        let item = item?;
+        if let Ok(column) = item.extract::<String>() {
+            keys.push(PartitionKey::identity(column));
+            continue;
+        }
+        let dict = item.cast::<PyDict>().map_err(|_| {
+            PyValueError::new_err("each partition_by entry must be a column name or a dict")
+        })?;
+        let mut column = None;
+        let mut transform = PartitionTransform::default();
+        for (k, v) in dict.iter() {
+            match layout_string("partition_by key", &k)?.as_str() {
+                "column" => column = Some(layout_string("partition_by.column", &v)?),
+                "transform" => {
+                    let text = layout_string("partition_by.transform", &v)?;
+                    transform = PartitionTransform::parse(&text).ok_or_else(|| {
+                        PyValueError::new_err(format!(
+                            "invalid partition transform {text:?}; supported: identity, year, month, day, hour, bucket(N), truncate(W)"
+                        ))
+                    })?;
+                }
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "unknown partition_by key {other:?}; supported: column, transform"
+                    )));
+                }
+            }
+        }
+        let column =
+            column.ok_or_else(|| PyValueError::new_err("partition_by entry requires 'column'"))?;
+        keys.push(PartitionKey { column, transform });
+    }
+    Ok(keys)
+}
+
+fn parse_parquet_layout(value: &Bound<'_, PyAny>) -> PyResult<ParquetLayoutOptions> {
+    let dict = value
+        .cast::<PyDict>()
+        .map_err(|_| PyValueError::new_err("layout parquet options must be a dict"))?;
+    let mut options = ParquetLayoutOptions::default();
+    for (k, v) in dict.iter() {
+        match layout_string("parquet key", &k)?.as_str() {
+            "row_group_rows" => {
+                options.row_group_rows = Some(layout_usize("parquet.row_group_rows", &v)?);
+            }
+            "data_page_size_bytes" => {
+                options.data_page_size_bytes =
+                    Some(layout_usize("parquet.data_page_size_bytes", &v)?);
+            }
+            "statistics" => {
+                let text = layout_string("parquet.statistics", &v)?;
+                options.statistics = Some(StatisticsLevel::parse(&text).ok_or_else(|| {
+                    PyValueError::new_err(format!(
+                        "invalid parquet statistics level {text:?}; supported: none, chunk, page"
+                    ))
+                })?);
+            }
+            "page_index" => options.page_index = Some(layout_bool("parquet.page_index", &v)?),
+            "bloom_filters" => {
+                options.bloom_filters = layout_string_list("parquet.bloom_filters", &v)?;
+            }
+            "column_encodings" => {
+                let enc_dict = v.cast::<PyDict>().map_err(|_| {
+                    PyValueError::new_err("parquet.column_encodings must be a dict")
+                })?;
+                let mut map = BTreeMap::new();
+                for (col, enc) in enc_dict.iter() {
+                    let col_name = layout_string("parquet.column_encodings key", &col)?;
+                    let enc_name = layout_string("parquet.column_encodings value", &enc)?;
+                    let parsed = ColumnEncoding::parse(&enc_name).ok_or_else(|| {
+                        PyValueError::new_err(format!(
+                            "invalid parquet column encoding {enc_name:?}"
+                        ))
+                    })?;
+                    map.insert(col_name, parsed);
+                }
+                options.column_encodings = map;
+            }
+            "dictionary_columns" => {
+                let dict_cols = v.cast::<PyDict>().map_err(|_| {
+                    PyValueError::new_err("parquet.dictionary_columns must be a dict")
+                })?;
+                let mut map = BTreeMap::new();
+                for (col, enabled) in dict_cols.iter() {
+                    let col_name = layout_string("parquet.dictionary_columns key", &col)?;
+                    let flag = layout_bool("parquet.dictionary_columns value", &enabled)?;
+                    map.insert(col_name, flag);
+                }
+                options.dictionary_columns = map;
+            }
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown parquet layout key {other:?}; supported: row_group_rows, data_page_size_bytes, statistics, page_index, bloom_filters, column_encodings, dictionary_columns"
+                )));
+            }
+        }
+    }
+    Ok(options)
+}
+
+fn parse_layout(layout: Option<&Bound<'_, PyDict>>) -> PyResult<LayoutSpec> {
+    let Some(layout) = layout else {
+        return Ok(LayoutSpec::default());
+    };
+    let mut tables = BTreeMap::new();
+    for (table_key, table_val) in layout.iter() {
+        let table_name = layout_string("table name", &table_key)?;
+        let table_dict = table_val.cast::<PyDict>().map_err(|_| {
+            PyValueError::new_err(format!("layout for table {table_name:?} must be a dict"))
+        })?;
+        let mut spec = TableLayoutSpec::default();
+        for (k, v) in table_dict.iter() {
+            match layout_string("table layout key", &k)?.as_str() {
+                "sort" | "clustering" | "partition_by" | "parquet" if v.is_none() => continue,
+                "sort" => spec.sort = parse_sort_keys(&v)?,
+                "clustering" => spec.clustering = Some(parse_clustering(&v)?),
+                "partition_by" => spec.partition_by = parse_partition_by(&v)?,
+                "parquet" => spec.parquet = parse_parquet_layout(&v)?,
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "unknown layout key {other:?} for table {table_name:?}; supported: sort, clustering, partition_by, parquet"
+                    )));
+                }
+            }
+        }
+        tables.insert(table_name, spec);
+    }
+    Ok(LayoutSpec { tables })
+}
+
 #[pyfunction]
-#[pyo3(signature = (benchmark, scale_factor, output_dir, format = "parquet", compression = None, threads = None, parts = 1, seed = None, options = None, tables = None, part = None))]
+#[pyo3(signature = (benchmark, scale_factor, output_dir, format = "parquet", compression = None, threads = None, parts = 1, seed = None, options = None, tables = None, part = None, layout = None))]
 #[allow(clippy::too_many_arguments)]
 fn write_tables(
     py: Python<'_>,
@@ -373,12 +660,14 @@ fn write_tables(
     options: Option<&Bound<'_, PyDict>>,
     tables: Option<Vec<String>>,
     part: Option<&Bound<'_, PyAny>>,
+    layout: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<Vec<FileStat>> {
     let selection = part_selection(part)?;
     let seed = seed_value(seed)?;
     let threads = non_zero_threads(threads)?;
     let (codec, level) = compression_spec(compression)?;
     let benchmark = benchmark.parse::<Benchmark>().map_err(value_error)?;
+    let layout = parse_layout(layout)?;
     let request = OutputRequest {
         benchmark,
         scale_factor,
@@ -390,6 +679,7 @@ fn write_tables(
         seed,
         options: generator_options(benchmark, options)?,
         output_dir,
+        layout,
     };
     let cancel = Arc::new(AtomicBool::new(false));
     let worker = {
@@ -627,6 +917,7 @@ fn source_file_stat(output_dir: &std::path::Path, file: SourceFile) -> FileStat 
         path: output_dir.join(&file.path).to_string_lossy().into_owned(),
         rows: file.rows,
         bytes: file.bytes,
+        layout_hash: None,
     }
 }
 

@@ -224,6 +224,7 @@ mod tests {
             seed: Some(7),
             options: GeneratorOptions::default(),
             output_dir: dir.to_path_buf(),
+            layout: Default::default(),
         })
         .unwrap();
         stats

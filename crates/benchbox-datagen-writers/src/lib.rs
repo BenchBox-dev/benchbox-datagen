@@ -21,13 +21,19 @@ use parquet::arrow::arrow_writer::{
 use parquet::basic::{Compression as ParquetCompression, GzipLevel, ZstdLevel};
 use parquet::errors::ParquetError;
 use parquet::file::metadata::KeyValue;
+pub use parquet::file::metadata::SortingColumn;
 use parquet::file::properties::WriterProperties;
 use parquet::file::writer::SerializedFileWriter;
 
 pub const ROW_GROUP_ROWS: usize = 122_880;
 pub const PARQUET_WRITER_KEY: &str = "benchbox.parquet_writer";
+<<<<<<< HEAD
 pub const ROW_GROUP_BYTES_KEY: &str = "benchbox.parquet_row_group_bytes";
 const VECTOR_ROW_GROUP_BYTES: usize = 128 << 20;
+=======
+pub const LAYOUT_SPEC_KEY: &str = "benchbox.layout_spec";
+pub const LAYOUT_HASH_KEY: &str = "benchbox.layout_hash";
+>>>>>>> 39bdfe8 (Add deterministic bounded-memory sorted output and layout spec)
 
 /// Identity recorded in every Parquet file. It carries only the major version,
 /// so Parquet bytes change only when generation changes, not on every release.
@@ -216,20 +222,39 @@ impl Drop for EncodePool {
     }
 }
 
-fn properties(compression: Compression) -> WriterProperties {
-    properties_with_rows(compression, ROW_GROUP_ROWS)
+fn properties(
+    compression: Compression,
+    extra_metadata: &[(String, String)],
+    sorting_columns: Option<Vec<SortingColumn>>,
+) -> WriterProperties {
+    properties_with_rows(compression, ROW_GROUP_ROWS, extra_metadata, sorting_columns)
 }
 
-fn properties_with_rows(compression: Compression, max_rows: usize) -> WriterProperties {
-    WriterProperties::builder()
+fn properties_with_rows(
+    compression: Compression,
+    max_rows: usize,
+    extra_metadata: &[(String, String)],
+    sorting_columns: Option<Vec<SortingColumn>>,
+) -> WriterProperties {
+    let mut metadata = Vec::with_capacity(1 + extra_metadata.len());
+    metadata.push(KeyValue::new(
+        PARQUET_WRITER_KEY.to_owned(),
+        parquet_writer_identity(),
+    ));
+    for (key, value) in extra_metadata {
+        metadata.push(KeyValue::new(key.clone(), value.clone()));
+    }
+    let mut builder = WriterProperties::builder()
         .set_compression(compression.parquet())
         .set_max_row_group_row_count(Some(max_rows))
         .set_created_by(parquet_writer_identity())
-        .set_key_value_metadata(Some(vec![KeyValue::new(
-            PARQUET_WRITER_KEY.to_owned(),
-            parquet_writer_identity(),
-        )]))
-        .build()
+        .set_key_value_metadata(Some(metadata));
+    if let Some(columns) = sorting_columns {
+        builder = builder
+            .set_sorting_columns(Some(columns))
+            .set_max_row_group_bytes(Some(64 * 1024 * 1024));
+    }
+    builder.build()
 }
 
 /// Streams batches through one Arrow writer. Fixed-width float vectors use a lower row ceiling
@@ -242,6 +267,25 @@ pub struct IncrementalParquetWriter<W: Write + Send> {
 
 impl<W: Write + Send> IncrementalParquetWriter<W> {
     pub fn new(sink: W, schema: SchemaRef, compression: Compression) -> Result<Self, Error> {
+        Self::with_options(sink, schema, compression, &[], None)
+    }
+
+    pub fn with_metadata(
+        sink: W,
+        schema: SchemaRef,
+        compression: Compression,
+        extra_metadata: &[(String, String)],
+    ) -> Result<Self, Error> {
+        Self::with_options(sink, schema, compression, extra_metadata, None)
+    }
+
+    pub fn with_options(
+        sink: W,
+        schema: SchemaRef,
+        compression: Compression,
+        extra_metadata: &[(String, String)],
+        sorting_columns: Option<Vec<SortingColumn>>,
+    ) -> Result<Self, Error> {
         let vector_bytes: usize = schema
             .fields()
             .iter()
@@ -261,7 +305,12 @@ impl<W: Write + Send> IncrementalParquetWriter<W> {
             writer: ArrowWriter::try_new(
                 sink,
                 schema,
-                Some(properties_with_rows(compression, max_rows)),
+                Some(properties_with_rows(
+                    compression,
+                    max_rows,
+                    extra_metadata,
+                    sorting_columns,
+                )),
             )?,
             rows: 0,
             max_rows,
@@ -305,7 +354,28 @@ impl<W: Write + Send> ParquetTableWriter<W> {
         compression: Compression,
         threads: usize,
     ) -> Result<Self, Error> {
-        let properties = properties(compression);
+        Self::with_options(sink, schema, compression, threads, &[], None)
+    }
+
+    pub fn with_metadata(
+        sink: W,
+        schema: SchemaRef,
+        compression: Compression,
+        threads: usize,
+        extra_metadata: &[(String, String)],
+    ) -> Result<Self, Error> {
+        Self::with_options(sink, schema, compression, threads, extra_metadata, None)
+    }
+
+    pub fn with_options(
+        sink: W,
+        schema: SchemaRef,
+        compression: Compression,
+        threads: usize,
+        extra_metadata: &[(String, String)],
+        sorting_columns: Option<Vec<SortingColumn>>,
+    ) -> Result<Self, Error> {
+        let properties = properties(compression, extra_metadata, sorting_columns);
         let (file, factory) = ArrowWriter::try_new(sink, schema.clone(), Some(properties))?
             .into_serialized_writer()?;
         let factory = Arc::new(factory);
@@ -431,9 +501,12 @@ impl<W: Write + Send> BoundedParquetWriter<W> {
         compression: Compression,
         threads: usize,
     ) -> Result<Self, Error> {
-        let (file, factory) =
-            ArrowWriter::try_new(sink, schema.clone(), Some(properties(compression)))?
-                .into_serialized_writer()?;
+        let (file, factory) = ArrowWriter::try_new(
+            sink,
+            schema.clone(),
+            Some(properties(compression, &[], None)),
+        )?
+        .into_serialized_writer()?;
         Ok(Self {
             file,
             factory,
