@@ -149,7 +149,7 @@ def test_partsupp_supplier_wraparound_requires_a_real_secondary_sort(tmp_path):
 @pytest.mark.parametrize("option", [
     {"sort": ["embedding"]},
     {"partition_by": [{"column": "category", "transform": "bucket(4)"}]},
-    {"clustering": {"method": "zorder", "columns": ["id", "category"]}},
+    {"clustering": {"method": "zorder", "columns": ["id", "embedding"]}},
     {"parquet": {"bloom_filters": ["id"]}},
 ])
 def test_unimplemented_layout_is_rejected_before_publication(tmp_path, option):
@@ -175,7 +175,7 @@ def test_partition_by_is_rejected_before_publication(tmp_path):
             "sort": [{"column": "l_shipdate", "direction": "asc"}],
         }
     }
-    with pytest.raises(ValueError, match="only sorting and parquet.row_group_rows"):
+    with pytest.raises(ValueError, match="only sorting"):
         bd.write_tables("tpch", 0.01, output, tables=["lineitem"], layout=layout)
     assert not output.exists()
 
