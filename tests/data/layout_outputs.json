@@ -1,0 +1,96 @@
+{
+  "ssb": {
+    "clustering/zorder/parquet/0.01/lineorder/lo_orderdate_lo_custkey": {
+      "format": "parquet",
+      "layout": {
+        "lineorder": {
+          "clustering": {
+            "columns": [
+              "lo_orderdate",
+              "lo_custkey"
+            ],
+            "method": "zorder"
+          }
+        }
+      },
+      "scale_factor": 0.01,
+      "sha256": "3d244dfe4f1721e0bdbceb148c962324743c4c9628fcd4ff340f7c50cf7d1ef0",
+      "table": "lineorder"
+    },
+    "sorted/parquet/0.01/lineorder/lo_orderdate_asc": {
+      "format": "parquet",
+      "layout": {
+        "lineorder": {
+          "sort": [
+            "lo_orderdate"
+          ]
+        }
+      },
+      "scale_factor": 0.01,
+      "sha256": "bea5bf82ddb511786e7d6c13826c60f1b4df3eca7e956198599acd7924b1f66a",
+      "table": "lineorder"
+    }
+  },
+  "tpch": {
+    "clustering/hilbert/parquet/0.01/lineitem/l_shipdate_l_partkey": {
+      "format": "parquet",
+      "layout": {
+        "lineitem": {
+          "clustering": {
+            "columns": [
+              "l_shipdate",
+              "l_partkey"
+            ],
+            "method": "hilbert"
+          }
+        }
+      },
+      "scale_factor": 0.01,
+      "sha256": "69607716ed4684612c75c57e8cc7293bcb4917983b5f0468ca4ab606689aaa38",
+      "table": "lineitem"
+    },
+    "clustering/zorder/parquet/0.01/lineitem/l_shipdate_l_partkey": {
+      "format": "parquet",
+      "layout": {
+        "lineitem": {
+          "clustering": {
+            "columns": [
+              "l_shipdate",
+              "l_partkey"
+            ],
+            "method": "zorder"
+          }
+        }
+      },
+      "scale_factor": 0.01,
+      "sha256": "8e30ba42cdf9af60c4e16c24ac34cf9d252f1af2a776e93b21b6ce6727448780",
+      "table": "lineitem"
+    },
+    "sorted/parquet/0.01/orders/o_orderdate_asc": {
+      "format": "parquet",
+      "layout": {
+        "orders": {
+          "sort": [
+            "o_orderdate"
+          ]
+        }
+      },
+      "scale_factor": 0.01,
+      "sha256": "b0536b78fa178ac37aedd8407a913f0d0b36754e73bbe69fdd5fdf029d9a632b",
+      "table": "orders"
+    },
+    "sorted/tbl/0.01/orders/o_orderdate_asc": {
+      "format": "tbl",
+      "layout": {
+        "orders": {
+          "sort": [
+            "o_orderdate"
+          ]
+        }
+      },
+      "scale_factor": 0.01,
+      "sha256": "e40d373f30e0718ac2927983debf6068520669e3f34beeba8e15c117e4ebce69",
+      "table": "orders"
+    }
+  }
+}
