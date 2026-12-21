@@ -30,10 +30,15 @@
       "title": "Reject removed released contracts on pull requests"
     },
     "datagen-maintainer-docs": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-22T15:45:44Z",
+        "generation": "96b80850e25e44869fd0008f4447490b",
+        "renewals": 0,
+        "worker": "datagen-docs-migration-20261221"
+      },
       "needs": [],
       "priority": "medium-high",
-      "status": "open",
+      "status": "active",
       "title": "Extract contributor guides and preserve checked TPC attribution"
     },
     "datagen-readme-cutover": {

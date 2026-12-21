@@ -18,6 +18,15 @@
       "op": "create",
       "op_id": "0416efad100446e881e064973a08ec9d",
       "session_id": "aeb4b930f84b4c8cb48dfc1db4cbe173"
+    },
+    {
+      "actor": "datagen-docs-migration-20261221",
+      "at": "2026-12-21T15:45:44Z",
+      "client": "omp-coding-agent",
+      "generation": "96b80850e25e44869fd0008f4447490b",
+      "op": "take",
+      "op_id": "9f439a18893f40bfb647d22ec79b1c55",
+      "session_id": "aeb4b930f84b4c8cb48dfc1db4cbe173"
     }
   ]
 }
