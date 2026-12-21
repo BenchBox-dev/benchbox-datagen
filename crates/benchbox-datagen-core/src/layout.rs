@@ -296,6 +296,7 @@ impl LayoutSpec {
 pub struct NormalizedTableLayout {
     pub table: &'static str,
     pub sort: Vec<SortKey>,
+    pub clustering: Option<ClusteringSpec>,
     pub partition_by: Vec<PartitionKey>,
     pub row_group_rows: Option<usize>,
     pub spec_json: String,
@@ -404,6 +405,7 @@ fn normalize_table_layout(
     let mut root = Map::new();
     root.insert("version".to_owned(), Value::from(1));
     let mut normalized_sort = Vec::with_capacity(spec.sort.len());
+    let mut normalized_clustering: Option<ClusteringSpec> = None;
     let mut normalized_partition = Vec::with_capacity(spec.partition_by.len());
 
     if !spec.sort.is_empty() {
@@ -454,6 +456,7 @@ fn normalize_table_layout(
         }
         let mut seen = BTreeSet::new();
         let mut columns = Vec::with_capacity(clustering.columns.len());
+        let mut canonical_cols = Vec::with_capacity(clustering.columns.len());
         for column in &clustering.columns {
             let canonical = resolve_column(table, schema, column)?;
             if !seen.insert(canonical) {
@@ -461,15 +464,24 @@ fn normalize_table_layout(
                     "duplicate clustering column {canonical:?} for table {table:?}"
                 )));
             }
+            canonical_cols.push(canonical.to_owned());
             columns.push(Value::String(canonical.to_owned()));
         }
+        let canonical_spec = ClusteringSpec {
+            method: clustering.method,
+            columns: canonical_cols,
+        };
+        crate::cluster::validate_clustering_spec(table, schema, &canonical_spec)?;
+        let bits = crate::cluster::bits_per_dimension(canonical_spec.columns.len());
         let mut entry = Map::new();
+        entry.insert("bits_per_column".to_owned(), Value::from(bits));
         entry.insert("columns".to_owned(), Value::Array(columns));
         entry.insert(
             "method".to_owned(),
             Value::String(clustering.method.as_str().to_owned()),
         );
         root.insert("clustering".to_owned(), Value::Object(entry));
+        normalized_clustering = Some(canonical_spec);
     }
 
     if !spec.partition_by.is_empty() {
@@ -613,6 +625,7 @@ fn normalize_table_layout(
     Ok(NormalizedTableLayout {
         table,
         sort: normalized_sort,
+        clustering: normalized_clustering,
         partition_by: normalized_partition,
         row_group_rows: spec.parquet.row_group_rows,
         spec_json,
