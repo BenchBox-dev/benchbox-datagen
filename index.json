@@ -29,6 +29,13 @@
       "status": "done",
       "title": "Reject removed released contracts on pull requests"
     },
+    "datagen-maintainer-docs": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium-high",
+      "status": "open",
+      "title": "Extract contributor guides and preserve checked TPC attribution"
+    },
     "dynamic-query-draws": {
       "claim": null,
       "needs": [],
