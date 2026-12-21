@@ -4,8 +4,7 @@
     "Verify quickstart with released wheel, old anchors and link destinations, rendered GitHub and packaged long description, licence, wheel/sdist metadata, CI and review. No tag, PyPI publish, permission changes or privileged bypass.",
     "Generator: reviewed PR to main with required licences, tests and review-gate green; do not weaken validation."
   ],
-  "blocked_reason": "External gate: benchbox-site datagen-manual-cutover-check must be done and live destinations verified before README removal. Same-store needs cannot enforce this.",
-  "context": "Owner choices 2026-12-21: independent generator 0.4.8 manual, retain all README fragments, merge after review and green checks, normal deploy and next normal PyPI release only. Stop on missing evidence or conflicting release and record the exact gap. See BenchBox-dev/benchbox-site docs/datagen/ and tracker. No site reads of generator sources at build time.",
+  "context": "Owner choices 2026-12-21: independent generator 0.4.8 manual, retain all README fragments, merge after review and green checks, normal deploy and next normal PyPI release only. Stop on missing evidence or conflicting release and record the exact gap. See BenchBox-dev/benchbox-site docs/datagen/ and tracker. No site reads of generator sources at build time.\n\nExternal gate satisfied: benchbox-site #458 merged f3e57f97, manual live at https://benchbox.dev/docs/datagen/index.html after deploy 50858009398. Checked all 28 routes and their Markdown exports, search, sidebar and llms.txt.",
   "description": "External prerequisite: benchbox-site datagen-manual-cutover-check done, with live links. Replace README.md with 400–650 words: intro, Python 3.11+, install, executable small example, datasets, docs, contributors, MIT/TPC notice. Set pyproject.toml Documentation URL.",
   "links": [
     "https://github.com/BenchBox-dev/benchbox-datagen/blob/v0.4.8/README.md",
@@ -26,6 +25,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "5ba4a19a5c5743b1b60da988ca7dfb73",
+      "session_id": "aeb4b930f84b4c8cb48dfc1db4cbe173"
+    },
+    {
+      "actor": "datagen-docs-migration-20261221",
+      "at": "2026-12-21T17:44:38Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "41db003dd3b54f17a3d622a6d4f8bda6",
       "session_id": "aeb4b930f84b4c8cb48dfc1db4cbe173"
     }
   ]
