@@ -6,6 +6,16 @@
     "Values outside the supported key width or domain raise ValueError before writing; nothing is clamped or truncated (test). This is also BenchBox #5194 review finding D2."
   ],
   "context": "2026-12-20: needed by BenchBox native-organized-stream-writer. BenchBox contract: integer and boolean coordinates (null maps to zero), unsupported dimensions and out-of-domain values are rejected rather than truncated; partition keys sort ahead of the curve key. Reconcile with this item's wider key mapping (decimals, dates, strings by prefix) before release, and record which types BenchBox may request.",
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "id": 1,
+      "kind": "question",
+      "recorded_at": "2026-12-21T00:48:03Z",
+      "session": "9814f02ce70c4232be751325a08d3f40",
+      "text": "Which clustering keys are allowed? This item maps integers, decimals, dates, timestamps and string prefixes; the BenchBox contract (ADR in #5194) allows only integer and boolean coordinates with null mapped to zero, Z-order 32 bits and Hilbert 16 bits per column, and today's Python Hilbert takes exactly two columns. 'Null maps to zero' also collides with real zeros and with 'nulls last'. Recommended: one list recorded on both items - integers, booleans and dates; nulls ordered last through a separate null flag; Hilbert two or more columns; out-of-range values rejected."
+    }
+  ],
   "description": "## Problem\nMulti-column clustering (z-order, Hilbert) improves data skipping on several predicates at once and is a common layout in lakehouse benchmarks, but BenchBox can only approximate it in Python.\n\n## Outcome\nParquet tables can be clustered by z-order or Hilbert curve over two or more columns, with deterministic bytes and bounded memory.\n\n## Change\n- Map each clustering column to an order-preserving unsigned key (integers, decimals, dates, timestamps; strings by a fixed-length prefix), interleave bits (z-order) or compute the Hilbert index, and sort by it through the external sort from layout-sorted-output.\n- Record the curve, columns and key mapping in file metadata.\n- Report per-column min/max overlap across row groups as a quality measure.\n\n## Guardrails\n- Work in a ~/Developer/worktrees/benchbox-datagen.wt-<slug> worktree; CI builds and tests (no local cargo or maturin builds).\n- Default output (no layout requested) stays byte-identical: committed golden hashes must not change.\n- Layout output is deterministic: identical bytes across thread counts, hosts and reruns for the same layout spec.\n- Memory and time rows for new cells are approved by the owner before measuring; a miss blocks the option.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
   "sessions": [
     {
@@ -30,6 +40,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "d039ceaaeb29433f9cd9fe12dac2b998",
+      "session_id": "9814f02ce70c4232be751325a08d3f40"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cadf98e0d152edbef4345c47",
+      "at": "2026-12-21T00:48:03Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "f08b7518d3f8482ea7d4ca7f066bb6b0",
       "session_id": "9814f02ce70c4232be751325a08d3f40"
     }
   ]
