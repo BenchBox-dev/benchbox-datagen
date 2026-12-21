@@ -36,6 +36,15 @@
       "status": "open",
       "title": "Extract contributor guides and preserve checked TPC attribution"
     },
+    "datagen-readme-cutover": {
+      "claim": null,
+      "needs": [
+        "datagen-maintainer-docs"
+      ],
+      "priority": "medium-high",
+      "status": "open",
+      "title": "Replace the package README and point PyPI to verified public documentation"
+    },
     "dynamic-query-draws": {
       "claim": null,
       "needs": [],
