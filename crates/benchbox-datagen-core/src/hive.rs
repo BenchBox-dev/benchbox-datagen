@@ -5,7 +5,7 @@ use std::sync::Arc;
 use arrow::array::{
     Array, ArrayRef, BinaryArray, BooleanArray, Date32Array, Date64Array, Decimal128Array,
     Decimal128Builder, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int32Builder,
-    Int64Array, LargeUtf8Array, StringArray, StringBuilder, TimestampMicrosecondArray,
+    Int64Array, LargeStringArray, StringArray, StringBuilder, TimestampMicrosecondArray,
     TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray, UInt8Array,
     UInt16Array, UInt32Array, UInt64Array,
 };
@@ -503,7 +503,7 @@ fn compute_bucket_array(col: &ArrayRef, buckets: u32) -> Result<ArrayRef, Error>
         DataType::LargeUtf8 => {
             let arr = col
                 .as_any()
-                .downcast_ref::<LargeUtf8Array>()
+                .downcast_ref::<LargeStringArray>()
                 .expect("LargeUtf8");
             for i in 0..n {
                 if arr.is_null(i) {
@@ -553,7 +553,7 @@ fn compute_truncate_array(col: &ArrayRef, width: u32) -> Result<ArrayRef, Error>
         DataType::LargeUtf8 => {
             let arr = col
                 .as_any()
-                .downcast_ref::<LargeUtf8Array>()
+                .downcast_ref::<LargeStringArray>()
                 .expect("LargeUtf8");
             let mut builder = StringBuilder::with_capacity(n, n * width.min(16) as usize);
             for i in 0..n {
@@ -879,7 +879,7 @@ pub(crate) fn format_partition_value(array: &ArrayRef, row: usize) -> Result<Str
         DataType::LargeUtf8 => {
             let s = array
                 .as_any()
-                .downcast_ref::<LargeUtf8Array>()
+                .downcast_ref::<LargeStringArray>()
                 .expect("LargeUtf8")
                 .value(row);
             return Ok(escape_hive_path_name(s));
