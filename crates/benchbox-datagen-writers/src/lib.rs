@@ -280,6 +280,7 @@ pub struct IncrementalParquetWriter<W: Write + Send> {
     writer: ArrowWriter<W>,
     rows: u64,
     max_rows: usize,
+    byte_capped: bool,
 }
 
 impl<W: Write + Send> IncrementalParquetWriter<W> {
@@ -322,6 +323,7 @@ impl<W: Write + Send> IncrementalParquetWriter<W> {
         row_group_rows: Option<usize>,
     ) -> Result<Self, Error> {
         let max_rows = effective_row_group_rows(&schema, row_group_rows);
+        let byte_capped = row_group_rows.is_none() && max_rows < ROW_GROUP_ROWS;
         Ok(Self {
             writer: ArrowWriter::try_new(
                 sink,
@@ -335,6 +337,7 @@ impl<W: Write + Send> IncrementalParquetWriter<W> {
             )?,
             rows: 0,
             max_rows,
+            byte_capped,
         })
     }
 
@@ -345,7 +348,7 @@ impl<W: Write + Send> IncrementalParquetWriter<W> {
     }
 
     pub fn finish(mut self) -> Result<(W, u64), Error> {
-        if self.max_rows < ROW_GROUP_ROWS && self.rows > self.max_rows as u64 {
+        if self.byte_capped && self.rows > self.max_rows as u64 {
             self.writer.append_key_value_metadata(KeyValue::new(
                 ROW_GROUP_BYTES_KEY.to_owned(),
                 VECTOR_ROW_GROUP_BYTES.to_string(),

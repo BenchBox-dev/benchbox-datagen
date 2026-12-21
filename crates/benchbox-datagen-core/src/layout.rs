@@ -477,6 +477,16 @@ fn normalize_table_layout(
         let mut keys = Vec::with_capacity(spec.partition_by.len());
         for key in &spec.partition_by {
             let canonical = resolve_column(table, schema, &key.column)?;
+            if schema
+                .field_with_name(canonical)
+                .map_err(|e| invalid_layout(e.to_string()))?
+                .data_type()
+                .is_nested()
+            {
+                return Err(invalid_layout(format!(
+                    "partition key {table}.{canonical} must be a scalar column"
+                )));
+            }
             match key.transform {
                 PartitionTransform::Bucket(0) => {
                     return Err(invalid_layout(format!(
@@ -493,6 +503,14 @@ fn normalize_table_layout(
             if !seen.insert(canonical) {
                 return Err(invalid_layout(format!(
                     "duplicate partition column {canonical:?} for table {table:?}"
+                )));
+            }
+            if key.transform == PartitionTransform::Identity
+                && let Some(sort_key) = normalized_sort.iter().find(|s| s.column == canonical)
+                && (sort_key.direction != SortDirection::Asc || sort_key.nulls != NullOrder::Last)
+            {
+                return Err(invalid_layout(format!(
+                    "sort key {table}.{canonical} conflicts with identity partition_by column (must be ascending nulls last)"
                 )));
             }
             normalized_partition.push(PartitionKey {
@@ -808,6 +826,49 @@ mod tests {
                 Format::Parquet,
                 &GeneratorOptions::Default,
                 &missing_partition_col
+            ),
+            Err(Error::InvalidLayout(_))
+        ));
+
+        let nested_partition_col = LayoutSpec {
+            tables: BTreeMap::from([(
+                "vectors".to_owned(),
+                TableLayoutSpec {
+                    partition_by: vec![PartitionKey::identity("embedding")],
+                    ..Default::default()
+                },
+            )]),
+        };
+        assert!(matches!(
+            validate_layout(
+                "vector_search".parse().unwrap(),
+                Format::Parquet,
+                &GeneratorOptions::Default,
+                &nested_partition_col
+            ),
+            Err(Error::InvalidLayout(_))
+        ));
+
+        let conflicting_partition_sort = LayoutSpec {
+            tables: BTreeMap::from([(
+                "orders".to_owned(),
+                TableLayoutSpec {
+                    partition_by: vec![PartitionKey::identity("o_orderstatus")],
+                    sort: vec![SortKey {
+                        column: "o_orderstatus".to_owned(),
+                        direction: SortDirection::Desc,
+                        nulls: NullOrder::Last,
+                    }],
+                    ..Default::default()
+                },
+            )]),
+        };
+        assert!(matches!(
+            validate_layout(
+                Benchmark::Tpch,
+                Format::Parquet,
+                &GeneratorOptions::Default,
+                &conflicting_partition_sort
             ),
             Err(Error::InvalidLayout(_))
         ));

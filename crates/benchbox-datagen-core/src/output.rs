@@ -19,8 +19,8 @@ use parquet::errors::ParquetError;
 
 use crate::generate;
 use crate::layout::{
-    LayoutSpec, NormalizedTableLayout, PartitionTransform, SortKey, is_generation_order,
-    parquet_sorting_columns, validate_layout,
+    LayoutSpec, NormalizedTableLayout, SortKey, is_generation_order, parquet_sorting_columns,
+    validate_layout,
 };
 use crate::sort::{SortConfig, sort_table_into};
 use crate::synthetic;
@@ -291,13 +291,9 @@ fn write_with(
             || !spec.parquet.bloom_filters.is_empty()
             || !spec.parquet.column_encodings.is_empty()
             || !spec.parquet.dictionary_columns.is_empty();
-        let unsupported_partition = spec
-            .partition_by
-            .iter()
-            .any(|p| p.transform != PartitionTransform::Identity);
-        if spec.clustering.is_some() || unsupported_partition || unsupported_parquet {
+        if spec.clustering.is_some() || !spec.partition_by.is_empty() || unsupported_parquet {
             return Err(Error::InvalidLayout(format!(
-                "only sorting, identity partition_by prefix, and parquet.row_group_rows are supported when writing table {name:?}"
+                "only sorting and parquet.row_group_rows are supported when writing table {name:?}"
             )));
         }
     }

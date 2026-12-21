@@ -95,11 +95,16 @@ fn is_nan_array(col: &ArrayRef) -> Result<ArrayRef, Error> {
     Ok(Arc::new(builder.finish()))
 }
 
+struct SortKeyPlan {
+    columns: Vec<(usize, bool)>,
+    preserve_order: bool,
+}
+
 fn build_row_converter(
     schema: &SchemaRef,
     sort_keys: &[SortKey],
-) -> Result<(RowConverter, Vec<(usize, bool)>), Error> {
-    let mut fields = Vec::with_capacity(sort_keys.len());
+) -> Result<(RowConverter, SortKeyPlan), Error> {
+    let mut fields = Vec::with_capacity(sort_keys.len() * 2 + 1);
     let mut indices = Vec::with_capacity(sort_keys.len());
     for key in sort_keys {
         let idx = schema.index_of(&key.column).map_err(|e| {
@@ -124,14 +129,32 @@ fn build_row_converter(
         fields.push(SortField::new_with_options(data_type, options));
         indices.push((idx, is_float));
     }
+    let preserve_order = fields.is_empty();
+    if preserve_order {
+        fields.push(SortField::new(DataType::Boolean));
+    }
     let converter = RowConverter::new(fields)
         .map_err(|e| Error::Encode(format!("failed to initialize sort key converter: {e}")))?;
-    Ok((converter, indices))
+    Ok((
+        converter,
+        SortKeyPlan {
+            columns: indices,
+            preserve_order,
+        },
+    ))
 }
 
-fn key_columns(batch: &RecordBatch, key_indices: &[(usize, bool)]) -> Result<Vec<ArrayRef>, Error> {
-    let mut cols = Vec::with_capacity(key_indices.len());
-    for &(idx, is_float) in key_indices {
+fn key_columns(batch: &RecordBatch, plan: &SortKeyPlan) -> Result<Vec<ArrayRef>, Error> {
+    if plan.preserve_order {
+        return Ok(vec![Arc::new(arrow::array::BooleanArray::from(vec![
+            false;
+            batch
+                .num_rows(
+                )
+        ]))]);
+    }
+    let mut cols = Vec::with_capacity(plan.columns.len() * 2);
+    for &(idx, is_float) in &plan.columns {
         let col = batch.column(idx);
         if is_float {
             cols.push(is_nan_array(col)?);
@@ -144,13 +167,13 @@ fn key_columns(batch: &RecordBatch, key_indices: &[(usize, bool)]) -> Result<Vec
 fn sort_batch(
     batch: &RecordBatch,
     converter: &RowConverter,
-    key_indices: &[(usize, bool)],
+    plan: &SortKeyPlan,
 ) -> Result<RecordBatch, Error> {
     let n = batch.num_rows();
-    if n <= 1 {
+    if n <= 1 || plan.preserve_order {
         return Ok(batch.clone());
     }
-    let cols = key_columns(batch, key_indices)?;
+    let cols = key_columns(batch, plan)?;
     let rows = converter
         .convert_columns(&cols)
         .map_err(|e| Error::Encode(format!("failed to encode sort keys: {e}")))?;
@@ -251,7 +274,7 @@ impl RunCursor {
     fn open(
         path: &Path,
         converter: &RowConverter,
-        key_indices: &[(usize, bool)],
+        key_indices: &SortKeyPlan,
         batch_size: usize,
     ) -> Result<Self, Error> {
         let file =
@@ -274,7 +297,7 @@ impl RunCursor {
     fn load_next_batch(
         &mut self,
         converter: &RowConverter,
-        key_indices: &[(usize, bool)],
+        key_indices: &SortKeyPlan,
     ) -> Result<bool, Error> {
         self.batch = None;
         self.rows = None;
@@ -306,7 +329,7 @@ impl RunCursor {
         run_idx: usize,
         max_rows: usize,
         converter: &RowConverter,
-        key_indices: &[(usize, bool)],
+        key_indices: &SortKeyPlan,
     ) -> Result<(RecordBatch, Option<OwnedRow>), Error> {
         let batch = self
             .batch
@@ -351,7 +374,7 @@ fn merge_runs<F>(
     run_paths: &[PathBuf],
     schema: &SchemaRef,
     converter: &RowConverter,
-    key_indices: &[(usize, bool)],
+    key_indices: &SortKeyPlan,
     cancel: &AtomicBool,
     mut sink: F,
 ) -> Result<u64, Error>

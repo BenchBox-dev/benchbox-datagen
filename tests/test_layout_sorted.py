@@ -167,28 +167,17 @@ def test_part_selection_is_refused_with_organized_layout(tmp_path):
     assert not output.exists()
 
 
-def test_partition_by_identity_orders_as_ascending_prefix_ahead_of_sort(tmp_path):
+def test_partition_by_is_rejected_before_publication(tmp_path):
+    output = tmp_path / "data"
     layout = {
         "lineitem": {
             "partition_by": ["l_returnflag"],
-            "sort": [
-                {"column": "l_shipdate", "direction": "asc"},
-                {"column": "l_orderkey", "direction": "desc"},
-            ],
+            "sort": [{"column": "l_shipdate", "direction": "asc"}],
         }
     }
-    (file,) = bd.write_tables("tpch", 0.01, tmp_path, tables=["lineitem"], layout=layout)
-    table = pq.read_table(file.path)
-    tuples = [
-        (flag, date, -key)
-        for flag, date, key in zip(
-            table["l_returnflag"].to_pylist(),
-            table["l_shipdate"].to_pylist(),
-            table["l_orderkey"].to_pylist(),
-            strict=True,
-        )
-    ]
-    assert tuples == sorted(tuples)
+    with pytest.raises(ValueError, match="only sorting and parquet.row_group_rows"):
+        bd.write_tables("tpch", 0.01, output, tables=["lineitem"], layout=layout)
+    assert not output.exists()
 
 
 def test_parquet_row_group_rows_override_applies_and_records_metadata(tmp_path):
@@ -203,3 +192,21 @@ def test_parquet_row_group_rows_override_applies_and_records_metadata(tmp_path):
     sizes = [meta.row_group(i).num_rows for i in range(meta.num_row_groups)]
     assert sizes == [4000, 4000, 4000, 3000]
     assert meta.metadata[b"benchbox.parquet_row_group_rows"] == b"4000"
+    assert b"benchbox.parquet_row_group_bytes" not in meta.metadata
+
+
+def test_parquet_row_group_rows_only_layout_without_sort(tmp_path):
+    (plain,) = bd.write_tables("tpch", 0.01, tmp_path / "plain", tables=["orders"])
+    (rg_only,) = bd.write_tables(
+        "tpch",
+        0.01,
+        tmp_path / "rg_only",
+        tables=["orders"],
+        layout={"orders": {"parquet": {"row_group_rows": 4000}}},
+    )
+    assert pq.read_table(rg_only.path).equals(pq.read_table(plain.path))
+    meta = pq.read_metadata(rg_only.path)
+    sizes = [meta.row_group(i).num_rows for i in range(meta.num_row_groups)]
+    assert sizes == [4000, 4000, 4000, 3000]
+    assert meta.metadata[b"benchbox.parquet_row_group_rows"] == b"4000"
+    assert b"benchbox.parquet_row_group_bytes" not in meta.metadata
