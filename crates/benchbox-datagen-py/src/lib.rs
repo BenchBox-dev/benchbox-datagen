@@ -627,14 +627,33 @@ fn parse_layout(layout: Option<&Bound<'_, PyDict>>) -> PyResult<LayoutSpec> {
         let mut spec = TableLayoutSpec::default();
         for (k, v) in table_dict.iter() {
             match layout_string("table layout key", &k)?.as_str() {
-                "sort" | "clustering" | "partition_by" | "parquet" if v.is_none() => continue,
+                "sort"
+                | "clustering"
+                | "partition_by"
+                | "hive_partitioning"
+                | "drop_partition_columns"
+                | "max_open_files"
+                | "parquet"
+                    if v.is_none() =>
+                {
+                    continue;
+                }
                 "sort" => spec.sort = parse_sort_keys(&v)?,
                 "clustering" => spec.clustering = Some(parse_clustering(&v)?),
                 "partition_by" => spec.partition_by = parse_partition_by(&v)?,
+                "hive_partitioning" => {
+                    spec.hive_partitioning = layout_bool("hive_partitioning", &v)?;
+                }
+                "drop_partition_columns" => {
+                    spec.drop_partition_columns = Some(layout_bool("drop_partition_columns", &v)?);
+                }
+                "max_open_files" => {
+                    spec.max_open_files = Some(layout_usize("max_open_files", &v)?);
+                }
                 "parquet" => spec.parquet = parse_parquet_layout(&v)?,
                 other => {
                     return Err(PyValueError::new_err(format!(
-                        "unknown layout key {other:?} for table {table_name:?}; supported: sort, clustering, partition_by, parquet"
+                        "unknown layout key {other:?} for table {table_name:?}; supported: sort, clustering, partition_by, hive_partitioning, drop_partition_columns, max_open_files, parquet"
                     )));
                 }
             }

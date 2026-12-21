@@ -115,18 +115,23 @@ passing a seed to an unseeded benchmark (`tpch`) raises `ValueError`.
 `layout` is an optional per-table dict (`{table_name: {...}}`) describing the requested layout.
 `write_tables` supports sorting on scalar keys for both Parquet and delimited files,
 Z-order (1 to 16 columns) and Hilbert (2 to 16 columns) clustering for Parquet output,
+physical Hive-style directory partitioning (`hive_partitioning: True` with `partition_by`) for Parquet and delimited files,
 and `parquet.row_group_rows`.
 Clustering accepts integers, booleans, decimals, dates, microsecond timestamps, and UTF-8 strings (8-byte prefix),
 encodes each column into 64 order-preserving bits (exact for all integer, date, timestamp, boolean, and `Decimal128` precision <= 18 types;
 top 64 significant bits of declared precision for `Decimal128` precision > 18; 8-byte prefix for UTF-8),
 interleaves into a `64 * len(columns)`-bit key (recording `bits_per_column: 64` in `benchbox.layout_spec`), and places rows with any null clustering column last.
+Physical Hive partitioning writes `<table>/<key>=<value>/part-00000.<ext>` directories in deterministic logical partition order using `identity`, `year`, `month`, `day`, `hour`, `bucket(N)`, or `truncate(W)` transforms, escapes path names with Hive/Spark rules (`__HIVE_DEFAULT_PARTITION__` for nulls), drops identity partition columns from data files by default (`drop_partition_columns: True`), keeps at most one output file open at a time, and with `parts > 1` splits each partition at `ceil(total_rows / parts)` rows without merging across partitions.
 Ties retain generation order. Multipart output follows global order in the returned file list.
 Parquet row groups record their sorting columns when `sort` is set.
-`partition_by` and the remaining `parquet` options are reserved for validation and raise `ValueError` on write rather than labeling unchanged output.
+`partition_by` without `hive_partitioning: True` and the remaining `parquet` options are reserved for validation and raise `ValueError` on write rather than labeling unchanged output.
 The specification accepts:
 `sort` (sequence of column names or `{"column": ..., "direction": "asc"|"desc", "nulls": "first"|"last"}`),
 `clustering` (`{"method": "zorder"|"hilbert", "columns": [...]}`),
 `partition_by` (sequence of column names or `{"column": ..., "transform": "identity"|"year"|"month"|"day"|"hour"|"bucket(N)"|"truncate(W)"}`),
+`hive_partitioning` (`bool`, default `False`),
+`drop_partition_columns` (`bool`, default `True` when `hive_partitioning` is `True`),
+`max_open_files` (optional positive `int`),
 and `parquet` (`row_group_rows`, `data_page_size_bytes`, `statistics`, `page_index`, `bloom_filters`, `column_encodings`, `dictionary_columns`).
 Absent or empty `layout` leaves output bytes unchanged and `FileStat.layout_hash` as `None`.
 Invalid specs (unknown table or column, specifying both `sort` and `clustering` on one table, non-positive sizes or buckets, or `parquet` options with `format="tbl"`) raise `ValueError` before any output directory or file is created.

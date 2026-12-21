@@ -18,6 +18,10 @@ use benchbox_datagen_writers::{
 use parquet::errors::ParquetError;
 
 use crate::generate;
+use crate::hive::{
+    compute_partition_array, format_partition_value, partition_dir_key, project_batch,
+    projected_schema_and_indices,
+};
 use crate::layout::{
     ClusteringSpec, LayoutSpec, NormalizedTableLayout, SortKey, is_generation_order,
     parquet_sorting_columns, validate_layout,
@@ -291,9 +295,10 @@ fn write_with(
             || !spec.parquet.bloom_filters.is_empty()
             || !spec.parquet.column_encodings.is_empty()
             || !spec.parquet.dictionary_columns.is_empty();
-        if !spec.partition_by.is_empty() || unsupported_parquet {
+        let unsupported_partition = !spec.hive_partitioning && !spec.partition_by.is_empty();
+        if unsupported_partition || unsupported_parquet {
             return Err(Error::InvalidLayout(format!(
-                "only sorting, clustering, and parquet.row_group_rows are supported when writing table {name:?}"
+                "only sorting, clustering, hive_partitioning, and parquet.row_group_rows are supported when writing table {name:?}"
             )));
         }
         if spec.clustering.is_some() && request.format != Format::Parquet {
@@ -329,6 +334,10 @@ fn write_with(
         for table in tables {
             let split = request.parts > 1
                 && generate::splittable(request.benchmark, table, request.scale_factor);
+            if let Some(layout) = layouts.get(table).filter(|layout| layout.hive_partitioning) {
+                job.write_hive_partitioned(table, request.parts, layout, &mut stats)?;
+                continue;
+            }
             let effective_sort = layouts
                 .get(table)
                 .map(NormalizedTableLayout::effective_sort)
@@ -412,6 +421,15 @@ impl TableJob<'_> {
             }
             _ => false,
         }
+    }
+
+    fn create_new(&self, path: &Path) -> Result<File, Error> {
+        let file = File::create_new(path).map_err(|e| io_error(path, e))?;
+        self.created
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(path.to_path_buf());
+        Ok(file)
     }
 
     fn create(&self, path: &Path) -> Result<File, Error> {
@@ -515,6 +533,7 @@ impl TableJob<'_> {
             scale_factor: self.scale_factor,
             options: self.options,
             slices: &slices,
+            partition_keys: &[],
             sort_keys,
             clustering,
             spill_parent: self.dir,
@@ -649,6 +668,234 @@ impl TableJob<'_> {
             let (path, sink) = open_part(current_part)?;
             stats.push(close_part(path, sink, 0)?);
             current_part += 1;
+        }
+        Ok(())
+    }
+
+    fn write_hive_partitioned(
+        &self,
+        table: &'static str,
+        parts: i32,
+        layout: &NormalizedTableLayout,
+        stats: &mut Vec<FileStats>,
+    ) -> Result<(), Error> {
+        let schema = generate::schema(self.benchmark, table, self.options);
+        let (projected_schema, projected_indices) = projected_schema_and_indices(
+            &schema,
+            &layout.partition_by,
+            layout.drop_partition_columns,
+        );
+        let slices = generate::plan(
+            self.benchmark,
+            table,
+            self.scale_factor,
+            self.chunk_rows,
+            self.seed,
+            self.options,
+        );
+        let (workers, window) = if self.bounded(table) {
+            let bounded = self.buffered.min(2);
+            (bounded, bounded)
+        } else {
+            (self.workers, self.buffered * 2)
+        };
+        let config = SortConfig {
+            benchmark: self.benchmark,
+            table,
+            scale_factor: self.scale_factor,
+            options: self.options,
+            slices: &slices,
+            partition_keys: &layout.partition_by,
+            sort_keys: &layout.sort,
+            clustering: layout.clustering.as_ref(),
+            spill_parent: self.dir,
+            workers,
+            window,
+            cancel: self.cancel,
+        };
+        enum PartSink<'a> {
+            Parquet(Box<IncrementalParquetWriter<BufWriter<File>>>),
+            Tbl(Box<Cancellable<'a, TextEncoder<BufWriter<File>>>>),
+        }
+
+        let text_format = generate::text_format(self.benchmark, table);
+        if self.format == Format::Tbl {
+            synthetic::delimited::check(&projected_schema).map_err(|e| io_error(self.dir, e))?;
+        }
+        let extra_metadata = self.layout_metadata(table, &projected_schema);
+        let sorting = parquet_sorting_columns(&projected_schema, &layout.sort);
+        let dir_keys: Vec<String> = layout.partition_by.iter().map(partition_dir_key).collect();
+        let extension = match self.format {
+            Format::Tbl => generate::delimited_extension(self.benchmark, table),
+            Format::Parquet => self.format.name(),
+        };
+        let suffix = self.text.map_or(String::new(), |text| {
+            format!(".{}", text.codec().extension())
+        });
+        let table_root = self.dir.join(table);
+
+        let open_partition_file =
+            |segments: &[String], file_idx: usize| -> Result<(PathBuf, PartSink<'_>), Error> {
+                let mut dir = table_root.clone();
+                for seg in segments {
+                    dir.push(seg);
+                }
+                fs::create_dir_all(&dir).map_err(|e| io_error(&dir, e))?;
+                let path = dir.join(format!("part-{file_idx:05}.{extension}{suffix}"));
+                let file = self.create_new(&path)?;
+                let sink = match self.format {
+                    Format::Parquet => PartSink::Parquet(Box::new(
+                        IncrementalParquetWriter::with_options_and_row_group_rows(
+                            BufWriter::new(file),
+                            projected_schema.clone(),
+                            self.compression,
+                            &extra_metadata,
+                            sorting.clone(),
+                            layout.row_group_rows,
+                        )
+                        .map_err(|e| writer_error(&path, e))?,
+                    )),
+                    Format::Tbl => {
+                        let mut sink = Cancellable {
+                            inner: TextEncoder::new(BufWriter::new(file), self.text)
+                                .map_err(|e| io_error(&path, e))?,
+                            cancel: self.cancel,
+                        };
+                        if text_format.header {
+                            let mut header = Vec::new();
+                            synthetic::delimited::encode_header(
+                                &projected_schema,
+                                &text_format,
+                                &mut header,
+                            );
+                            sink.write_all(&header).map_err(|e| io_error(&path, e))?;
+                        }
+                        PartSink::Tbl(Box::new(sink))
+                    }
+                };
+                Ok((path, sink))
+            };
+
+        let close_part =
+            |path: PathBuf, sink: PartSink<'_>, rows: u64| -> Result<FileStats, Error> {
+                match sink {
+                    PartSink::Parquet(writer) => {
+                        let (mut out, written) =
+                            writer.finish().map_err(|e| writer_error(&path, e))?;
+                        out.flush().map_err(|e| io_error(&path, e))?;
+                        self.stats(table, path, written)
+                    }
+                    PartSink::Tbl(sink) => {
+                        sink.inner.finish().map_err(|e| io_error(&path, e))?;
+                        self.stats(table, path, rows)
+                    }
+                }
+            };
+
+        let mut current_segments: Option<Vec<String>> = None;
+        let mut next_part_by_dir: BTreeMap<Vec<String>, usize> = BTreeMap::new();
+        let mut part_in_dir = 0usize;
+        let mut active: Option<(PathBuf, PartSink<'_>, u64)> = None;
+        let mut buf = Vec::new();
+
+        let total_rows = sort_table_into(&config, |total_rows, batch| {
+            let target_rows = if parts > 1 {
+                total_rows.div_ceil(parts as u64).max(1)
+            } else {
+                u64::MAX
+            };
+            let part_arrays = layout
+                .partition_by
+                .iter()
+                .map(|key| compute_partition_array(&batch, key))
+                .collect::<Result<Vec<_>, _>>()?;
+            let projected = project_batch(&batch, &projected_schema, &projected_indices)?;
+            let n = batch.num_rows();
+            let mut row = 0usize;
+            while row < n {
+                let mut segments = Vec::with_capacity(dir_keys.len());
+                for (key_name, arr) in dir_keys.iter().zip(part_arrays.iter()) {
+                    let val = format_partition_value(arr, row)?;
+                    segments.push(format!("{key_name}={val}"));
+                }
+                let run_start = row;
+                row += 1;
+                while row < n {
+                    let mut same = true;
+                    for (idx, (key_name, arr)) in
+                        dir_keys.iter().zip(part_arrays.iter()).enumerate()
+                    {
+                        let val = format_partition_value(arr, row)?;
+                        if segments[idx].len() != key_name.len() + 1 + val.len()
+                            || !segments[idx].ends_with(&val)
+                        {
+                            same = false;
+                            break;
+                        }
+                    }
+                    if !same {
+                        break;
+                    }
+                    row += 1;
+                }
+                if current_segments.as_ref() != Some(&segments) {
+                    if let Some((path, sink, written)) = active.take() {
+                        stats.push(close_part(path, sink, written)?);
+                    }
+                    if let Some(prev) = current_segments.take() {
+                        next_part_by_dir.insert(prev, part_in_dir + 1);
+                    }
+                    part_in_dir = *next_part_by_dir.get(&segments).unwrap_or(&0);
+                    current_segments = Some(segments);
+                }
+                let mut offset = run_start;
+                while offset < row {
+                    if active.is_none() {
+                        let segs = current_segments.as_ref().expect("segments set");
+                        let (path, sink) = open_partition_file(segs, part_in_dir)?;
+                        active = Some((path, sink, 0));
+                    }
+                    let remaining = {
+                        let (_, _, written) = active.as_ref().expect("active file");
+                        target_rows.saturating_sub(*written)
+                    };
+                    if remaining == 0 {
+                        let (path, sink, written) = active.take().expect("active file");
+                        stats.push(close_part(path, sink, written)?);
+                        part_in_dir += 1;
+                        continue;
+                    }
+                    let take_rows = ((row - offset) as u64).min(remaining) as usize;
+                    let piece = projected.slice(offset, take_rows);
+                    let (path, sink, written) = active.as_mut().expect("active file");
+                    match sink {
+                        PartSink::Parquet(writer) => {
+                            writer.write(&piece).map_err(|e| writer_error(path, e))?;
+                        }
+                        PartSink::Tbl(out) => {
+                            buf.clear();
+                            synthetic::delimited::encode(&piece, &text_format, &mut buf)
+                                .map_err(|e| io_error(path, e))?;
+                            out.write_all(&buf).map_err(|e| io_error(path, e))?;
+                        }
+                    }
+                    *written += take_rows as u64;
+                    offset += take_rows;
+                    if *written == target_rows {
+                        let (path, sink, written) = active.take().expect("active file");
+                        stats.push(close_part(path, sink, written)?);
+                        part_in_dir += 1;
+                    }
+                }
+            }
+            Ok(())
+        })?;
+
+        if let Some((path, sink, written)) = active.take() {
+            stats.push(close_part(path, sink, written)?);
+        }
+        if total_rows == 0 {
+            fs::create_dir_all(&table_root).map_err(|e| io_error(&table_root, e))?;
         }
         Ok(())
     }

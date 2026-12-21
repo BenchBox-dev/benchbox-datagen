@@ -4,6 +4,7 @@
 mod cluster;
 mod dsqgen;
 mod generate;
+mod hive;
 mod layout;
 mod options;
 mod output;
