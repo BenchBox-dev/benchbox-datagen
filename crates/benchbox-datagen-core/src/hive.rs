@@ -912,10 +912,26 @@ pub(crate) fn format_partition_value(array: &ArrayRef, row: usize) -> Result<Str
                 .downcast_ref::<Date64Array>()
                 .expect("Date64")
                 .value(row);
-            let (y, m, d) = civil_from_days(ms.div_euclid(86_400_000));
-            format!("{y:04}-{m:02}-{d:02}")
+            let secs = ms.div_euclid(1_000);
+            let sub_ms = ms.rem_euclid(1_000);
+            let days = secs.div_euclid(86_400);
+            let sod = secs.rem_euclid(86_400);
+            let (y, m, d) = civil_from_days(days);
+            if sod == 0 && sub_ms == 0 {
+                format!("{y:04}-{m:02}-{d:02}")
+            } else {
+                let hh = sod / 3600;
+                let mm = (sod % 3600) / 60;
+                let ss = sod % 60;
+                let formatted = if sub_ms == 0 {
+                    format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}")
+                } else {
+                    format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}.{sub_ms:03}")
+                };
+                return Ok(escape_hive_path_name(&formatted));
+            }
         }
-        DataType::Timestamp(unit, _) => {
+        DataType::Timestamp(unit, tz) => {
             let raw_val = match unit {
                 TimeUnit::Second => array
                     .as_any()
@@ -945,8 +961,36 @@ pub(crate) fn format_partition_value(array: &ArrayRef, row: usize) -> Result<Str
             let hh = sod / 3600;
             let mm = (sod % 3600) / 60;
             let ss = sod % 60;
+            let frac = match unit {
+                TimeUnit::Second => String::new(),
+                TimeUnit::Millisecond => {
+                    let sub = raw_val.rem_euclid(1_000);
+                    if sub == 0 {
+                        String::new()
+                    } else {
+                        format!(".{sub:03}")
+                    }
+                }
+                TimeUnit::Microsecond => {
+                    let sub = raw_val.rem_euclid(1_000_000);
+                    if sub == 0 {
+                        String::new()
+                    } else {
+                        format!(".{sub:06}")
+                    }
+                }
+                TimeUnit::Nanosecond => {
+                    let sub = raw_val.rem_euclid(1_000_000_000);
+                    if sub == 0 {
+                        String::new()
+                    } else {
+                        format!(".{sub:09}")
+                    }
+                }
+            };
+            let tz_suffix = tz.as_deref().unwrap_or("");
             return Ok(escape_hive_path_name(&format!(
-                "{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}"
+                "{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}{frac}{tz_suffix}"
             )));
         }
         DataType::Utf8 => {
