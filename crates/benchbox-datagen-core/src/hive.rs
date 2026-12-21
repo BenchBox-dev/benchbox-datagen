@@ -988,7 +988,7 @@ pub(crate) fn format_partition_value(array: &ArrayRef, row: usize) -> Result<Str
                     }
                 }
             };
-            let tz_suffix = tz.as_deref().unwrap_or("");
+            let tz_suffix = if tz.is_some() { "Z" } else { "" };
             return Ok(escape_hive_path_name(&format!(
                 "{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}{frac}{tz_suffix}"
             )));
@@ -1037,5 +1037,17 @@ mod tests {
         assert_eq!(escape_hive_path_name(".."), "%2E%2E");
         assert_eq!(escape_hive_path_name("a/b=c%d?e"), "a%2Fb%3Dc%25d%3Fe");
         assert_eq!(escape_hive_path_name("café 日本語"), "café 日本語");
+    }
+
+    #[test]
+    fn timezone_aware_timestamp_formats_utc_instant_with_z() {
+        let arr: ArrayRef = Arc::new(
+            TimestampMicrosecondArray::from(vec![Some(1_704_067_200_123_456)])
+                .with_timezone("+05:00"),
+        );
+        assert_eq!(
+            format_partition_value(&arr, 0).unwrap(),
+            "2024-01-01 00%3A00%3A00.123456Z"
+        );
     }
 }
