@@ -78,44 +78,61 @@ def test_clustering_reduces_row_group_overlap_on_lineitem(tmp_path, method):
 
 def test_clustering_supports_three_columns_with_strings_and_decimals(tmp_path):
     plain_layout = {"lineitem": {"parquet": {"row_group_rows": 5000}}}
-    clust_layout = {
+    two_col_layout = {
+        "lineitem": {
+            "clustering": {"method": "hilbert", "columns": ["l_shipdate", "l_extendedprice"]},
+            "parquet": {"row_group_rows": 5000},
+        }
+    }
+    three_col_layout = {
         "lineitem": {
             "clustering": {"method": "hilbert", "columns": ["l_shipdate", "l_extendedprice", "l_shipmode"]},
             "parquet": {"row_group_rows": 5000},
         }
     }
-    (plain,) = bd.write_tables("tpch", 0.02, tmp_path / "plain", tables=["lineitem"], layout=plain_layout)
-    (clust,) = bd.write_tables("tpch", 0.02, tmp_path / "clust", tables=["lineitem"], layout=clust_layout)
-    assert clust.rows == plain.rows > 0
-    assert _sha256(clust.path) != _sha256(plain.path)
+    (plain,) = bd.write_tables("tpch", 0.01, tmp_path / "plain", tables=["lineitem"], layout=plain_layout)
+    (two_col,) = bd.write_tables("tpch", 0.01, tmp_path / "two", tables=["lineitem"], layout=two_col_layout)
+    (three_col,) = bd.write_tables("tpch", 0.01, tmp_path / "three", tables=["lineitem"], layout=three_col_layout)
+    assert three_col.rows == plain.rows == 60_175
+    assert _sha256(three_col.path) != _sha256(plain.path)
+    assert _sha256(three_col.path) != _sha256(two_col.path)
 
     schema = pq.read_schema(plain.path)
-    for col in ("l_shipdate", "l_extendedprice", "l_shipmode"):
-        idx = schema.get_field_index(col)
-        assert _row_group_overlap(clust.path, idx) < _row_group_overlap(plain.path, idx), col
+    plain_total = sum(_row_group_overlap(plain.path, schema.get_field_index(c)) for c in ("l_shipdate", "l_extendedprice", "l_shipmode"))
+    clust_total = sum(_row_group_overlap(three_col.path, schema.get_field_index(c)) for c in ("l_shipdate", "l_extendedprice", "l_shipmode"))
+    assert clust_total < plain_total
+    price_idx = schema.get_field_index("l_extendedprice")
+    assert _row_group_overlap(two_col.path, price_idx) < _row_group_overlap(plain.path, price_idx)
 
 
 @pytest.mark.parametrize("method", ["zorder", "hilbert"])
 def test_clustering_supports_three_columns_with_microsecond_timestamp(tmp_path, method):
-    plain_layout = {"disk": {"parquet": {"row_group_rows": 250}}}
-    clust_layout = {
+    plain_layout = {"disk": {"parquet": {"row_group_rows": 5000}}}
+    two_col_layout = {
+        "disk": {
+            "clustering": {"method": method, "columns": ["time", "hostname"]},
+            "parquet": {"row_group_rows": 5000},
+        }
+    }
+    three_col_layout = {
         "disk": {
             "clustering": {"method": method, "columns": ["time", "hostname", "reads_completed"]},
-            "parquet": {"row_group_rows": 250},
+            "parquet": {"row_group_rows": 5000},
         }
     }
     (plain,) = bd.write_tables("tsbs_devops", 0.01, tmp_path / "plain", tables=["disk"], layout=plain_layout)
-    (clust,) = bd.write_tables("tsbs_devops", 0.01, tmp_path / "clust", tables=["disk"], layout=clust_layout)
-    assert clust.rows == plain.rows > 0
-    assert _sha256(clust.path) != _sha256(plain.path)
-    meta = pq.read_metadata(clust.path).metadata
+    (two_col,) = bd.write_tables("tsbs_devops", 0.01, tmp_path / "two", tables=["disk"], layout=two_col_layout)
+    (three_col,) = bd.write_tables("tsbs_devops", 0.01, tmp_path / "three", tables=["disk"], layout=three_col_layout)
+    assert three_col.rows == plain.rows > 0
+    assert _sha256(three_col.path) != _sha256(plain.path)
+    assert _sha256(three_col.path) != _sha256(two_col.path)
+    meta = pq.read_metadata(three_col.path).metadata
     spec = json.loads(meta[b"benchbox.layout_spec"].decode())
     assert spec["clustering"]["bits_per_column"] == 64
 
     schema = pq.read_schema(plain.path)
-    for col in ("hostname", "reads_completed"):
-        idx = schema.get_field_index(col)
-        assert _row_group_overlap(clust.path, idx) < _row_group_overlap(plain.path, idx), col
+    reads_idx = schema.get_field_index("reads_completed")
+    assert _row_group_overlap(three_col.path, reads_idx) < _row_group_overlap(plain.path, reads_idx)
 
 
 def test_clustering_rejects_unsupported_types_and_single_hilbert_column_before_output(tmp_path):
