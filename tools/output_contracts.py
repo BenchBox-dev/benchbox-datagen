@@ -321,8 +321,15 @@ def comparison_tags(version: str, candidate_tag: str | None) -> list[str]:
     tags = release_tags()
     if candidate_tag is None:
         return tags
-    if candidate_tag != f"v{version}" or candidate_tag not in tags:
-        raise ValueError(f"expected a fetched candidate tag for v{version}, got {candidate_tag!r}")
+    if candidate_tag != f"v{version}":
+        raise ValueError(f"expected candidate tag v{version}, got {candidate_tag!r}")
+    revisions = subprocess.run(
+        ["git", "rev-parse", "HEAD", f"refs/tags/{candidate_tag}^{{commit}}"],
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    )
+    head, tagged = revisions.stdout.splitlines()
+    if head != tagged:
+        raise ValueError(f"{candidate_tag} does not name the checked-out commit")
     prior = [tag for tag in tags if version_key(tag[1:]) < version_key(version)]
     if not prior:
         raise ValueError(f"no preceding release tag for {candidate_tag}; fetch the release history")

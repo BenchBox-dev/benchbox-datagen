@@ -330,12 +330,16 @@ def test_publication_compares_with_the_preceding_release(history, capsys, monkey
     assert "0.1.0" in capsys.readouterr().err
 
 
-def test_patch_guard_excludes_the_candidate_even_when_already_recorded(monkeypatch):
-    monkeypatch.setattr(output_contracts, "release_tags", lambda: ["v0.4.7", "v0.4.8"])
-    tags = output_contracts.comparison_tags("0.4.8", "v0.4.8")
-    assert output_contracts.baseline_version(tags, "0.4.8", {"0.4.7", "0.4.8"}) == "0.4.7"
-    with pytest.raises(ValueError, match="no preceding"):
-        output_contracts.comparison_tags("0.4.7", "v0.4.7")
+@pytest.mark.parametrize("candidate", ["0.1.1", "0.1.1rc1"])
+def test_patch_guard_uses_stable_history_for_release_and_prerelease_tags(history, candidate):
+    _git(output_contracts.ROOT, "tag", f"v{candidate}")
+    tags = output_contracts.comparison_tags(candidate, f"v{candidate}")
+    assert output_contracts.baseline_version(tags, candidate, {"0.1.0", candidate}) == "0.1.0"
+
+
+def test_publication_rejects_an_unrelated_checkout(history):
+    with pytest.raises(ValueError, match="checked-out commit"):
+        output_contracts.comparison_tags("0.1.0", "v0.1.0")
 
 
 def test_pull_request_base_rejects_a_removed_untagged_version(history, capsys):
