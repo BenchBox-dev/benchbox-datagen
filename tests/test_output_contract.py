@@ -307,6 +307,11 @@ def test_ambiguous_contract_history_cannot_establish_an_append_only_update(histo
     assert "duplicate key" in capsys.readouterr().err
 
 
+def test_an_unreadable_tag_cannot_fall_back_to_an_older_contract(history):
+    with pytest.raises(ValueError, match="not a commit"):
+        output_contracts.previous_released_document(["v0.1.0", "v0.2.0"], "0.2.0")
+
+
 def test_pull_request_base_rejects_a_removed_untagged_version(history, capsys):
     check, document, base = history
     candidate = {"0.1.0": document["0.1.0"]}

@@ -291,9 +291,9 @@ def baseline_version(tags: list[str], version: str, recorded: set[str]) -> str |
 def previous_released_document(tags: list[str], version: str) -> dict | None:
     older = [tag for tag in tags if version_key(tag.removeprefix("v")) <= version_key(version)]
     for tag in sorted(older, key=lambda tag: version_key(tag.removeprefix("v")), reverse=True):
-        shown = subprocess.run(["git", "show", f"{tag}:{RELEASED.relative_to(ROOT).as_posix()}"], cwd=ROOT, capture_output=True, text=True)
-        if shown.returncode == 0:
-            return _released_document(shown.stdout)
+        document = released_document_at(tag)
+        if document is not None:
+            return document
     return None
 
 
