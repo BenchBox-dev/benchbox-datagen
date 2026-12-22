@@ -99,7 +99,7 @@
         "layout-hive-partitioning"
       ],
       "priority": "low",
-      "status": "open",
+      "status": "blocked",
       "title": "Emit Delta Lake and Iceberg table metadata over generated Parquet"
     },
     "layout-zorder-hilbert-clustering": {
