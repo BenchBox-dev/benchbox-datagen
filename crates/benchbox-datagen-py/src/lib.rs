@@ -405,6 +405,8 @@ struct FileStat {
     rows: u64,
     bytes: u64,
     layout_hash: Option<String>,
+    row_groups: Option<u64>,
+    parquet_writer: Option<String>,
 }
 
 #[pymethods]
@@ -431,6 +433,10 @@ impl From<FileStats> for FileStat {
             rows: stats.rows,
             bytes: stats.bytes,
             layout_hash: stats.layout_hash,
+            row_groups: stats.row_groups,
+            parquet_writer: stats
+                .row_groups
+                .map(|_| benchbox_datagen_core::parquet_writer_identity()),
         }
     }
 }
@@ -1087,6 +1093,8 @@ fn source_file_stat(output_dir: &std::path::Path, file: SourceFile) -> FileStat 
         rows: file.rows,
         bytes: file.bytes,
         layout_hash: None,
+        row_groups: None,
+        parquet_writer: None,
     }
 }
 

@@ -60,6 +60,8 @@ class FileStat:
     rows: int
     bytes: int
     layout_hash: str | None
+    row_groups: int | None
+    parquet_writer: str | None
 
 def generate_table(
     benchmark: str,

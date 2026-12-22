@@ -13,7 +13,7 @@ use arrow::record_batch::RecordBatch;
 use benchbox_datagen_writers::{
     Compression, Error as WriterError, IncrementalParquetWriter, LAYOUT_HASH_KEY, LAYOUT_SPEC_KEY,
     ParquetTableWriter, ROW_GROUP_ROWS_KEY, SortingColumn, TextCodec, TextCompression, TextEncoder,
-    effective_row_group_rows,
+    Written, effective_row_group_rows,
 };
 use parquet::errors::ParquetError;
 
@@ -79,6 +79,30 @@ pub struct FileStats {
     pub rows: u64,
     pub bytes: u64,
     pub layout_hash: Option<String>,
+    pub row_groups: Option<u64>,
+}
+
+struct Counts {
+    rows: u64,
+    row_groups: Option<u64>,
+}
+
+impl From<u64> for Counts {
+    fn from(rows: u64) -> Self {
+        Self {
+            rows,
+            row_groups: None,
+        }
+    }
+}
+
+impl From<Written> for Counts {
+    fn from(written: Written) -> Self {
+        Self {
+            rows: written.rows,
+            row_groups: Some(written.row_groups),
+        }
+    }
 }
 
 const MAX_BUFFERED_THREADS: usize = 4;
@@ -605,8 +629,9 @@ impl TableJob<'_> {
             |path: PathBuf, sink: PartSink<'_>, rows: u64| -> Result<FileStats, Error> {
                 match sink {
                     PartSink::Parquet(writer) => {
-                        let (mut out, written) =
-                            writer.finish().map_err(|e| writer_error(&path, e))?;
+                        let (mut out, written) = writer
+                            .finish_counted()
+                            .map_err(|e| writer_error(&path, e))?;
                         out.flush().map_err(|e| io_error(&path, e))?;
                         self.stats(table, path, written)
                     }
@@ -792,8 +817,9 @@ impl TableJob<'_> {
             |path: PathBuf, sink: PartSink<'_>, rows: u64| -> Result<FileStats, Error> {
                 match sink {
                     PartSink::Parquet(writer) => {
-                        let (mut out, written) =
-                            writer.finish().map_err(|e| writer_error(&path, e))?;
+                        let (mut out, written) = writer
+                            .finish_counted()
+                            .map_err(|e| writer_error(&path, e))?;
                         out.flush().map_err(|e| io_error(&path, e))?;
                         self.stats(table, path, written)
                     }
@@ -912,7 +938,13 @@ impl TableJob<'_> {
         Ok(())
     }
 
-    fn stats(&self, table: &'static str, path: PathBuf, rows: u64) -> Result<FileStats, Error> {
+    fn stats(
+        &self,
+        table: &'static str,
+        path: PathBuf,
+        counts: impl Into<Counts>,
+    ) -> Result<FileStats, Error> {
+        let Counts { rows, row_groups } = counts.into();
         let bytes = fs::metadata(&path).map_err(|e| io_error(&path, e))?.len();
         let layout_hash = self.layouts.get(table).map(|layout| layout.hash.clone());
         Ok(FileStats {
@@ -921,10 +953,17 @@ impl TableJob<'_> {
             rows,
             bytes,
             layout_hash,
+            row_groups,
         })
     }
 
-    fn stream_file(&self, table: &str, part: i32, parts: i32, path: &Path) -> Result<u64, Error> {
+    fn stream_file(
+        &self,
+        table: &str,
+        part: i32,
+        parts: i32,
+        path: &Path,
+    ) -> Result<Counts, Error> {
         if self.cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
@@ -955,7 +994,7 @@ impl TableJob<'_> {
                 )
                 .map_err(|e| io_error(path, e))?;
                 sink.inner.finish().map_err(|e| io_error(path, e))?;
-                Ok(rows)
+                Ok(rows.into())
             }
             Format::Parquet => {
                 let reader = conformed(
@@ -988,9 +1027,10 @@ impl TableJob<'_> {
                             .write(&batch.map_err(|e| encode_error(path, e))?)
                             .map_err(|e| writer_error(path, e))?;
                     }
-                    let (mut sink, rows) = writer.finish().map_err(|e| writer_error(path, e))?;
+                    let (mut sink, written) =
+                        writer.finish_counted().map_err(|e| writer_error(path, e))?;
                     sink.flush().map_err(|e| io_error(path, e))?;
-                    return Ok(rows);
+                    return Ok(written.into());
                 }
                 let extra_metadata = self.layout_metadata(table, &reader.schema_ref());
                 let sorting = self.sorting_columns(table, &reader.schema_ref());
@@ -1011,9 +1051,10 @@ impl TableJob<'_> {
                         .write(batch.map_err(|e| encode_error(path, e))?)
                         .map_err(|e| writer_error(path, e))?;
                 }
-                let (mut sink, rows) = writer.finish().map_err(|e| writer_error(path, e))?;
+                let (mut sink, written) =
+                    writer.finish_counted().map_err(|e| writer_error(path, e))?;
                 sink.flush().map_err(|e| io_error(path, e))?;
-                Ok(rows)
+                Ok(written.into())
             }
         }
     }
@@ -1046,7 +1087,7 @@ impl TableJob<'_> {
         } else {
             (self.workers, self.buffered * 2)
         };
-        let rows = match self.format {
+        let counts: Counts = match self.format {
             Format::Tbl => {
                 let mut file = BufWriter::new(file);
                 let mut rows = 0;
@@ -1086,7 +1127,7 @@ impl TableJob<'_> {
                     file.write_all(&empty).map_err(|e| io_error(&path, e))?;
                 }
                 file.flush().map_err(|e| io_error(&path, e))?;
-                rows
+                rows.into()
             }
             Format::Parquet => {
                 let (workers, window, encoders) = if self.bounded(table) {
@@ -1130,12 +1171,14 @@ impl TableJob<'_> {
                         Ok(())
                     },
                 )?;
-                let (mut sink, rows) = writer.finish().map_err(|e| writer_error(&path, e))?;
+                let (mut sink, written) = writer
+                    .finish_counted()
+                    .map_err(|e| writer_error(&path, e))?;
                 sink.flush().map_err(|e| io_error(&path, e))?;
-                rows
+                written.into()
             }
         };
-        self.stats(table, path, rows)
+        self.stats(table, path, counts)
     }
 }
 

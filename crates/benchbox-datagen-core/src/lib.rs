@@ -11,6 +11,7 @@ mod output;
 mod output_contract;
 mod partition;
 mod physical;
+pub use benchbox_datagen_writers::parquet_writer_identity;
 mod pipeline;
 mod publication;
 mod qgen;
