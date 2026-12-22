@@ -5,6 +5,7 @@
     "Exercise unpartitioned, sorted, Z/Hilbert, composite partitions, null, reserved, Unicode, slash, percent, type bounds, vectors and empty data. Fail on traversal, stale schema, duplicate/foreign/missing parts and collisions. Compare complete rows in delta-rs and PyIceberg and physical ordering independently, not query result order.",
     "Expose a single Rust finalizer and immutable replacement transaction for verified complete sets. Atomic local metadata visibility per table, conditional conflicts, idempotent replay, failure injection and concurrent writers; never overwrite healthy files or delete prior versions. Preserve active metadata and do not accept unauthorized file references."
   ],
+  "closing_note": "Merged #107 as 2b5cc504f2356e9bf429d94f3a97c6bd24609bb3. Head 40359109a6 had SHIP with no open findings, CLEAN, and every routine check green (Linux and Windows wheels, skew, TPC-DI goldens, output contract). Rust commits Delta and Iceberg v2 metadata from receipts; verified with Parquet read permission removed, delta-rs 1.2.1/1.6.3 and PyIceberg 0.10.0/0.12.0, targeted repair, history, retry and concurrent commits. Hosted macOS wheels now run only for release tags and explicit distribution checks (owner decision 2026-12-22); Apple Silicon verified locally.",
   "context": "Ordered work: native-ordered-stream-and-time → native-parquet-file-receipts → this item → release-0-4-9. BenchBox consumes the published wheel via native-registration-wheel.\n\n\nPR https://github.com/BenchBox-dev/benchbox-datagen/pull/107 on feat/native-publication, worktree /Users/joe/Developer/worktrees/benchbox-datagen.wt-native-publication, head 53f751d5a64f2cad4dc3677b4aeabe66b0280adf. Hosted SHIP, D1 resolved. Local fmt, locked all-target clippy, 15 Rust publication tests, 54 Python checks including staging and 35 publication tests at minimum reader versions, license and patch guards passed. Reader tests included files with permissions denied during commit, repair/history, literal Unicode/space/% paths. Only nonpassing job: macos-arm64, CANCELLED due to GitHub capacity, never assigned. When capacity returns, rerun that job (last job 157597574136 in run 51031031058), wait for dependent output contract and TPC-DI checks; confirm exact head, SHIP, all CI success and CLEAN before squash merge and finish. No tag; release-0-4-9 and downstream BenchBox work remain gated.\n\n\nFifth standard hosted macos-arm64 attempt (job 157608280480) in wheel run 51031031058 was also cancelled before a runner was assigned. No further capacity retries. The owner questioned running macOS on GitHub; no authorization to switch images, weaken the matrix, or change release infrastructure. Both macOS wheel jobs currently run on every PR and main push as well as on release tags. Separate PR checks from release packaging before considering a policy change.\n\n\nThe owner approved release-only hosted macOS. Implement on #107, verify Apple Silicon locally and require fresh hosted review and all remaining CI before merging.",
   "decisions": [
     {
@@ -153,6 +154,15 @@
       "op": "takeover",
       "op_id": "4de2a4719e5944ca9bdeed0de659693e",
       "reason": "Owner requested resume after runtime restart. Previous MCP and eval sessions are gone. Continue the approved release-only macOS change on PR #107.",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-22T14:51:21Z",
+      "client": "omp-coding-agent",
+      "generation": "88e9cc9f618b4365a5677e989ec06474",
+      "op": "finish",
+      "op_id": "292f243c4c7042648d30128404228f83",
       "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
     }
   ]

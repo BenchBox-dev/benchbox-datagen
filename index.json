@@ -94,18 +94,13 @@
       "title": "Add a layout specification to write_tables and record it in output identity"
     },
     "layout-table-format-metadata": {
-      "claim": {
-        "expires_at": "2026-12-23T14:17:00Z",
-        "generation": "88e9cc9f618b4365a5677e989ec06474",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f"
-      },
+      "claim": null,
       "needs": [
         "layout-hive-partitioning",
         "native-parquet-file-receipts"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Commit local Delta and Iceberg v2 tables from Rust Parquet receipts"
     },
     "layout-zorder-hilbert-clustering": {
