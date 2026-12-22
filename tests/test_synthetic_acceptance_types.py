@@ -95,9 +95,14 @@ def test_coffeeshop_native_time_preserves_text_statistics(tmp_path, monkeypatch,
     with duckdb.connect() as con:
         def stats(options, out):
             acceptance.library_write(0.001, 42, out, options)
-            sources = acceptance.parquet_sources(out)
-            sql = f"DESCRIBE SELECT order_time FROM {sources['order_lines']}"
+            sources = acceptance.parquet_sources(out, options)
+            sql = f"DESCRIBE SELECT order_time FROM read_parquet('{out / 'order_lines.parquet'}')"
             assert con.execute(sql).fetchone()[1] == ("TIME" if options else "VARCHAR")
+            with pytest.raises(ValueError, match="order_time"):
+                acceptance.parquet_sources(out, None if options else {"order_time_unit": unit})
+            if options:
+                with pytest.raises(ValueError, match="order_time"):
+                    acceptance.parquet_sources(out, {"order_time_unit": "us" if unit == "ms" else "ms"})
             return acceptance.table_stats(con, sources)["order_lines"]["columns"]["order_time"]
 
         plain = stats(None, tmp_path / "plain")

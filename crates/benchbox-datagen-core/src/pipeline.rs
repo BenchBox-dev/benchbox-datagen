@@ -51,7 +51,7 @@ pub(crate) fn ordered<T: Send, E: Send>(
     workers: usize,
     window: usize,
     cancel: &AtomicBool,
-    cancelled: impl Fn() -> E,
+    failure: impl Fn(Option<std::io::Error>) -> E,
     produce: impl Fn(u64) -> Result<T, E> + Sync,
     mut consume: impl FnMut(T) -> Result<(), E>,
 ) -> Result<(), E> {
@@ -68,8 +68,9 @@ pub(crate) fn ordered<T: Send, E: Send>(
     let shared = &shared;
     let produce = &produce;
     thread::scope(|scope| {
+        let _guard = AbortOnPanic(shared);
         for _ in 0..(workers as u64).min(jobs).max(1) {
-            scope.spawn(move || {
+            let worker = thread::Builder::new().spawn_scoped(scope, move || {
                 let _guard = AbortOnPanic(shared);
                 loop {
                     let job = {
@@ -104,8 +105,11 @@ pub(crate) fn ordered<T: Send, E: Send>(
                     }
                 }
             });
+            if let Err(error) = worker {
+                shared.abort(Some(failure(Some(error))));
+                return;
+            }
         }
-        let _guard = AbortOnPanic(shared);
         for output in 0..jobs {
             let value = {
                 let mut state = shared.lock();
@@ -114,7 +118,7 @@ pub(crate) fn ordered<T: Send, E: Send>(
                         break None;
                     }
                     if cancel.load(Ordering::Relaxed) {
-                        state.failure.get_or_insert_with(&cancelled);
+                        state.failure.get_or_insert_with(|| failure(None));
                         state.aborted = true;
                         shared.changed.notify_all();
                         break None;
@@ -157,7 +161,7 @@ mod tests {
                 workers,
                 4,
                 &AtomicBool::new(false),
-                || (),
+                |_| (),
                 |job| {
                     if job % 7 == 0 {
                         thread::sleep(std::time::Duration::from_millis(2));
@@ -181,7 +185,7 @@ mod tests {
             4,
             4,
             &AtomicBool::new(false),
-            || "cancelled",
+            |_| "cancelled",
             |job| if job == 10 { Err("boom") } else { Ok(job) },
             |_| Ok(()),
         );
@@ -195,7 +199,7 @@ mod tests {
             1,
             1,
             &AtomicBool::new(false),
-            || "cancelled",
+            |_| "cancelled",
             Ok::<_, &str>,
             |index| {
                 assert_eq!(index, 0);
@@ -212,7 +216,7 @@ mod tests {
             4,
             4,
             &AtomicBool::new(false),
-            || "cancelled",
+            |_| "cancelled",
             Ok::<_, &str>,
             |_| Err("full"),
         );
@@ -226,7 +230,7 @@ mod tests {
             2,
             2,
             &AtomicBool::new(true),
-            || "cancelled",
+            |_| "cancelled",
             Ok::<_, &str>,
             |_| Ok(()),
         );
@@ -244,7 +248,7 @@ mod tests {
             4,
             WINDOW,
             &cancel,
-            || "cancelled",
+            |_| "cancelled",
             |job| {
                 produced.fetch_add(1, Ordering::SeqCst);
                 Ok::<_, &str>(job)

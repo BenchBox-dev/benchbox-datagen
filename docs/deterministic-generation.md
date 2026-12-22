@@ -62,6 +62,10 @@ plain streams). Include the generator options separately in cache keys.
 The Rust sorter uses bounded runs, spilling Arrow IPC batches to the system
 temporary directory when necessary. It hands each output batch directly to
 the reader and stops when the reader is released. No output files are needed.
+When waiting for an ordered result, another thread can call `stream.cancel()`.
+Cancellation and Ctrl-C during a foreground sort surface as an Arrow stream
+error, including while the first batch is still being prepared. Close the reader
+when abandoning a partially consumed result. Plain streams are unchanged.
 
 CoffeeShop defaults to `HH:MM:SS` text. For Arrow streams and Parquet files,
 `options={"order_time_unit": "ms"}` generates `time32[ms]` directly.

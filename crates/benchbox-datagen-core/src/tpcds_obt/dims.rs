@@ -73,7 +73,7 @@ impl Dimensions {
             workers,
             workers * 2,
             cancel,
-            || Error::Cancelled,
+            Error::worker_failure,
             |job| {
                 let (table, Slice::Tpcds(range)) = &jobs[job as usize] else {
                     unreachable!("TPC-DS plans contain only TPC-DS slices")

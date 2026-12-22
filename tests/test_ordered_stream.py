@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import pyarrow as pa
@@ -33,6 +35,62 @@ def test_stream_and_file_use_the_same_clustering_and_layout_identity(tmp_path, m
     (file,) = bd.write_tables("tpch", 0.01, tmp_path, tables=["orders"], layout=layout)
     assert stream.layout_hash is not None and stream.layout_hash == file.layout_hash
     assert pa.RecordBatchReader.from_stream(stream).read_all().equals(pq.read_table(file.path))
+
+
+@pytest.mark.parametrize("signal_mode", [False, pytest.param(True, marks=pytest.mark.skipif(os.name == "nt", reason="POSIX SIGINT"))])
+def test_interrupt_during_first_spill_releases_scratch(tmp_path, signal_mode):
+    script = """
+import os
+from pathlib import Path
+import signal
+import sys
+import threading
+import time
+
+import benchbox_datagen as bd
+import pyarrow as pa
+
+root = Path(sys.argv[1])
+stream = bd.generate_table("coffeeshop", "order_lines", 1, layout={"order_lines": {"sort": ["quantity"]}})
+saw_spill = threading.Event()
+done = threading.Event()
+
+def interrupt():
+    deadline = time.monotonic() + 30
+    while not done.wait(0.01) and time.monotonic() < deadline:
+        if any(root.glob(".benchbox-sort-*/*.arrow")):
+            saw_spill.set()
+            if sys.argv[2] == "True":
+                os.kill(os.getpid(), signal.SIGINT)
+            else:
+                stream.cancel()
+            return
+
+with pa.RecordBatchReader.from_stream(stream) as reader:
+    thread = threading.Thread(target=interrupt)
+    thread.start()
+    try:
+        reader.read_next_batch()
+    except (pa.ArrowException, OSError) as exc:
+        assert "cancelled" in str(exc), exc
+    else:
+        raise AssertionError("sort did not stop before the first batch")
+    finally:
+        done.set()
+        thread.join()
+    assert saw_spill.is_set()
+    assert not list(root.glob(".benchbox-sort-*"))
+"""
+    env = dict(os.environ, TMPDIR=str(tmp_path), TMP=str(tmp_path), TEMP=str(tmp_path))
+    subprocess.run([sys.executable, "-c", script, str(tmp_path), str(signal_mode)], env=env, check=True, timeout=45)
+
+
+def test_generation_order_shortcut_honors_cancellation():
+    stream = bd.generate_table("tpch", "orders", 0.01, layout={"orders": {"sort": ["o_orderkey"]}})
+    with pa.RecordBatchReader.from_stream(stream) as reader:
+        stream.cancel()
+        with pytest.raises((pa.ArrowException, OSError), match="cancelled"):
+            reader.read_next_batch()
 
 
 @pytest.mark.parametrize("stop_early", [True, False])

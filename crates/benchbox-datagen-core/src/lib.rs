@@ -168,6 +168,15 @@ pub enum Error {
     Cancelled,
 }
 
+impl Error {
+    fn worker_failure(cause: Option<std::io::Error>) -> Self {
+        match cause {
+            Some(err) => Self::Write(format!("could not start generation worker: {err}")),
+            None => Self::Cancelled,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Benchmark {

@@ -467,7 +467,7 @@ impl TableJob<'_> {
             workers,
             workers,
             self.cancel,
-            || Error::Cancelled,
+            Error::worker_failure,
             |index| {
                 let part = wanted[index as usize];
                 let path = file_path(
@@ -1061,7 +1061,7 @@ impl TableJob<'_> {
                     workers,
                     window,
                     self.cancel,
-                    || Error::Cancelled,
+                    Error::worker_failure,
                     |index| {
                         let mut bytes = Vec::new();
                         let rows = generate::write_delimited(
@@ -1116,7 +1116,7 @@ impl TableJob<'_> {
                     workers,
                     window,
                     self.cancel,
-                    || Error::Cancelled,
+                    Error::worker_failure,
                     |index| {
                         conformed(
                             self.benchmark,

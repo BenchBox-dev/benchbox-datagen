@@ -290,12 +290,19 @@ fn generator_options(
 #[pyclass(frozen, module = "benchbox_datagen._native")]
 struct TableStream {
     reader: Py<PyRecordBatchReader>,
+    cancel: Option<Arc<AtomicBool>>,
     #[pyo3(get)]
     layout_hash: Option<String>,
 }
 
 #[pymethods]
 impl TableStream {
+    fn cancel(&self) {
+        if let Some(cancel) = &self.cancel {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
     #[pyo3(signature = (requested_schema = None))]
     fn __arrow_c_stream__<'py>(
         &self,
@@ -334,15 +341,20 @@ fn generate_table(
         options: generator_options(benchmark, options)?,
     };
     let layout = parse_layout(layout)?;
-    let (reader, layout_hash) = if layout.tables.is_empty() {
-        (record_batches(&request).map_err(value_error)?, None)
+    let (reader, layout_hash, cancel) = if layout.tables.is_empty() {
+        (record_batches(&request).map_err(value_error)?, None, None)
     } else {
-        let (reader, hash) = ordered_record_batches(request, &layout).map_err(value_error)?;
-        (reader, Some(hash))
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (reader, hash) = ordered_record_batches(request, &layout, cancel.clone(), || {
+            Python::try_attach(|py| py.check_signals().is_err()).unwrap_or(true)
+        })
+        .map_err(value_error)?;
+        (reader, Some(hash), Some(cancel))
     };
     Ok(TableStream {
         reader: Py::new(py, PyRecordBatchReader::new(reader))?,
         layout_hash,
+        cancel,
     })
 }
 

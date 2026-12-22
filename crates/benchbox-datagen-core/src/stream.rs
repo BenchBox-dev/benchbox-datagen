@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use arrow::datatypes::SchemaRef;
 use arrow::error::ArrowError;
@@ -17,6 +18,8 @@ use crate::{
 pub fn ordered_record_batches(
     request: TableRequest,
     layout: &LayoutSpec,
+    cancel: Arc<AtomicBool>,
+    interrupted: fn() -> bool,
 ) -> Result<(BatchReader, String), Error> {
     let (table, seed) = validated_table(&request)?;
     if request.parts != 1 {
@@ -43,13 +46,27 @@ pub fn ordered_record_batches(
     if !spec.partition_by.is_empty() {
         hive::validate_partition_keys(table, &schema, &spec.partition_by, None)?;
     } else if is_generation_order(request.benchmark, table, &spec.sort) {
-        return Ok((record_batches(&request)?, spec.hash));
+        let mut plain = record_batches(&request)?;
+        let mut finished = false;
+        let batches = std::iter::from_fn(move || {
+            if finished {
+                return None;
+            }
+            if cancel.load(Ordering::Relaxed) || interrupted() {
+                finished = true;
+                return Some(Err(ArrowError::ExternalError(Box::new(Error::Cancelled))));
+            }
+            plain.next()
+        });
+        let reader = arrow::record_batch::RecordBatchIterator::new(batches, schema);
+        return Ok((Box::new(reader), spec.hash));
     }
     let hash = spec.hash.clone();
     let reader = OrderedReader {
         schema,
         plan: Some((request, seed, spec)),
-        cancel: Arc::new(AtomicBool::new(false)),
+        cancel,
+        interrupted,
         batches: None,
         worker: None,
     };
@@ -60,6 +77,7 @@ struct OrderedReader {
     schema: SchemaRef,
     plan: Option<(TableRequest, u64, NormalizedTableLayout)>,
     cancel: Arc<AtomicBool>,
+    interrupted: fn() -> bool,
     batches: Option<Receiver<RecordBatch>>,
     worker: Option<JoinHandle<Result<u64, Error>>>,
 }
@@ -75,6 +93,9 @@ impl Iterator for OrderedReader {
 
     fn next(&mut self) -> Option<Self::Item> {
         if let Some((request, seed, layout)) = self.plan.take() {
+            if self.cancel.load(Ordering::Relaxed) {
+                return Some(Err(ArrowError::ExternalError(Box::new(Error::Cancelled))));
+            }
             let (send, recv) = sync_channel(0);
             let cancel = Arc::clone(&self.cancel);
             let worker = thread::Builder::new().spawn(move || {
@@ -111,11 +132,26 @@ impl Iterator for OrderedReader {
             }
             self.batches = Some(recv);
         }
-        if let Ok(batch) = self.batches.as_ref()?.recv() {
-            return Some(Ok(batch));
+        while !self.cancel.load(Ordering::Relaxed) {
+            let result = self
+                .batches
+                .as_ref()?
+                .recv_timeout(Duration::from_millis(25));
+            if (self.interrupted)() {
+                self.cancel.store(true, Ordering::Relaxed);
+                break;
+            }
+            match result {
+                Ok(batch) if !self.cancel.load(Ordering::Relaxed) => return Some(Ok(batch)),
+                Err(RecvTimeoutError::Timeout) => continue,
+                _ => break,
+            }
         }
         self.batches = None;
         match self.worker.take()?.join() {
+            Ok(Ok(_)) if self.cancel.load(Ordering::Relaxed) => {
+                Some(Err(ArrowError::ExternalError(Box::new(Error::Cancelled))))
+            }
             Ok(Ok(_)) => None,
             Ok(Err(err)) => Some(Err(ArrowError::ExternalError(Box::new(err)))),
             Err(_) => Some(Err(ArrowError::ComputeError(

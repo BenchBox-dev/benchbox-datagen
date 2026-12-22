@@ -559,7 +559,7 @@ where
         config.workers,
         config.window,
         config.cancel,
-        || Error::Cancelled,
+        Error::worker_failure,
         |index| {
             conformed(
                 config.benchmark,

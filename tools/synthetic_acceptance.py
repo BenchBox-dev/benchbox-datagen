@@ -98,10 +98,6 @@ def column_stats(
     con: duckdb.DuckDBPyConnection, source: str, table: str, legacy: bool = False
 ) -> dict[str, dict]:
     names = [name for name, _, _ in schemas()[table]]
-    if CONFIG.name == "coffeeshop" and table == "order_lines":
-        physical_type = con.execute(f"DESCRIBE SELECT order_time FROM {source}").fetchone()[1]
-        if physical_type == "TIME":
-            source = f"(SELECT * REPLACE (order_time::VARCHAR AS order_time) FROM {source})"
     result = _column_stats(con, source, table, names)
     if legacy and table in CONFIG.shared_domains:
         domain = CONFIG.shared_domains[table]
@@ -166,8 +162,20 @@ def table_stats(con: duckdb.DuckDBPyConnection, sources: dict[str, str], legacy:
     return {table: column_stats(con, sources[table], table, legacy) for table in tables()}
 
 
-def parquet_sources(directory: Path) -> dict[str, str]:
-    return {table: f"read_parquet('{directory / (table + '.parquet')}')" for table in tables()}
+def parquet_sources(directory: Path, options: dict | None = None) -> dict[str, str]:
+    sources = {table: f"read_parquet('{directory / (table + '.parquet')}')" for table in tables()}
+    if CONFIG.name == "coffeeshop":
+        unit = (options or {}).get("order_time_unit")
+        expected = {None: ("BYTE_ARRAY", "UTF8"), "ms": ("INT32", "TIME_MILLIS"), "us": ("INT64", "TIME_MICROS")}[unit]
+        actual = duckdb.execute(
+            "SELECT type, converted_type FROM parquet_schema(?) WHERE name = 'order_time'",
+            [str(directory / "order_lines.parquet")],
+        ).fetchall()
+        if actual != [expected]:
+            raise ValueError(f"order_time: expected {expected}, found {actual}")
+        if unit is not None:
+            sources["order_lines"] = f"(SELECT * REPLACE (order_time::VARCHAR AS order_time) FROM {sources['order_lines']})"
+    return sources
 
 
 def legacy_sources(directory: Path) -> dict[str, str]:
@@ -262,16 +270,18 @@ def cmd_library(args: argparse.Namespace) -> None:
     for seed in args.seeds:
         out = Path(tempfile.mkdtemp(prefix=f"library-{seed}-", dir=workdir))
         try:
-            library_write(args.scale, seed, out, parse_options(args.options))
+            options = parse_options(args.options)
+            library_write(args.scale, seed, out, options)
+            sources = parquet_sources(out, options)
             if args.queries_only:
-                runs.append({"seed": seed, "query_rows": query_row_counts(parquet_sources(out), args.scale)})
+                runs.append({"seed": seed, "query_rows": query_row_counts(sources, args.scale)})
                 continue
             runs.append(
                 {
                     "seed": seed,
-                    "tables": table_stats(duckdb.connect(), parquet_sources(out)),
-                    **row_digests(parquet_sources(out)),
-                    "query_rows": query_row_counts(parquet_sources(out), args.scale),
+                    "tables": table_stats(duckdb.connect(), sources),
+                    **row_digests(sources),
+                    "query_rows": query_row_counts(sources, args.scale),
                 }
             )
         finally:

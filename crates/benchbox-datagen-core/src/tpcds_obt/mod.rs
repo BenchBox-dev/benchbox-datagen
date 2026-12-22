@@ -408,7 +408,7 @@ fn generate(
         threads,
         threads + 2,
         cancel,
-        || Error::Cancelled,
+        Error::worker_failure,
         |index| job::run(&context, &chunks[index as usize]),
         |done| {
             let channel = &mut totals[done.channel];

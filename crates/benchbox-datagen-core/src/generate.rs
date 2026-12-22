@@ -405,7 +405,7 @@ fn tpcds_row_count(
         workers,
         workers * 2,
         cancel,
-        || Error::Cancelled,
+        Error::worker_failure,
         |index| {
             let Slice::Tpcds(range) = slices.at(index) else {
                 unreachable!("TPC-DS plans contain only TPC-DS slices")
