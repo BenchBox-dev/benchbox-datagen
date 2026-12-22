@@ -1,0 +1,17 @@
+{
+  "acceptance": [
+    "PR #112 merged with hosted SHIP and required checks, either whole or narrowed to the duplicate-key check.",
+    "If the exemption merged: the next released-manifest record PR passes review-gate with no reviewer run and python (ubuntu-latest) green. No test PRs."
+  ],
+  "description": "PR #112 changes contracts/output_contracts.txt and tests/data/released_output_contracts.json from data to file in .github/inert-paths.txt and makes --check-released reject a record the tool did not write. Owner decisions 22 Dec 2026: skip AI review for data-only changes; if hosted review maintains an objection to the exemption after one evidenced dispute, merge only the duplicate-key check and keep review as before.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:a8fbd2345b6665dd31328827",
+      "at": "2026-12-22T18:00:28Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "a5f5c369c559405cb7e50a8f19454df5",
+      "session_id": "5d9c6c9cdfcb4463ad495b3ae722fe6b"
+    }
+  ]
+}

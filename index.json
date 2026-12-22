@@ -29,6 +29,13 @@
       "status": "done",
       "title": "Reject removed released contracts on pull requests"
     },
+    "contracts-skip-ai-review-20261222": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Let required CI prove the generated contract files without AI review"
+    },
     "datagen-maintainer-docs": {
       "claim": null,
       "needs": [],
