@@ -228,9 +228,9 @@
     },
     "release-0-4-9": {
       "claim": {
-        "expires_at": "2026-12-23T14:51:30Z",
+        "expires_at": "2026-12-23T15:32:14Z",
         "generation": "fd184b0b173e4f279368177808256c66",
-        "renewals": 0,
+        "renewals": 1,
         "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f"
       },
       "needs": [
