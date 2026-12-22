@@ -62,12 +62,17 @@
       "title": "Verify datagen hosted routes and named client"
     },
     "layout-hive-partitioning": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-23T08:27:02Z",
+        "generation": "5ae2f77682a24279b7323cf2d7d8081e",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac"
+      },
       "needs": [
         "layout-sorted-output"
       ],
       "priority": "medium",
-      "status": "open",
+      "status": "active",
       "title": "Write partitioned directory output by column values or transforms"
     },
     "layout-parquet-indexes-and-physical-options": {
