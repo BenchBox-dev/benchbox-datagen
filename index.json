@@ -80,10 +80,15 @@
       "title": "Expose Parquet page indexes, bloom filters, statistics and physical tuning"
     },
     "layout-sorted-output": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-23T08:26:57Z",
+        "generation": "24700ab20b29440c8c01af139fed9ed4",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Write tables sorted by chosen keys with bounded memory"
     },
     "layout-spec-api-and-identity": {
