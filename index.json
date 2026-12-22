@@ -224,6 +224,15 @@
       "status": "open",
       "title": "Release 0.4.7 with sorted and clustered layout output"
     },
+    "release-0-4-9": {
+      "claim": null,
+      "needs": [
+        "layout-table-format-metadata"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Publish benchbox-datagen 0.4.9 with native open-table registration"
+    },
     "released-plain-tpc-wall-budgets": {
       "claim": null,
       "needs": [

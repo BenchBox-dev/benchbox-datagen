@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "Require feature PRs merged, current main reviewed, CI green, exact release version in workspace and lock, additive output cases, --check, --check-patch, --check-append-only, --check-released and license gates. Stop on digest drift, tag collision, withheld approval or invalid artifact; never retag or bypass.",
+    "Tag v0.4.9 once at the verified merged release commit, monitor trusted publishing, require full wheel matrix, sdist, TPC-DI goldens and validator. Install published wheel and verify package identity, registration behavior and prior contracts.",
+    "Land released manifests by reviewed PR. Report immutable tag, release run, installed artifacts, verification and PRs to BenchBox native-registration-wheel. No BenchBox release."
+  ],
+  "description": "Single approved library release using docs/releasing.md and wheels.yml. Use linked worktrees, focused locked checks and real readers. Keep Rust 1.88, the full abi3 matrix, lazy optional imports, contract digests and golden bytes. No bypasses, paid clusters, destructive cleanup or unapproved performance rows. Before merge require green CI, CLEAN and hosted SHIP at the final head.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac",
+      "at": "2026-12-22T04:15:04Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "f06e96ee69804641afe3a97297c2921c",
+      "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
+    }
+  ]
+}
