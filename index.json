@@ -59,7 +59,7 @@
       ],
       "priority": "high",
       "status": "blocked",
-      "title": "Verify datagen hosted routes and named client"
+      "title": "Switch benchbox-datagen hosted reviews to Claude 5.6"
     },
     "layout-hive-partitioning": {
       "claim": null,
