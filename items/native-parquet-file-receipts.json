@@ -5,6 +5,17 @@
     "Delta identity keys are logical, typed TIME refused. Iceberg retains columns, uses unique stable nested field IDs, time64[us], correct timestamp UTC flags, actual Iceberg calendar, truncate and Murmur3 bucket semantics. Verify against independent transform and file readers; never relabel Hive hashes.",
     "Test independent plain part selection with unforgeable ownership boundaries, same contract/determinism as coordinated plain output. Compare bytes and metadata across workers, forced spills and repeated runs; failed writes leave no published receipts."
   ],
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-22T04:14:59Z",
+      "session": "25dfade9f1d04c11b5afcb4fa4a1df37",
+      "source": "Owner choice dialog, 2026-12-21, native table registration",
+      "text": "Use separate native format profiles, preserve default bytes, require real Iceberg transforms, reject incompatible schemas early.\nSupport coordinated parts=N and opt-in plain K/N receipts with one finalizer; preserve default K/N.\nAllow bounded local Cargo, maturin and interoperability tests in isolated worktrees; all required CI and hosted SHIP gates remain.\nRequire bounded CI fixtures and zero data-file reads during publication; no new wall/RSS budget rows. Keep existing 44-cell BenchBox certification unchanged."
+    }
+  ],
   "description": "Extend crates/benchbox-datagen-writers and core output.rs/hive.rs at file finalization. Expose a versioned opt-in typed description for Rust publication, not a directory scanner or Python row bridge. Reconcile the merged #67 and #92 tracker prerequisites from their actual CI and release evidence. Use linked worktrees, focused locked checks and real readers. Keep Rust 1.88, the full abi3 matrix, lazy optional imports, contract digests and golden bytes. No bypasses, paid clusters, destructive cleanup or unapproved performance rows. Before merge require green CI, CLEAN and hosted SHIP at the final head.",
   "sessions": [
     {
@@ -13,6 +24,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "5d25dbd22f754024840b67e32d18cf88",
+      "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac",
+      "at": "2026-12-22T04:14:59Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "431a34a94eb44a20b6215409c451790e",
       "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
     }
   ]
