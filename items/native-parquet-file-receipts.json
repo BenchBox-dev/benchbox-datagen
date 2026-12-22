@@ -5,6 +5,7 @@
     "Delta identity keys are logical, typed TIME refused. Iceberg retains columns, uses unique stable nested field IDs, time64[us], correct timestamp UTC flags, actual Iceberg calendar, truncate and Murmur3 bucket semantics. Verify against independent transform and file readers; never relabel Hive hashes.",
     "Test independent plain part selection with unforgeable ownership boundaries, same contract/determinism as coordinated plain output. Compare bytes and metadata across workers, forced spills and repeated runs; failed writes leave no published receipts."
   ],
+  "context": "\nReview: #92 tests exercise Arrow identity and count transformed rows; independently compare DuckDB Hive reads for all transforms including hour, Parquet and delimited, before closing that prerequisite. Use writer-owned typed descriptors and confined immutable names, reject duplicate or untrusted paths; hashes are integrity checks, not authentication.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac",
@@ -32,6 +33,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "431a34a94eb44a20b6215409c451790e",
+      "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac",
+      "at": "2026-12-22T04:17:54Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "13f4e847b2a44d84837bddc63484a7e1",
       "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
     }
   ]
