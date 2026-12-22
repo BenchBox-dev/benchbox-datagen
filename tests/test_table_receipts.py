@@ -168,7 +168,12 @@ def test_two_stages_in_one_root_preserve_the_previous_generation(tmp_path):
 def test_refuse_foreign_directory_and_parent_escape(tmp_path):
     foreign = tmp_path / "foreign.parquet"
     foreign.write_bytes(b"other generation")
-    for path in (tmp_path, tmp_path / "child" / ".." / "target", Path("s3://example/output")):
+    for path in (
+        tmp_path,
+        tmp_path / "child" / ".." / "target",
+        Path("s3://example/output"),
+        Path(r"s3:\example\output"),
+    ):
         with pytest.raises(ValueError):
             stage(path, "delta")
     assert list(tmp_path.iterdir()) == [foreign]

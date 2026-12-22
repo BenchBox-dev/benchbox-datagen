@@ -223,13 +223,17 @@ fn validate_destination(root: &Path) -> Result<(), Error> {
         .to_str()
         .ok_or_else(|| Error::InvalidLayout("table location must be UTF-8".into()))?;
     if root.file_name().is_none()
-        || name.contains(":/") && !cfg!(windows)
         || name.contains("://")
         || name.starts_with("\\\\")
         || name.starts_with("//")
-        || root
-            .components()
-            .any(|c| c == std::path::Component::ParentDir)
+        || root.components().any(|component| match component {
+            std::path::Component::ParentDir => true,
+            std::path::Component::Normal(part) => part.as_encoded_bytes().contains(&b':'),
+            std::path::Component::Prefix(prefix) => {
+                !matches!(prefix.kind(), std::path::Prefix::Disk(_)) || !root.is_absolute()
+            }
+            _ => false,
+        })
     {
         return Err(Error::InvalidLayout(
             "expected a local table directory without parent traversal".into(),
