@@ -40,6 +40,7 @@ class TableLayoutSpec(TypedDict, total=False):
     hive_partitioning: bool
     drop_partition_columns: bool
     max_open_files: int
+    max_partitions: int
     parquet: ParquetLayoutSpec
 
 Layout = dict[str, TableLayoutSpec]

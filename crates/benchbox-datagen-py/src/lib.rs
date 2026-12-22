@@ -709,6 +709,7 @@ fn parse_layout(layout: Option<&Bound<'_, PyDict>>) -> PyResult<LayoutSpec> {
                 | "hive_partitioning"
                 | "drop_partition_columns"
                 | "max_open_files"
+                | "max_partitions"
                 | "parquet"
                     if v.is_none() =>
                 {
@@ -726,10 +727,13 @@ fn parse_layout(layout: Option<&Bound<'_, PyDict>>) -> PyResult<LayoutSpec> {
                 "max_open_files" => {
                     spec.max_open_files = Some(layout_usize("max_open_files", &v)?);
                 }
+                "max_partitions" => {
+                    spec.max_partitions = Some(layout_usize("max_partitions", &v)?);
+                }
                 "parquet" => spec.parquet = parse_parquet_layout(&v)?,
                 other => {
                     return Err(PyValueError::new_err(format!(
-                        "unknown layout key {other:?} for table {table_name:?}; supported: sort, clustering, partition_by, hive_partitioning, drop_partition_columns, max_open_files, parquet"
+                        "unknown layout key {other:?} for table {table_name:?}; supported: sort, clustering, partition_by, hive_partitioning, drop_partition_columns, max_open_files, max_partitions, parquet"
                     )));
                 }
             }

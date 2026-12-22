@@ -96,6 +96,10 @@ their values. `format="iceberg"` keeps source columns, assigns field IDs and
 uses Iceberg transforms, including Murmur3 buckets. These are table layouts,
 not Hive directories. Do not pass `hive_partitioning` or projection overrides.
 
+Set `max_partitions` beside `partition_by`, in Hive or table layouts, to stop at
+the first partition beyond a limit and remove the files written so far. The
+limit does not affect the output or its layout hash.
+
 ### Publishing a local table
 
 Use a separate local directory for each table and format. Pass the exact

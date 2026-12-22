@@ -442,7 +442,12 @@ fn write_with(
         Err(error) => {
             let created = job.created.into_inner().unwrap_or_else(|e| e.into_inner());
             for path in created {
-                let _ = fs::remove_file(path);
+                let _ = fs::remove_file(&path);
+                for parent in path.ancestors().skip(1) {
+                    if parent == request.output_dir || fs::remove_dir(parent).is_err() {
+                        break;
+                    }
+                }
             }
             Err(if cancel.load(Ordering::Relaxed) {
                 Error::Cancelled
@@ -913,7 +918,12 @@ impl TableJob<'_> {
                     if let Some(prev) = current_segments.take() {
                         next_part_by_dir.insert(prev, part_in_dir + 1);
                     }
-                    part_in_dir = *next_part_by_dir.get(&segments).unwrap_or(&0);
+                    part_in_dir = if let Some(next) = next_part_by_dir.get(&segments) {
+                        *next
+                    } else {
+                        layout.check_partitions(next_part_by_dir.len() + 1)?;
+                        0
+                    };
                     current_segments = Some(segments);
                 }
                 let mut offset = run_start;
