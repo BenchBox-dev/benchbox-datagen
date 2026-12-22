@@ -242,6 +242,13 @@
       "status": "done",
       "title": "Publish benchbox-datagen 0.4.9 with native open-table registration"
     },
+    "release-contract-check-gaps-20261222": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Reconsider release-check gaps dropped from #103 only if one occurs"
+    },
     "released-plain-tpc-wall-budgets": {
       "claim": null,
       "needs": [

@@ -1,0 +1,16 @@
+{
+  "acceptance": [
+    "An observed failure is reproduced and fixed with the smallest change, or the owner drops the item."
+  ],
+  "description": "Dropped from closed PR #103 after audit, 22 Dec 2026: at tag time --check-append-only compares the record with itself and --check-patch can pick the candidate tag as baseline; an empty --base falls back to tags; a PR retarget does not rerun contract checks. Redundant with the required PR-base check or not reached in released tags. Reopen on a real failure; do not add machinery preemptively.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:a8fbd2345b6665dd31328827",
+      "at": "2026-12-22T18:00:31Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "5dc61b14262e464c8d5a24c75b2c7882",
+      "session_id": "5d9c6c9cdfcb4463ad495b3ae722fe6b"
+    }
+  ]
+}
