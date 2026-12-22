@@ -317,6 +317,18 @@ def release_tags() -> list[str]:
     return [tag for tag in result.stdout.split() if RELEASE_TAG.fullmatch(tag)]
 
 
+def comparison_tags(version: str, candidate_tag: str | None) -> list[str]:
+    tags = release_tags()
+    if candidate_tag is None:
+        return tags
+    if candidate_tag != f"v{version}" or candidate_tag not in tags:
+        raise ValueError(f"expected a fetched candidate tag for v{version}, got {candidate_tag!r}")
+    prior = [tag for tag in tags if version_key(tag[1:]) < version_key(version)]
+    if not prior:
+        raise ValueError(f"no preceding release tag for {candidate_tag}; fetch the release history")
+    return prior
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Regenerate or check the exported output contract manifest.")
     parser.add_argument("--check", action="store_true", help="fail when the committed manifest is stale")
@@ -331,6 +343,7 @@ def main() -> int:
         help="fail when a version recorded in the latest tag's (or, with --base, that revision's) released manifests differs from the one committed now",
     )
     parser.add_argument("--base", metavar="REV", help="compare --check-append-only against the manifests committed at REV, such as a pull request's base, instead of the latest tag")
+    parser.add_argument("--candidate-tag", help="exclude the tag being published from patch and history baselines")
     parser.add_argument("--check-released", action="store_true", help="fail when a recorded released manifest differs from the one recomputed at its tag")
     parser.add_argument("--record", action="store_true", help="record the installed library's exported manifests as its version's released manifests")
     parser.add_argument("--released", nargs="+", metavar="TAG", help="write the released manifests recomputed at these tags")
@@ -342,7 +355,7 @@ def main() -> int:
         if version != crate_version():
             print(f"the installed library is {version}, the checkout is {crate_version()}", file=sys.stderr)
             return 1
-        baseline = baseline_version(release_tags(), version, set(released()))
+        baseline = baseline_version(comparison_tags(version, args.candidate_tag), version, set(released()))
         if baseline is None:
             print(f"no release of the {version} minor series is tagged; there is nothing to hold it to", file=sys.stderr)
             return 0
@@ -355,7 +368,15 @@ def main() -> int:
         return 1 if violations else 0
     if args.check_append_only:
         try:
-            previous = released_document_at(args.base) if args.base else previous_released_document(release_tags(), crate_version())
+            if args.base is not None:
+                if not args.base.strip():
+                    raise ValueError("empty pull request base")
+                previous = released_document_at(args.base)
+            else:
+                version = crate_version()
+                previous = previous_released_document(comparison_tags(version, args.candidate_tag), version)
+                if args.candidate_tag is not None and previous is None:
+                    raise ValueError("no prior release manifest to compare against")
         except (ValueError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
             print(f"cannot read the released manifests to compare against: {error}", file=sys.stderr)
             return 1

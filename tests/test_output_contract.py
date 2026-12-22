@@ -312,6 +312,32 @@ def test_an_unreadable_tag_cannot_fall_back_to_an_older_contract(history):
         output_contracts.previous_released_document(["v0.1.0", "v0.2.0"], "0.2.0")
 
 
+def test_empty_explicit_base_cannot_select_tag_history(history, capsys):
+    check, document, _ = history
+    assert check(document, "--base", "") == 1
+    assert "empty pull request base" in capsys.readouterr().err
+
+
+def test_publication_compares_with_the_preceding_release(history, capsys, monkeypatch):
+    check, document, _ = history
+    root = output_contracts.ROOT
+    monkeypatch.setattr(output_contracts, "crate_version", lambda: "0.2.0")
+    del document["0.1.0"]
+    output_contracts.RELEASED.write_text(output_contracts.canonical(document), encoding="utf-8")
+    _git(root, "commit", "-qam", "omit previous history")
+    _git(root, "tag", "v0.2.0")
+    assert check(document, "--candidate-tag", "v0.2.0") == 1
+    assert "0.1.0" in capsys.readouterr().err
+
+
+def test_patch_guard_excludes_the_candidate_even_when_already_recorded(monkeypatch):
+    monkeypatch.setattr(output_contracts, "release_tags", lambda: ["v0.4.7", "v0.4.8"])
+    tags = output_contracts.comparison_tags("0.4.8", "v0.4.8")
+    assert output_contracts.baseline_version(tags, "0.4.8", {"0.4.7", "0.4.8"}) == "0.4.7"
+    with pytest.raises(ValueError, match="no preceding"):
+        output_contracts.comparison_tags("0.4.7", "v0.4.7")
+
+
 def test_pull_request_base_rejects_a_removed_untagged_version(history, capsys):
     check, document, base = history
     candidate = {"0.1.0": document["0.1.0"]}

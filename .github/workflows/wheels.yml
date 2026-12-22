@@ -194,8 +194,10 @@ jobs:
         run: |
           python3 -m venv .guard
           .guard/bin/python -m pip install --quiet --no-deps dist/*.whl
-          .guard/bin/python tools/output_contracts.py --check-patch
-          .guard/bin/python tools/output_contracts.py --check-append-only
+          baseline=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then baseline=(--candidate-tag "$GITHUB_REF_NAME"); fi
+          .guard/bin/python tools/output_contracts.py --check-patch "${baseline[@]}"
+          .guard/bin/python tools/output_contracts.py --check-append-only "${baseline[@]}"
           .guard/bin/python tools/output_contracts.py --check-released
 
   tpcdi-goldens:
@@ -240,8 +242,8 @@ jobs:
         run: |
           python3 -m venv .guard
           .guard/bin/python -m pip install --quiet --no-deps artifacts/wheel-linux-x86_64-glibc/*.whl
-          .guard/bin/python tools/output_contracts.py --check-patch
-          .guard/bin/python tools/output_contracts.py --check-append-only
+          .guard/bin/python tools/output_contracts.py --check-patch --candidate-tag "$GITHUB_REF_NAME"
+          .guard/bin/python tools/output_contracts.py --check-append-only --candidate-tag "$GITHUB_REF_NAME"
       - name: Validate and stage distributions
         env:
           RELEASE_TAG: ${{ github.ref_name }}
