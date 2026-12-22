@@ -306,17 +306,12 @@
       "title": "Write TPC-DS delimited output in parts"
     },
     "trusted-range-adopt-20261220": {
-      "claim": {
-        "expires_at": "2026-12-23T14:17:06Z",
-        "generation": "3ce8a7c6899f4d88bc489295ae4ed71c",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:a8fbd2345b6665dd31328827"
-      },
+      "claim": null,
       "needs": [
         "contract-history-pr-20261220"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Adopt verified Theseus release and retire datagen range copy"
     },
     "upstream-contributions-followup": {
