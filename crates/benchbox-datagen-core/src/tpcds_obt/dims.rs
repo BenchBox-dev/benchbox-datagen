@@ -59,7 +59,9 @@ impl Dimensions {
                 None,
                 0,
                 &GeneratorOptions::Default,
-            ) {
+            )
+            .iter()
+            {
                 jobs.push((table, slice));
                 remaining[table] += 1;
             }

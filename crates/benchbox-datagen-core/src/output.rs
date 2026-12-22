@@ -1062,7 +1062,7 @@ impl TableJob<'_> {
                             self.benchmark,
                             table,
                             self.scale_factor,
-                            &slices[index],
+                            &slices.at(index),
                             &mut bytes,
                         )
                         .map_err(|e| io_error(&path, e))?;
@@ -1117,7 +1117,7 @@ impl TableJob<'_> {
                             table,
                             self.scale_factor,
                             self.options,
-                            &slices[index],
+                            &slices.at(index),
                         )
                         .collect::<Result<Vec<RecordBatch>, _>>()
                         .map_err(|e| encode_error(&path, e))
@@ -1711,8 +1711,8 @@ mod tests {
                 },
                 text,
             )?;
-            for slice in &slices {
-                generate::write_delimited(Benchmark::Tpch, "lineitem", 0.01, slice, &mut encoder)?;
+            for slice in slices.iter() {
+                generate::write_delimited(Benchmark::Tpch, "lineitem", 0.01, &slice, &mut encoder)?;
             }
             encoder.finish().map(|disk| disk.accepted)
         };

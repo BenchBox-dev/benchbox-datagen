@@ -14,7 +14,7 @@ use arrow::record_batch::RecordBatch;
 use arrow::row::{OwnedRow, RowConverter, Rows, SortField};
 
 use crate::cluster::{compute_clustering_keys, validate_clustering_spec};
-use crate::generate::{self, Slice};
+use crate::generate::{self, SlicePlan};
 use crate::hive::{compute_partition_array, partition_sort_data_type};
 use crate::layout::{
     ClusteringMethod, ClusteringSpec, NullOrder, PartitionKey, SortDirection, SortKey,
@@ -485,7 +485,7 @@ pub(crate) struct SortConfig<'a> {
     pub(crate) table: &'static str,
     pub(crate) scale_factor: f64,
     pub(crate) options: &'a GeneratorOptions,
-    pub(crate) slices: &'a [Slice],
+    pub(crate) slices: &'a SlicePlan,
     pub(crate) partition_keys: &'a [PartitionKey],
     pub(crate) hive_paths: bool,
     pub(crate) sort_keys: &'a [SortKey],
@@ -566,7 +566,7 @@ where
                 config.table,
                 config.scale_factor,
                 config.options,
-                &config.slices[index],
+                &config.slices.at(index),
             )
             .collect::<Result<Vec<RecordBatch>, _>>()
             .map_err(|e| Error::Encode(format!("failed to generate batches for sort: {e}")))
@@ -740,6 +740,32 @@ mod tests {
                 .to_vec();
             assert_eq!(ids, expected_ids, "direction={direction:?}");
         }
+    }
+
+    #[test]
+    fn huge_synthetic_plan_resolves_distant_slices_without_enumerating_them() {
+        let benchmark = "coffeeshop".parse().unwrap();
+        let plan = generate::plan(
+            benchmark,
+            "order_lines",
+            1e9,
+            None,
+            42,
+            &GeneratorOptions::Default,
+        );
+        let last = plan.len() - 1;
+        assert!(last > u32::MAX as usize);
+        let generate::Slice::Synthetic {
+            table,
+            rows,
+            header,
+        } = plan.at(last)
+        else {
+            unreachable!()
+        };
+        assert_eq!(rows.end, table.rows());
+        assert_eq!(rows.start, last as u64 * table.block_rows());
+        assert!(!rows.is_empty() && !header);
     }
 
     #[test]

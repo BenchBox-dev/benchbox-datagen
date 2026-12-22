@@ -90,6 +90,7 @@ def fixture(tmp_path):
 
 @pytest.mark.parametrize("unit", ["ms", "us"])
 def test_coffeeshop_native_time_preserves_text_statistics(tmp_path, monkeypatch, unit):
+    monkeypatch.delenv("SYNTHETIC_ACCEPT_WRITER", raising=False)
     monkeypatch.setattr(acceptance, "CONFIG", acceptance.synthetic_configs.load("coffeeshop"))
     with duckdb.connect() as con:
         def stats(options, out):

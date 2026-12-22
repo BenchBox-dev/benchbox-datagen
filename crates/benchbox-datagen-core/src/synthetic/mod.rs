@@ -577,11 +577,11 @@ mod tests {
         fn written(
             generator: &CsvGenerator,
             table: &str,
-            slices: &[crate::generate::Slice],
+            slices: impl IntoIterator<Item = crate::generate::Slice>,
         ) -> String {
             let mut out = Vec::new();
             for slice in slices {
-                crate::generate::write_synthetic(generator, table, slice, &mut out).unwrap();
+                crate::generate::write_synthetic(generator, table, &slice, &mut out).unwrap();
             }
             String::from_utf8(out).unwrap()
         }
@@ -597,7 +597,7 @@ mod tests {
                 0,
                 &GeneratorOptions::Default,
             );
-            let text = written(&generator, "full", &slices);
+            let text = written(&generator, "full", slices.iter());
             assert!(text.contains(",1.50,"), "{text}");
             assert!(text.contains(",2.35,"), "{text}");
         }
@@ -609,14 +609,15 @@ mod tests {
                 let single = written(
                     &generator,
                     table,
-                    &crate::generate::synthetic_plan(
+                    crate::generate::synthetic_plan(
                         &generator,
                         table,
                         1.0,
                         None,
                         0,
                         &GeneratorOptions::Default,
-                    ),
+                    )
+                    .iter(),
                 );
                 assert!(single.starts_with("i64,i32,dec,"));
                 assert_eq!(single.matches("i64,").count(), 1, "{table}");
@@ -632,7 +633,7 @@ mod tests {
                                 0,
                                 &GeneratorOptions::Default,
                             );
-                            written(&generator, table, &[slice])
+                            written(&generator, table, [slice])
                         })
                         .collect();
                     assert_eq!(joined, single, "{table} in {parts} parts");
