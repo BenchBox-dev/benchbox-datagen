@@ -330,10 +330,13 @@ def test_publication_compares_with_the_preceding_release(history, capsys, monkey
     assert "0.1.0" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("candidate", ["0.1.1", "0.1.1rc1"])
-def test_patch_guard_uses_stable_history_for_release_and_prerelease_tags(history, candidate):
-    _git(output_contracts.ROOT, "tag", f"v{candidate}")
-    tags = output_contracts.comparison_tags(candidate, f"v{candidate}")
+@pytest.mark.parametrize(
+    ("candidate", "tag"),
+    [("0.1.1", "v0.1.1"), ("0.1.1-rc.1", "v0.1.1rc1"), ("0.1.1-alpha.2", "v0.1.1a2"), ("0.1.1-beta.3", "v0.1.1b3")],
+)
+def test_patch_guard_uses_stable_history_for_release_and_prerelease_tags(history, candidate, tag):
+    _git(output_contracts.ROOT, "tag", tag)
+    tags = output_contracts.comparison_tags(candidate, tag)
     assert output_contracts.baseline_version(tags, candidate, {"0.1.0", candidate}) == "0.1.0"
 
 

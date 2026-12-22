@@ -321,8 +321,14 @@ def comparison_tags(version: str, candidate_tag: str | None) -> list[str]:
     tags = release_tags()
     if candidate_tag is None:
         return tags
-    if candidate_tag != f"v{version}":
-        raise ValueError(f"expected candidate tag v{version}, got {candidate_tag!r}")
+    # Cargo uses 1.2.3-rc.1 where the published wheel and tag use 1.2.3rc1.
+    suffix = re.fullmatch(r"(\d+\.\d+\.\d+)-(alpha|beta|rc|a|b)\.?(\d+)", version)
+    published = version
+    if suffix:
+        series, stage, number = suffix.groups()
+        published = series + {"alpha": "a", "beta": "b"}.get(stage, stage) + number
+    if candidate_tag != f"v{published}":
+        raise ValueError(f"expected candidate tag v{published}, got {candidate_tag!r}")
     revisions = subprocess.run(
         ["git", "rev-parse", "HEAD", f"refs/tags/{candidate_tag}^{{commit}}"],
         cwd=ROOT, capture_output=True, text=True, check=True,
