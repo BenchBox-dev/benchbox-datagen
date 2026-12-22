@@ -5,6 +5,7 @@
     "Exercise unpartitioned, sorted, Z/Hilbert, composite partitions, null, reserved, Unicode, slash, percent, type bounds, vectors and empty data. Fail on traversal, stale schema, duplicate/foreign/missing parts and collisions. Compare complete rows in delta-rs and PyIceberg and physical ordering independently, not query result order.",
     "Expose a single Rust finalizer and immutable replacement transaction for verified complete sets. Atomic local metadata visibility per table, conditional conflicts, idempotent replay, failure injection and concurrent writers; never overwrite healthy files or delete prior versions. Preserve active metadata and do not accept unauthorized file references."
   ],
+  "blocked_reason": "GitHub Actions could not allocate a hosted macOS arm64 runner on four attempts in wheels run 51031031058. The job never started. Require the complete wheel workflow and CLEAN before merging PR #107.",
   "context": "Ordered work: native-ordered-stream-and-time → native-parquet-file-receipts → this item → release-0-4-9. BenchBox consumes the published wheel via native-registration-wheel.\n\n\nPR https://github.com/BenchBox-dev/benchbox-datagen/pull/107 on feat/native-publication, worktree /Users/joe/Developer/worktrees/benchbox-datagen.wt-native-publication, head 53f751d5a64f2cad4dc3677b4aeabe66b0280adf. Hosted SHIP, D1 resolved. Local fmt, locked all-target clippy, 15 Rust publication tests, 54 Python checks including staging and 35 publication tests at minimum reader versions, license and patch guards passed. Reader tests included files with permissions denied during commit, repair/history, literal Unicode/space/% paths. Only nonpassing job: macos-arm64, CANCELLED due to GitHub capacity, never assigned. When capacity returns, rerun that job (last job 157597574136 in run 51031031058), wait for dependent output contract and TPC-DI checks; confirm exact head, SHIP, all CI success and CLEAN before squash merge and finish. No tag; release-0-4-9 and downstream BenchBox work remain gated.",
   "decisions": [
     {
@@ -92,6 +93,14 @@
       "generation": "0463b7ff02f04435a6acf833a6b528d3",
       "op": "release",
       "op_id": "9586343a302f47f5b9d855adf6a80d40",
+      "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac",
+      "at": "2026-12-22T11:32:08Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "5fd272ea2a984ec8aa6e0df2d127c3fb",
       "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
     }
   ]

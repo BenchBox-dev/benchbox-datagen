@@ -100,7 +100,7 @@
         "native-parquet-file-receipts"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "blocked",
       "title": "Commit local Delta and Iceberg v2 tables from Rust Parquet receipts"
     },
     "layout-zorder-hilbert-clustering": {
