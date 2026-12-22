@@ -294,7 +294,9 @@ def released_document_at(rev: str) -> dict | None:
 
 
 def changed_released_versions(previous: dict, current: dict) -> list[str]:
-    return sorted(version for version, manifests in previous.items() if current.get(version) != manifests)
+    changed = [version for version, manifests in previous.items() if current.get(version) != manifests]
+    changed.sort()
+    return changed
 
 
 def release_tags() -> list[str]:
