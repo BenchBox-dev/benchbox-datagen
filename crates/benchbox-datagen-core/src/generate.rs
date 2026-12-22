@@ -163,16 +163,21 @@ pub(crate) enum SlicePlan {
 }
 
 impl SlicePlan {
-    pub(crate) fn len(&self) -> usize {
+    pub(crate) fn count(&self) -> u64 {
         match self {
-            Self::Tpch(parts) => *parts as usize,
-            Self::Tpcds { total, step } => total.div_ceil(*step).max(1) as usize,
-            Self::Synthetic { source, step } => source.rows().div_ceil(*step).max(1) as usize,
+            Self::Tpch(parts) => *parts as u64,
+            Self::Tpcds { total, step } => total.div_ceil(*step).max(1),
+            Self::Synthetic { source, step } => source.rows().div_ceil(*step).max(1),
         }
     }
 
-    pub(crate) fn at(&self, index: usize) -> Slice {
-        let index = index as u64;
+    pub(crate) fn jobs(&self) -> Result<usize, Error> {
+        usize::try_from(self.count()).map_err(|_| {
+            Error::Encode("generation slice count exceeds the platform scheduler limit".to_owned())
+        })
+    }
+
+    pub(crate) fn at(&self, index: u64) -> Slice {
         match self {
             Self::Tpch(parts) => Slice::Tpch {
                 part: index as i32 + 1,
@@ -194,7 +199,7 @@ impl SlicePlan {
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = Slice> + '_ {
-        (0..self.len()).map(|i| self.at(i))
+        (0..self.count()).map(|i| self.at(i))
     }
 }
 
@@ -402,13 +407,13 @@ fn tpcds_row_count(
     );
     let mut total = 0;
     pipeline::ordered(
-        slices.len(),
+        slices.jobs()?,
         workers,
         workers * 2,
         cancel,
         || Error::Cancelled,
         |index| {
-            let Slice::Tpcds(range) = slices.at(index) else {
+            let Slice::Tpcds(range) = slices.at(index as u64) else {
                 unreachable!("TPC-DS plans contain only TPC-DS slices")
             };
             Ok(tpcds::count_rows(table, scale_factor, range))

@@ -81,7 +81,7 @@ pub(crate) fn ordered<T: Send, E: Send>(
                             {
                                 return;
                             }
-                            if state.next_job < state.next_output + window {
+                            if state.next_job < state.next_output.saturating_add(window) {
                                 break;
                             }
                             state = shared

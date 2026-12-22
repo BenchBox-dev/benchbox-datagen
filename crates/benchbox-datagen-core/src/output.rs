@@ -1051,7 +1051,7 @@ impl TableJob<'_> {
                 let mut rows = 0;
                 let mut wrote_member = false;
                 pipeline::ordered(
-                    slices.len(),
+                    slices.jobs()?,
                     workers,
                     window,
                     self.cancel,
@@ -1062,7 +1062,7 @@ impl TableJob<'_> {
                             self.benchmark,
                             table,
                             self.scale_factor,
-                            &slices.at(index),
+                            &slices.at(index as u64),
                             &mut bytes,
                         )
                         .map_err(|e| io_error(&path, e))?;
@@ -1106,7 +1106,7 @@ impl TableJob<'_> {
                 )
                 .map_err(|e| writer_error(&path, e))?;
                 pipeline::ordered(
-                    slices.len(),
+                    slices.jobs()?,
                     workers,
                     window,
                     self.cancel,
@@ -1117,7 +1117,7 @@ impl TableJob<'_> {
                             table,
                             self.scale_factor,
                             self.options,
-                            &slices.at(index),
+                            &slices.at(index as u64),
                         )
                         .collect::<Result<Vec<RecordBatch>, _>>()
                         .map_err(|e| encode_error(&path, e))
@@ -1560,7 +1560,7 @@ mod tests {
                         0,
                         &GeneratorOptions::Default
                     )
-                    .len()
+                    .count()
                         > 1
                 );
                 assert_eq!(
