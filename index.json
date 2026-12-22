@@ -147,10 +147,12 @@
     },
     "omp-stable-pin-20261220": {
       "claim": null,
-      "needs": [],
+      "needs": [
+        "theseus-lock-0-3-10-20261222"
+      ],
       "priority": "high",
       "status": "blocked",
-      "title": "Pin newest qualified stable omp in datagen"
+      "title": "Pin omp 19.8.9 or later in benchbox-datagen"
     },
     "ordered-native-batches": {
       "claim": null,
