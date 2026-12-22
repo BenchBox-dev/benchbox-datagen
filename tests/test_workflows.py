@@ -27,7 +27,7 @@ def test_wheels_workflow_verifies_no_pyarrow_targets_and_dist_notices():
 def test_publish_is_gated_on_the_output_contract_guards_and_the_full_tpcdi_goldens():
     text = (WORKFLOWS / "wheels.yml").read_text(encoding="utf-8")
     publish = text.split("\n  publish:\n", 1)[1]
-    assert "needs: [build, sdist, output-contract-guard, tpcdi-goldens]" in publish
+    assert "needs: [build, build-macos, sdist, output-contract-guard, tpcdi-goldens]" in publish
     assert publish.count("tools/output_contracts.py --check-patch") == 1
     assert publish.count("tools/output_contracts.py --check-append-only") == 1
     assert "tools/verify_tpcdi_wheel.py --full" in text.split("\n  tpcdi-goldens:\n", 1)[1].split("\n  publish:\n", 1)[0]
