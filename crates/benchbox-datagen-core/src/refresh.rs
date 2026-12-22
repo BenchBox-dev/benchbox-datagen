@@ -80,6 +80,7 @@ impl Sink {
             bytes: self.bytes,
             layout_hash: None,
             row_groups: None,
+            sha256: None,
         })
     }
 }

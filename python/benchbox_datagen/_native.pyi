@@ -62,6 +62,7 @@ class FileStat:
     layout_hash: str | None
     row_groups: int | None
     parquet_writer: str | None
+    sha256: str | None
 
 def generate_table(
     benchmark: str,
@@ -128,6 +129,8 @@ def write_tables(
     tables: Sequence[str] | None = None,
     part: int | Sequence[int] | None = None,
     layout: Layout | None = None,
+    *,
+    digests: bool = False,
 ) -> list[FileStat]: ...
 def write_refresh(
     benchmark: str,

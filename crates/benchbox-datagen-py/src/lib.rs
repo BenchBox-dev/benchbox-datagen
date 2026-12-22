@@ -407,6 +407,7 @@ struct FileStat {
     layout_hash: Option<String>,
     row_groups: Option<u64>,
     parquet_writer: Option<String>,
+    sha256: Option<String>,
 }
 
 #[pymethods]
@@ -437,6 +438,7 @@ impl From<FileStats> for FileStat {
             parquet_writer: stats
                 .row_groups
                 .map(|_| benchbox_datagen_core::parquet_writer_identity()),
+            sha256: stats.sha256,
         }
     }
 }
@@ -738,7 +740,7 @@ fn parse_layout(layout: Option<&Bound<'_, PyDict>>) -> PyResult<LayoutSpec> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (benchmark, scale_factor, output_dir, format = "parquet", compression = None, threads = None, parts = 1, seed = None, options = None, tables = None, part = None, layout = None))]
+#[pyo3(signature = (benchmark, scale_factor, output_dir, format = "parquet", compression = None, threads = None, parts = 1, seed = None, options = None, tables = None, part = None, layout = None, *, digests = false))]
 #[allow(clippy::too_many_arguments)]
 fn write_tables(
     py: Python<'_>,
@@ -754,6 +756,7 @@ fn write_tables(
     tables: Option<Vec<String>>,
     part: Option<&Bound<'_, PyAny>>,
     layout: Option<&Bound<'_, PyDict>>,
+    digests: bool,
 ) -> PyResult<Vec<FileStat>> {
     let selection = part_selection(part)?;
     let seed = seed_value(seed)?;
@@ -773,6 +776,7 @@ fn write_tables(
         options: generator_options(benchmark, options)?,
         output_dir,
         layout,
+        digests,
     };
     let stats = run_writer(py, move |cancel| match (selection, tables) {
         (Some(selection), tables) => {
@@ -825,6 +829,7 @@ fn stage_table(
         threads: non_zero_threads(threads)?,
         options: generator_options(benchmark, options)?,
         layout: parse_layout(layout)?,
+        digests: false,
     };
     run_writer(py, move |cancel| {
         benchbox_datagen_core::stage_table(&request, &table, format, part, cancel)
@@ -1095,6 +1100,7 @@ fn source_file_stat(output_dir: &std::path::Path, file: SourceFile) -> FileStat 
         layout_hash: None,
         row_groups: None,
         parquet_writer: None,
+        sha256: None,
     }
 }
 

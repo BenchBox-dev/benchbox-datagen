@@ -7,8 +7,12 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 pub(crate) fn digest(bytes: &[u8]) -> String {
+    hex(Sha256::digest(bytes))
+}
+
+pub(crate) fn hex(bytes: impl AsRef<[u8]>) -> String {
     let mut hash = String::with_capacity(64);
-    for byte in Sha256::digest(bytes) {
+    for byte in bytes.as_ref() {
         write!(hash, "{byte:02x}").expect("writing to a string cannot fail");
     }
     hash
