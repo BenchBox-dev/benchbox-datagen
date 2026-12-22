@@ -404,12 +404,12 @@ fn generate(
     let mut sold_dates = vec![0u64; dates.rows.div_ceil(64)];
     let mut sold_items = vec![0u64; items.rows.div_ceil(64)];
     pipeline::ordered(
-        chunks.len(),
+        chunks.len() as u64,
         threads,
         threads + 2,
         cancel,
         || Error::Cancelled,
-        |index| job::run(&context, &chunks[index]),
+        |index| job::run(&context, &chunks[index as usize]),
         |done| {
             let channel = &mut totals[done.channel];
             channel.rows += done.rows;

@@ -171,12 +171,6 @@ impl SlicePlan {
         }
     }
 
-    pub(crate) fn jobs(&self) -> Result<usize, Error> {
-        usize::try_from(self.count()).map_err(|_| {
-            Error::Encode("generation slice count exceeds the platform scheduler limit".to_owned())
-        })
-    }
-
     pub(crate) fn at(&self, index: u64) -> Slice {
         match self {
             Self::Tpch(parts) => Slice::Tpch {
@@ -407,13 +401,13 @@ fn tpcds_row_count(
     );
     let mut total = 0;
     pipeline::ordered(
-        slices.jobs()?,
+        slices.count(),
         workers,
         workers * 2,
         cancel,
         || Error::Cancelled,
         |index| {
-            let Slice::Tpcds(range) = slices.at(index as u64) else {
+            let Slice::Tpcds(range) = slices.at(index) else {
                 unreachable!("TPC-DS plans contain only TPC-DS slices")
             };
             Ok(tpcds::count_rows(table, scale_factor, range))

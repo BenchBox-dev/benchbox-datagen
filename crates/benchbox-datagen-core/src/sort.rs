@@ -555,7 +555,7 @@ where
     };
 
     pipeline::ordered(
-        config.slices.jobs()?,
+        config.slices.count(),
         config.workers,
         config.window,
         config.cancel,
@@ -566,7 +566,7 @@ where
                 config.table,
                 config.scale_factor,
                 config.options,
-                &config.slices.at(index as u64),
+                &config.slices.at(index),
             )
             .collect::<Result<Vec<RecordBatch>, _>>()
             .map_err(|e| Error::Encode(format!("failed to generate batches for sort: {e}")))
@@ -755,7 +755,6 @@ mod tests {
         );
         let last = plan.count() - 1;
         assert!(last > u64::from(u32::MAX));
-        assert_eq!(plan.jobs().ok(), usize::try_from(last + 1).ok());
         let generate::Slice::Synthetic {
             table,
             rows,

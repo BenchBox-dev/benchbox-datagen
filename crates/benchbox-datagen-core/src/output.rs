@@ -105,6 +105,10 @@ fn writer_error(path: &Path, error: WriterError) -> Error {
     }
 }
 
+fn rows_to_take(available: usize, remaining: u64) -> usize {
+    remaining.min(available as u64) as usize
+}
+
 fn file_path(
     dir: &Path,
     benchmark: Benchmark,
@@ -459,13 +463,13 @@ impl TableJob<'_> {
     ) -> Result<(), Error> {
         let workers = if self.bounded(table) { 1 } else { self.workers };
         pipeline::ordered(
-            wanted.len(),
+            wanted.len() as u64,
             workers,
             workers,
             self.cancel,
             || Error::Cancelled,
             |index| {
-                let part = wanted[index];
+                let part = wanted[index as usize];
                 let path = file_path(
                     self.dir,
                     self.benchmark,
@@ -633,14 +637,16 @@ impl TableJob<'_> {
                     let (path, sink) = open_part(current_part)?;
                     active = Some((path, sink, 0));
                 }
-                let remaining_in_part = current_end.saturating_sub(emitted_global) as usize;
-                if remaining_in_part == 0 {
+                let take_rows = rows_to_take(
+                    batch.num_rows() - offset,
+                    current_end.saturating_sub(emitted_global),
+                );
+                if take_rows == 0 {
                     let (path, sink, rows) = active.take().expect("active part is open");
                     stats.push(close_part(path, sink, rows)?);
                     current_part += 1;
                     continue;
                 }
-                let take_rows = (batch.num_rows() - offset).min(remaining_in_part);
                 let piece = if offset == 0 && take_rows == batch.num_rows() {
                     batch.clone()
                 } else {
@@ -876,7 +882,7 @@ impl TableJob<'_> {
                         part_in_dir += 1;
                         continue;
                     }
-                    let take_rows = ((row - offset) as u64).min(remaining) as usize;
+                    let take_rows = rows_to_take(row - offset, remaining);
                     let piece = projected.slice(offset, take_rows);
                     let (path, sink, written) = active.as_mut().expect("active file");
                     match sink {
@@ -1051,7 +1057,7 @@ impl TableJob<'_> {
                 let mut rows = 0;
                 let mut wrote_member = false;
                 pipeline::ordered(
-                    slices.jobs()?,
+                    slices.count(),
                     workers,
                     window,
                     self.cancel,
@@ -1062,7 +1068,7 @@ impl TableJob<'_> {
                             self.benchmark,
                             table,
                             self.scale_factor,
-                            &slices.at(index as u64),
+                            &slices.at(index),
                             &mut bytes,
                         )
                         .map_err(|e| io_error(&path, e))?;
@@ -1106,7 +1112,7 @@ impl TableJob<'_> {
                 )
                 .map_err(|e| writer_error(&path, e))?;
                 pipeline::ordered(
-                    slices.jobs()?,
+                    slices.count(),
                     workers,
                     window,
                     self.cancel,
@@ -1117,7 +1123,7 @@ impl TableJob<'_> {
                             table,
                             self.scale_factor,
                             self.options,
-                            &slices.at(index as u64),
+                            &slices.at(index),
                         )
                         .collect::<Result<Vec<RecordBatch>, _>>()
                         .map_err(|e| encode_error(&path, e))
@@ -1396,6 +1402,13 @@ mod tests {
             assert!(dir.path().join(format!("lineitem.tbl.{part}")).exists());
         }
         assert!(dir.path().join("nation.tbl").exists());
+    }
+
+    #[test]
+    fn sorted_parts_limit_the_batch_before_narrowing_the_row_count() {
+        assert_eq!(rows_to_take(8192, 1u64 << 32), 8192);
+        assert_eq!(rows_to_take(8192, 9), 9);
+        assert_eq!(rows_to_take(8192, 0), 0);
     }
 
     #[test]

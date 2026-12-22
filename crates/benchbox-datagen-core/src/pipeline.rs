@@ -7,9 +7,9 @@ const CANCEL_POLL: Duration = Duration::from_millis(25);
 use std::thread;
 
 struct State<T, E> {
-    next_job: usize,
-    next_output: usize,
-    ready: BTreeMap<usize, T>,
+    next_job: u64,
+    next_output: u64,
+    ready: BTreeMap<u64, T>,
     failure: Option<E>,
     aborted: bool,
 }
@@ -47,12 +47,12 @@ impl<T, E> Drop for AbortOnPanic<'_, T, E> {
 }
 
 pub(crate) fn ordered<T: Send, E: Send>(
-    jobs: usize,
+    jobs: u64,
     workers: usize,
     window: usize,
     cancel: &AtomicBool,
     cancelled: impl Fn() -> E,
-    produce: impl Fn(usize) -> Result<T, E> + Sync,
+    produce: impl Fn(u64) -> Result<T, E> + Sync,
     mut consume: impl FnMut(T) -> Result<(), E>,
 ) -> Result<(), E> {
     let shared = Shared {
@@ -68,7 +68,7 @@ pub(crate) fn ordered<T: Send, E: Send>(
     let shared = &shared;
     let produce = &produce;
     thread::scope(|scope| {
-        for _ in 0..workers.min(jobs).max(1) {
+        for _ in 0..(workers as u64).min(jobs).max(1) {
             scope.spawn(move || {
                 let _guard = AbortOnPanic(shared);
                 loop {
@@ -81,7 +81,7 @@ pub(crate) fn ordered<T: Send, E: Send>(
                             {
                                 return;
                             }
-                            if state.next_job < state.next_output.saturating_add(window) {
+                            if state.next_job < state.next_output.saturating_add(window as u64) {
                                 break;
                             }
                             state = shared
@@ -186,6 +186,23 @@ mod tests {
             |_| Ok(()),
         );
         assert_eq!(result, Err("boom"));
+    }
+
+    #[test]
+    fn a_full_32_bit_job_count_still_dispatches_the_first_job() {
+        let result = ordered(
+            1u64 << 32,
+            1,
+            1,
+            &AtomicBool::new(false),
+            || "cancelled",
+            Ok::<_, &str>,
+            |index| {
+                assert_eq!(index, 0);
+                Err("stop")
+            },
+        );
+        assert_eq!(result, Err("stop"));
     }
 
     #[test]
