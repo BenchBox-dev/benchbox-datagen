@@ -543,6 +543,7 @@ impl TableJob<'_> {
             options: self.options,
             slices: &slices,
             partition_keys: &[],
+            hive_paths: false,
             sort_keys,
             clustering,
             spill_parent: self.dir,
@@ -715,6 +716,7 @@ impl TableJob<'_> {
             options: self.options,
             slices: &slices,
             partition_keys: &layout.partition_by,
+            hive_paths: true,
             sort_keys: &layout.sort,
             clustering: layout.clustering.as_ref(),
             spill_parent: self.dir,
@@ -816,7 +818,7 @@ impl TableJob<'_> {
             let part_arrays = layout
                 .partition_by
                 .iter()
-                .map(|key| compute_partition_array(&batch, key))
+                .map(|key| compute_partition_array(&batch, key, true))
                 .collect::<Result<Vec<_>, _>>()?;
             let projected = project_batch(&batch, &projected_schema, &projected_indices)?;
             let n = batch.num_rows();

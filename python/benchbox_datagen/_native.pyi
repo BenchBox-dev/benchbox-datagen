@@ -37,6 +37,9 @@ class TableLayoutSpec(TypedDict, total=False):
     sort: Sequence[str | SortKeySpec]
     clustering: ClusteringSpec
     partition_by: Sequence[str | PartitionKeySpec]
+    hive_partitioning: bool
+    drop_partition_columns: bool
+    max_open_files: int
     parquet: ParquetLayoutSpec
 
 Layout = dict[str, TableLayoutSpec]

@@ -87,6 +87,19 @@ def fixture(tmp_path):
     yield config, legacy, library
     acceptance.CONFIG = None
 
+
+@pytest.mark.parametrize("unit", ["ms", "us"])
+def test_coffeeshop_native_time_preserves_text_statistics(tmp_path, monkeypatch, unit):
+    monkeypatch.setattr(acceptance, "CONFIG", acceptance.synthetic_configs.load("coffeeshop"))
+    with duckdb.connect() as con:
+        def stats(options, out):
+            acceptance.library_write(0.001, 42, out, options)
+            return acceptance.table_stats(con, acceptance.parquet_sources(out))["order_lines"]["columns"]["order_time"]
+
+        plain = stats(None, tmp_path / "plain")
+        assert stats({"order_time_unit": unit}, tmp_path / "typed") == plain
+
+
 def test_scale_specific_query_texts_are_used_by_both_engines(fixture):
     config, _, library = fixture
     config.scale_queries = lambda scale: {"Q": f"SELECT id FROM t WHERE id <= {int(scale)}"}

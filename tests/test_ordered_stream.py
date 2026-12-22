@@ -8,7 +8,7 @@ import pytest
 import benchbox_datagen as bd
 
 if TYPE_CHECKING:
-    from benchbox_datagen._native import Layout
+    from benchbox_datagen._native import Layout, TableLayoutSpec
 
 
 def _reader(*args, **kwargs):
@@ -47,7 +47,11 @@ def test_external_sort_uses_only_ipc_runs_and_releases_them(tmp_path, monkeypatc
         assert not list(tmp_path.iterdir())
         first = reader.read_next_batch()
         scratch = [p for p in tmp_path.rglob("*") if p.is_file()]
-        assert scratch and all(p.suffix == ".arrow" for p in scratch)
+        assert scratch
+        for run in scratch:
+            with run.open("rb") as source:
+                batch = pa.ipc.open_file(source).get_batch(0)
+                assert batch.schema == reader.schema and batch.num_rows > 0
         if not stop_early:
             actual = pa.Table.from_batches([first, *reader])
             expected = _reader(*args, options=options).read_all().sort_by([("order_time", "ascending")])
@@ -79,6 +83,38 @@ def test_spill_error_reaches_consumer_instead_of_partial_eof(tmp_path, monkeypat
 def test_invalid_layout_is_refused_before_consumption(layout, parts, message):
     with pytest.raises(ValueError, match=message):
         bd.generate_table("tpch", "orders", 0.01, parts=parts, layout=layout)
+
+
+@pytest.mark.parametrize("unit", ["ms", "us"])
+def test_native_times_are_valid_stream_partition_keys(unit):
+    args = ("coffeeshop", "order_lines", 0.001)
+    options = {"order_time_unit": unit}
+    ordered = _reader(*args, options=options, layout={"order_lines": {"partition_by": ["order_time"]}})
+    plain = _reader(*args, options=options).read_all()
+    assert ordered.read_all().equals(plain.sort_by([("order_time", "ascending")]))
+
+
+@pytest.mark.parametrize("transform", ["identity", "truncate(3)"])
+def test_stream_partition_keys_keep_empty_strings_distinct_from_null(transform):
+    args = ("clickbench", "hits", 0.01)
+    key = "ParamCurrency"
+    layout = {"hits": {"partition_by": [{"column": key, "transform": transform}]}}
+    plain = _reader(*args).read_all()
+    values = plain[key].to_pylist()
+    assert "" in values and any(values)
+    keys = [v[:3] if transform == "truncate(3)" and v is not None else v for v in values]
+    indices = sorted(range(len(keys)), key=lambda i: (keys[i] is None, keys[i]))
+    assert _reader(*args, layout=layout).read_all().equals(plain.take(indices))
+
+
+def test_oversized_bucket_count_fails_before_writing(tmp_path):
+    spec: TableLayoutSpec = {"partition_by": [{"column": "o_custkey", "transform": "bucket(4294967293)"}]}
+    with pytest.raises(ValueError, match="Int32"):
+        _reader("tpch", "orders", 0.01, layout={"orders": spec})
+    with pytest.raises(ValueError, match="Int32"):
+        bd.write_tables("tpch", 0.01, tmp_path / "out", tables=["orders"],
+                        layout={"orders": {**spec, "hive_partitioning": True}})
+    assert not (tmp_path / "out").exists()
 
 
 def test_plain_stream_and_independent_parts_still_agree():

@@ -41,7 +41,7 @@ pub fn ordered_record_batches(
     }
     let schema = generate::schema(request.benchmark, table, &request.options);
     if !spec.partition_by.is_empty() {
-        hive::validate_hive_partition_keys(table, &schema, &spec.partition_by, false)?;
+        hive::validate_partition_keys(table, &schema, &spec.partition_by, None)?;
     } else if is_generation_order(request.benchmark, table, &spec.sort) {
         return Ok((record_batches(&request)?, spec.hash));
     }
@@ -93,6 +93,7 @@ impl Iterator for OrderedReader {
                     options: &request.options,
                     slices: &slices,
                     partition_keys: &layout.partition_by,
+                    hive_paths: false,
                     sort_keys: &layout.sort,
                     clustering: layout.clustering.as_ref(),
                     spill_parent: &std::env::temp_dir(),

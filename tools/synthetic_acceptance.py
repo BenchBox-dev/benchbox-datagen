@@ -98,6 +98,10 @@ def column_stats(
     con: duckdb.DuckDBPyConnection, source: str, table: str, legacy: bool = False
 ) -> dict[str, dict]:
     names = [name for name, _, _ in schemas()[table]]
+    if CONFIG.name == "coffeeshop" and table == "order_lines":
+        physical_type = con.execute(f"DESCRIBE SELECT order_time FROM {source}").fetchone()[1]
+        if physical_type == "TIME":
+            source = f"(SELECT * REPLACE (order_time::VARCHAR AS order_time) FROM {source})"
     result = _column_stats(con, source, table, names)
     if legacy and table in CONFIG.shared_domains:
         domain = CONFIG.shared_domains[table]

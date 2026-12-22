@@ -98,12 +98,13 @@ pub(crate) fn partition_dir_key(key: &PartitionKey) -> String {
     }
 }
 
-pub(crate) fn validate_hive_partition_keys(
+pub(crate) fn validate_partition_keys(
     table: &str,
     schema: &SchemaRef,
     keys: &[PartitionKey],
-    drop_partition_columns: bool,
+    hive_drop_columns: Option<bool>,
 ) -> Result<(), Error> {
+    let drop_partition_columns = hive_drop_columns.unwrap_or(false);
     if keys.is_empty() {
         return Err(Error::InvalidLayout(format!(
             "hive_partitioning for table {table:?} requires at least one partition_by key"
@@ -119,6 +120,12 @@ pub(crate) fn validate_hive_partition_keys(
         })?;
         let dt = field.data_type();
         let valid = match key.transform {
+            PartitionTransform::Identity
+                if hive_drop_columns.is_none()
+                    && matches!(dt, DataType::Time32(_) | DataType::Time64(_)) =>
+            {
+                true
+            }
             PartitionTransform::Identity => matches!(
                 dt,
                 DataType::Boolean
@@ -147,6 +154,11 @@ pub(crate) fn validate_hive_partition_keys(
             }
             PartitionTransform::Hour => matches!(dt, DataType::Timestamp(_, _)),
             PartitionTransform::Bucket(n) => {
+                if n > i32::MAX as u32 + 1 {
+                    return Err(Error::InvalidLayout(format!(
+                        "bucket({n}) exceeds the Int32 bucket ID range"
+                    )));
+                }
                 n > 0
                     && matches!(
                         dt,
@@ -555,7 +567,7 @@ fn compute_bucket_array(col: &ArrayRef, buckets: u32) -> Result<ArrayRef, Error>
     Ok(Arc::new(builder.finish()))
 }
 
-fn compute_truncate_array(col: &ArrayRef, width: u32) -> Result<ArrayRef, Error> {
+fn compute_truncate_array(col: &ArrayRef, width: u32, hive_paths: bool) -> Result<ArrayRef, Error> {
     let n = col.len();
     let w_i128 = i128::from(width);
     let w_u64 = u64::from(width);
@@ -568,7 +580,7 @@ fn compute_truncate_array(col: &ArrayRef, width: u32) -> Result<ArrayRef, Error>
                     builder.append_null();
                 } else {
                     let truncated: String = arr.value(i).chars().take(width as usize).collect();
-                    if truncated.is_empty() || truncated == HIVE_NULL_PARTITION {
+                    if hive_paths && (truncated.is_empty() || truncated == HIVE_NULL_PARTITION) {
                         builder.append_null();
                     } else {
                         builder.append_value(&truncated);
@@ -588,7 +600,7 @@ fn compute_truncate_array(col: &ArrayRef, width: u32) -> Result<ArrayRef, Error>
                     builder.append_null();
                 } else {
                     let truncated: String = arr.value(i).chars().take(width as usize).collect();
-                    if truncated.is_empty() || truncated == HIVE_NULL_PARTITION {
+                    if hive_paths && (truncated.is_empty() || truncated == HIVE_NULL_PARTITION) {
                         builder.append_null();
                     } else {
                         builder.append_value(&truncated);
@@ -698,6 +710,7 @@ fn compute_truncate_array(col: &ArrayRef, width: u32) -> Result<ArrayRef, Error>
 pub(crate) fn compute_partition_array(
     batch: &RecordBatch,
     key: &PartitionKey,
+    hive_paths: bool,
 ) -> Result<ArrayRef, Error> {
     let idx = batch.schema().index_of(&key.column).map_err(|e| {
         Error::InvalidLayout(format!(
@@ -708,6 +721,11 @@ pub(crate) fn compute_partition_array(
     let col = batch.column(idx);
     let n = batch.num_rows();
     match key.transform {
+        PartitionTransform::Identity
+            if !hive_paths && !matches!(col.data_type(), DataType::LargeUtf8) =>
+        {
+            Ok(col.clone())
+        }
         PartitionTransform::Identity => match col.data_type() {
             DataType::Utf8 => {
                 let arr = col.as_any().downcast_ref::<StringArray>().expect("Utf8");
@@ -717,7 +735,7 @@ pub(crate) fn compute_partition_array(
                         builder.append_null();
                     } else {
                         let s = arr.value(i);
-                        if s.is_empty() || s == HIVE_NULL_PARTITION {
+                        if hive_paths && (s.is_empty() || s == HIVE_NULL_PARTITION) {
                             builder.append_null();
                         } else {
                             builder.append_value(s);
@@ -737,7 +755,7 @@ pub(crate) fn compute_partition_array(
                         builder.append_null();
                     } else {
                         let s = arr.value(i);
-                        if s.is_empty() || s == HIVE_NULL_PARTITION {
+                        if hive_paths && (s.is_empty() || s == HIVE_NULL_PARTITION) {
                             builder.append_null();
                         } else {
                             builder.append_value(s);
@@ -798,7 +816,7 @@ pub(crate) fn compute_partition_array(
             Ok(Arc::new(builder.finish()))
         }
         PartitionTransform::Bucket(buckets) => compute_bucket_array(col, buckets),
-        PartitionTransform::Truncate(width) => compute_truncate_array(col, width),
+        PartitionTransform::Truncate(width) => compute_truncate_array(col, width, hive_paths),
     }
 }
 

@@ -563,7 +563,12 @@ fn normalize_table_layout(
     }
     let drop_partition_columns = if spec.hive_partitioning {
         let drop_cols = spec.drop_partition_columns.unwrap_or(true);
-        crate::hive::validate_hive_partition_keys(table, schema, &normalized_partition, drop_cols)?;
+        crate::hive::validate_partition_keys(
+            table,
+            schema,
+            &normalized_partition,
+            Some(drop_cols),
+        )?;
         root.insert("hive_partitioning".to_owned(), Value::Bool(true));
         root.insert("drop_partition_columns".to_owned(), Value::Bool(drop_cols));
         if let Some(limit) = spec.max_open_files {
