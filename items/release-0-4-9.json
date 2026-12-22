@@ -4,6 +4,7 @@
     "Tag v0.4.9 once at the verified merged release commit, monitor trusted publishing, require full wheel matrix, sdist, TPC-DI goldens and validator. Install published wheel and verify package identity, registration behavior and prior contracts.",
     "Land released manifests by reviewed PR. Report immutable tag, release run, installed artifacts, verification and PRs to BenchBox native-registration-wheel. No BenchBox release."
   ],
+  "closing_note": "Published benchbox-datagen 0.4.9 from immutable tag v0.4.9 at 48c8404498e0906b978224f923cbdd95e71be625, release run https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/51105974196 (success: eight wheels including both macOS targets, sdist, output-contract guard, TPC-DI goldens SF 3/5/10/100, trusted publishing). Merged: #102, #106, #107, #108, #109. Manifests recorded by #110 (ab82cdb4ce), --check-released and --check-append-only passed. All 2,930 output cases released with 0.4.7 have identical digests in 0.4.9, none changed, removed or added. A clean PyPI-only install passed 126 upstream table, stream, Hive, CoffeeShop and part-selection tests. No BenchBox release.",
   "context": "\n#108 merged as 08a9df8052 (version 0.4.9, Parquet row groups and writer identity in FileStat). Follow-up PR from feat/write-digests adds digests=True and max_partitions; both are required by BenchBox and must merge before the v0.4.9 tag.",
   "decisions": [
     {
@@ -75,6 +76,15 @@
       "generation": "fd184b0b173e4f279368177808256c66",
       "op": "renew",
       "op_id": "15a2f39dec5043c98a7f854d125b585c",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-22T17:36:02Z",
+      "client": "omp-coding-agent",
+      "generation": "fd184b0b173e4f279368177808256c66",
+      "op": "finish",
+      "op_id": "b99a7bdde72d44ddab81ca8595358199",
       "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
     }
   ]

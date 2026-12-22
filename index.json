@@ -227,17 +227,12 @@
       "title": "Release 0.4.7 with sorted and clustered layout output"
     },
     "release-0-4-9": {
-      "claim": {
-        "expires_at": "2026-12-23T15:32:14Z",
-        "generation": "fd184b0b173e4f279368177808256c66",
-        "renewals": 1,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f"
-      },
+      "claim": null,
       "needs": [
         "layout-table-format-metadata"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Publish benchbox-datagen 0.4.9 with native open-table registration"
     },
     "released-plain-tpc-wall-budgets": {
