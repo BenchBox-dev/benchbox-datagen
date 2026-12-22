@@ -133,6 +133,13 @@ def test_retry_finishes_prepared_version_and_detects_external_metadata(tmp_path,
         commit(tmp_path, receipt)
 
 
+@pytest.mark.parametrize("name", ["orders#fragment", "orders?query", "orders\ttable"])
+def test_reject_ambiguous_location_before_staging(tmp_path, fmt, name):
+    with pytest.raises(ValueError, match="local table directory"):
+        stage(tmp_path / name, fmt)
+    assert not list(tmp_path.iterdir())
+
+
 def test_new_table_never_adopts_an_external_log(tmp_path, fmt):
     receipt = stage(tmp_path, fmt)
     log = tmp_path / ("_delta_log/00000000000000000000.json" if fmt == "delta" else "metadata/v1.metadata.json")

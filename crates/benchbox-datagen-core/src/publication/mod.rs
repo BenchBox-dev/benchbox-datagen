@@ -5,7 +5,6 @@ mod manifest;
 mod receipts;
 
 use std::collections::BTreeSet;
-use std::fmt::Write;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -55,15 +54,8 @@ fn uri(root: &Path) -> Result<String, Error> {
         .ok_or_else(|| invalid("non UTF-8 table path"))?;
     #[cfg(windows)]
     let raw = raw.replace('\\', "/");
-    let mut uri = String::from(if cfg!(windows) { "file:///" } else { "file://" });
-    for byte in raw.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~/:".contains(&byte) {
-            uri.push(char::from(byte));
-        } else {
-            write!(&mut uri, "%{byte:02X}").unwrap();
-        }
-    }
-    Ok(uri)
+    let prefix = if cfg!(windows) { "file:///" } else { "file://" };
+    Ok(format!("{prefix}{raw}"))
 }
 
 fn replace_set(

@@ -119,6 +119,9 @@ files, generation contract and absolute `metadata_path`. Open a Delta table
 by its root or use `StaticTable.from_metadata(result["metadata_path"])` for
 Iceberg v2. This is local publication, not a catalog or a transaction across
 tables. Do not use shared network storage or give untrusted writers access.
+Spaces, Unicode and percent signs in local paths are literal. Avoid `?`, `#`
+and control characters: readers may interpret them as URL syntax or strip them,
+so staging rejects those paths.
 
 Registration checks ownership, receipt identity, lengths and timestamps without
 opening data files. Independently verify file digests and rows before advertising

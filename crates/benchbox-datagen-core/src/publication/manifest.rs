@@ -1183,7 +1183,7 @@ mod tests {
             contract,
             files,
             removed,
-            root_uri: "file:///tmp/t%20x",
+            root_uri: "file:///tmp/t x",
             uuid: "u",
             version,
             timestamp_ms: 0,
@@ -1224,7 +1224,7 @@ mod tests {
         let data = &entries[0]["data_file"];
         assert_eq!(
             data["file_path"],
-            "file:///tmp/t%20x/data-a/part-00000001.parquet"
+            "file:///tmp/t x/data-a/part-00000001.parquet"
         );
         assert_eq!(data["split_offsets"], json!([4, 500]));
         assert_eq!(data["sort_order_id"], 0);

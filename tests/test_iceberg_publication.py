@@ -56,6 +56,15 @@ def test_unpartitioned_table_reads_every_row_and_filters(tmp_path):
     assert current.summary["total-records"] == str(source().num_rows)
 
 
+def test_paths_keep_literal_spaces_unicode_and_percent_across_snapshots(tmp_path):
+    root = tmp_path / "café tables 100% /orders"
+    first = commit(root, [stage(root)], expected_version=-1)
+    current = commit(root, [stage(root)], expected_version=0)
+    for result in (first, current):
+        table = load(result)
+        assert multiset(table.scan().to_arrow()) == multiset(source())
+
+
 def test_composite_partitions_prune_and_claim_the_sort(tmp_path):
     layout = {
         "orders": {

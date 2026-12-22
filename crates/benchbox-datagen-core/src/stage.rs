@@ -223,6 +223,8 @@ pub(crate) fn validate_destination(root: &Path) -> Result<(), Error> {
         .to_str()
         .ok_or_else(|| Error::InvalidLayout("table location must be UTF-8".into()))?;
     if root.file_name().is_none()
+        || name.contains(['?', '#'])
+        || name.chars().any(char::is_control)
         || name.contains("://")
         || name.starts_with("\\\\")
         || name.starts_with("//")
@@ -393,6 +395,9 @@ pub fn stage_table(
         "options_hash":digest(format!("{:?}", source.options).as_bytes()), "schema":physical.logical, "layout":spec,
         "layout_hash":layout.as_ref().map(|l| &l.hash), "compression":compression.name(), "ordered":ordered});
     validate_destination(&request.output_dir)?;
+    if request.output_dir.is_relative() {
+        validate_destination(&std::path::absolute(&request.output_dir).map_err(write_error)?)?;
+    }
     if cancel.load(Ordering::Relaxed) {
         return Err(Error::Cancelled);
     }
