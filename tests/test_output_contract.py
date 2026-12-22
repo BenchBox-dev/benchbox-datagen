@@ -131,6 +131,22 @@ def test_prerelease_tags_are_not_release_tags():
     assert not output_contracts.RELEASE_TAG.fullmatch("v0.4.5rc1")
 
 
+@pytest.mark.parametrize(
+    "document",
+    [
+        '{"0.4.0": {}, "0.4.0": {}}',
+        '{"0.4.0": {"ssb": {}, "ssb": {}}}',
+        r'{"0.4.0": {"ssb": {"case": "wrong", "cas\u0065": "original"}}}',
+    ],
+)
+def test_released_manifests_reject_shadowed_entries(tmp_path, monkeypatch, document):
+    record = tmp_path / output_contracts.RELEASED.name
+    record.write_text(document, encoding="utf-8")
+    monkeypatch.setattr(output_contracts, "RELEASED", record)
+    with pytest.raises(ValueError, match="duplicate key"):
+        output_contracts.released()
+
+
 def test_a_changed_released_version_breaks_the_append_only_rule():
     previous = {"0.4.3": {"ssb": {"a": "1" * 64}}, "0.4.4": {"ssb": {"a": "2" * 64}}}
     assert output_contracts.changed_released_versions(previous, {**previous, "0.4.5": {"ssb": {"a": "3" * 64}}}) == []

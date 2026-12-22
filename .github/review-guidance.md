@@ -8,7 +8,9 @@ benchbox-datagen is a Rust library with PyO3 bindings that generates TPC-H and T
 
 When the brief marks `tests/data/released_output_contracts.json` or `contracts/output_contracts.txt` as omitted declared data, review the path, purpose and validation, not the payload. Do not open those files to enumerate digests or reconstruct omitted hunks. An omitted payload is not missing read evidence. CI checks the current manifest against its inputs, preserves released versions against the PR base and compares each recorded release with its tag.
 
-Still review every required hunk, including changes to generators, contract checks and workflows. Flag missing or weakened validation; do not assume a check passed without its result.
+The `main` ruleset requires `python (ubuntu-latest)` separately from `review-gate`. That job runs the contract checks in `.github/workflows/ci.yml`. A review verdict concerns the change, not whether its payload passed CI. Do not merge until the required job succeeds for this revision; missing, skipped, pending, failed or stale validation does not count.
+
+Still review every required hunk, including changes to generators, contract checks and workflows. Flag missing or weakened validation, including any way the job could succeed without checking the payload.
 
 ## Failure modes to catch
 

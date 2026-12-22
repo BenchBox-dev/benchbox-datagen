@@ -195,8 +195,18 @@ def crate_version() -> str:
     return match.group(1)
 
 
+def _unique_entries(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    entries = {}
+    for key, value in pairs:
+        if key in entries:
+            raise ValueError(f"duplicate key in released output contracts: {key!r}")
+        entries[key] = value
+    return entries
+
+
 def released() -> dict[str, dict[str, dict[str, str]]]:
-    return load(RELEASED.name)
+    READ.add(RELEASED.name)
+    return json.loads(RELEASED.read_text(encoding="utf-8"), object_pairs_hook=_unique_entries)
 
 
 def released_text(document: dict[str, dict[str, dict[str, str]]]) -> str:
