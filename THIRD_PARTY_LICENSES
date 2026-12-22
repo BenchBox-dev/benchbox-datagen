@@ -672,9 +672,11 @@ Used by:
 - windows-core 0.62.2
 - windows-implement 0.60.2
 - windows-interface 0.59.3
+- windows-link 0.101.0
 - windows-link 0.2.1
 - windows-result 0.4.1
 - windows-strings 0.5.1
+- windows-sys 0.101.0
 - windows-sys 0.61.2
 
                                  Apache License
@@ -2360,6 +2362,7 @@ Used by:
 - errno 0.3.15
 - fastrand 2.5.0
 - flate2 1.1.11
+- fs4 1.1.1
 - hashbrown 0.17.2
 - heck 0.5.0
 - indexmap 2.14.2

@@ -825,6 +825,36 @@ fn stage_table(
     })
 }
 
+#[pyfunction]
+#[pyo3(signature = (output_dir, receipts, *, expected_version, replace = None))]
+fn commit_table(
+    py: Python<'_>,
+    output_dir: PathBuf,
+    receipts: Vec<String>,
+    expected_version: &Bound<'_, PyAny>,
+    replace: Option<Vec<Bound<'_, PyAny>>>,
+) -> PyResult<String> {
+    let integer = |n: &Bound<'_, PyAny>| {
+        if n.is_instance_of::<PyBool>() {
+            return Err(PyTypeError::new_err("expected an integer, not bool"));
+        }
+        n.extract::<i64>()
+    };
+    let version = integer(expected_version)?;
+    let ordinals = replace
+        .map(|values| values.iter().map(integer).collect::<PyResult<Vec<_>>>())
+        .transpose()?;
+    run_writer(py, move |cancel| {
+        benchbox_datagen_core::commit_table(
+            &output_dir,
+            &receipts,
+            version,
+            ordinals.as_deref(),
+            cancel,
+        )
+    })
+}
+
 fn run_writer<T: Send + 'static>(
     py: Python<'_>,
     write: impl FnOnce(&AtomicBool) -> Result<T, Error> + Send + 'static,
@@ -1403,6 +1433,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(table_names, module)?)?;
     module.add_function(wrap_pyfunction!(write_tables, module)?)?;
     module.add_function(wrap_pyfunction!(stage_table, module)?)?;
+    module.add_function(wrap_pyfunction!(commit_table, module)?)?;
     module.add_function(wrap_pyfunction!(row_counts_py, module)?)?;
     module.add_function(wrap_pyfunction!(key_ranges_py, module)?)?;
     module.add_function(wrap_pyfunction!(part_ranges_py, module)?)?;

@@ -111,12 +111,12 @@ impl Output<'_> {
             .modified()
             .map_err(write_error)?
             .duration_since(UNIX_EPOCH)
-            .map_err(write_error)?
-            .as_millis();
+            .map_err(write_error)?;
         let metrics = file_metrics(&metadata, &self.physical.schema).map_err(encode_error)?;
         self.files.push(json!({
             "name": active.name, "ordinal": active.ordinal, "rows": active.rows, "bytes": bytes,
-            "modified_ms": modified, "sha256": sha256, "partition": active.partition, "metrics": metrics,
+            "modified_ms": modified.as_millis(), "modified_ns": modified.as_nanos(),
+            "sha256": sha256, "partition": active.partition, "metrics": metrics,
         }));
         Ok(())
     }
@@ -218,7 +218,7 @@ fn plain_output(
     Ok(())
 }
 
-fn validate_destination(root: &Path) -> Result<(), Error> {
+pub(crate) fn validate_destination(root: &Path) -> Result<(), Error> {
     let name = root
         .to_str()
         .ok_or_else(|| Error::InvalidLayout("table location must be UTF-8".into()))?;
@@ -256,8 +256,27 @@ fn validate_destination(root: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-fn data_directory(root: &Path) -> Result<tempfile::TempDir, Error> {
-    const OWNER: &[u8] = b"benchbox-datagen/local-table/v1\n";
+const OWNER: &str = "benchbox-datagen/local-table/v1:";
+
+pub(crate) fn owner(root: &Path) -> Result<String, Error> {
+    let marker = root.join(".benchbox-owner");
+    if marker
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() == (OWNER.len() + 32) as u64)
+    {
+        let text = fs::read_to_string(marker).map_err(write_error)?;
+        if let Some(id) = text.strip_prefix(OWNER)
+            && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Ok(id.to_owned());
+        }
+    }
+    Err(Error::InvalidLayout(
+        "refusing a nonempty, unowned table directory".into(),
+    ))
+}
+
+fn data_directory(root: &Path) -> Result<(String, tempfile::TempDir), Error> {
     let marker = root.join(".benchbox-owner");
     if !root.exists() {
         fs::create_dir_all(root).map_err(write_error)?;
@@ -270,7 +289,11 @@ fn data_directory(root: &Path) -> Result<tempfile::TempDir, Error> {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(write_error)?;
-        tmp.write_all(OWNER).map_err(write_error)?;
+        let mut id = [0; 16];
+        getrandom::fill(&mut id).map_err(write_error)?;
+        id[6] = (id[6] & 0x0f) | 0x40;
+        id[8] = (id[8] & 0x3f) | 0x80;
+        write!(tmp, "{OWNER}{:032x}", u128::from_be_bytes(id)).map_err(write_error)?;
         tmp.as_file().sync_all().map_err(write_error)?;
         if let Err(error) = tmp.persist_noclobber(&marker)
             && error.error.kind() != std::io::ErrorKind::AlreadyExists
@@ -278,20 +301,13 @@ fn data_directory(root: &Path) -> Result<tempfile::TempDir, Error> {
             return Err(write_error(error));
         }
     }
-    if !marker
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file() && m.len() == OWNER.len() as u64)
-        || fs::read(&marker).map_err(write_error)? != OWNER
-    {
-        return Err(Error::InvalidLayout(
-            "refusing a nonempty, unowned table directory".into(),
-        ));
-    }
-    tempfile::Builder::new()
+    let id = owner(root)?;
+    let dir = tempfile::Builder::new()
         .prefix("data-")
         .rand_bytes(24)
         .tempdir_in(root)
-        .map_err(write_error)
+        .map_err(write_error)?;
+    Ok((id, dir))
 }
 
 pub fn stage_table(
@@ -380,7 +396,7 @@ pub fn stage_table(
     if cancel.load(Ordering::Relaxed) {
         return Err(Error::Cancelled);
     }
-    let directory = data_directory(&request.output_dir)?;
+    let (id, directory) = data_directory(&request.output_dir)?;
     let mut output = Output {
         dir: directory.path(),
         physical,
@@ -430,6 +446,7 @@ pub fn stage_table(
     let basename = directory.path().file_name().unwrap().to_str().unwrap();
     let mut fields = serde_json::Map::new();
     fields.insert("contract".into(), contract);
+    fields.insert("owner".into(), Value::from(id));
     fields.insert("directory".into(), Value::from(basename));
     fields.insert("part".into(), Value::from(part));
     fields.insert("count".into(), Value::from(files.len()));
@@ -443,6 +460,12 @@ pub fn stage_table(
     manifest
         .persist_noclobber(directory.path().join("receipt.json"))
         .map_err(write_error)?;
+    let mut stamp =
+        File::create_new(directory.path().join(".receipt-sha256")).map_err(write_error)?;
+    stamp
+        .write_all(digest(receipt.as_bytes()).as_bytes())
+        .map_err(write_error)?;
+    stamp.sync_all().map_err(write_error)?;
     let _ = directory.keep();
     Ok(receipt)
 }
