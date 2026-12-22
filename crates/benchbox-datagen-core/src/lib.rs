@@ -12,6 +12,7 @@ mod output_contract;
 mod partition;
 mod physical;
 mod pipeline;
+mod publication;
 mod qgen;
 mod query_draws;
 mod query_order;
@@ -60,6 +61,7 @@ pub use output_contract::{
     ReleasedContracts, output_contract, output_contract_manifest, output_contracts,
     released_output_contracts,
 };
+pub use publication::commit_table;
 pub use qgen::{GeneratedQuery, QgenError, QueryRequest, generate_query};
 pub use query_draws::{nyctaxi_query_draw, tsbs_query_draw};
 pub use query_order::tpcds_query_order;

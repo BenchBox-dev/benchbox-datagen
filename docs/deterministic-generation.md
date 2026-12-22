@@ -96,6 +96,49 @@ their values. `format="iceberg"` keeps source columns, assigns field IDs and
 uses Iceberg transforms, including Murmur3 buckets. These are table layouts,
 not Hive directories. Do not pass `hive_partitioning` or projection overrides.
 
+### Publishing a local table
+
+Use a separate local directory for each table and format. Pass the exact
+strings returned by the writer, not reserialized JSON. For example:
+
+```python
+import json
+import benchbox_datagen as bd
+
+root = "orders.iceberg"
+receipts = [
+    bd.stage_table("tpch", "orders", 0.01, root, format="iceberg", parts=3, part=k)
+    for k in (1, 2, 3)
+]
+result = json.loads(bd.commit_table(root, receipts, expected_version=-1))
+```
+
+A single coordinator submits either all independent receipts or one coordinated
+receipt. `-1` means create. The result contains the zero-based version, active
+files, generation contract and absolute `metadata_path`. Open a Delta table
+by its root or use `StaticTable.from_metadata(result["metadata_path"])` for
+Iceberg v2. This is local publication, not a catalog or a transaction across
+tables. Do not use shared network storage or give untrusted writers access.
+Spaces, Unicode and percent signs in local paths are literal. Avoid `?`, `#`
+and control characters: readers may interpret them as URL syntax or strip them,
+so staging rejects those paths.
+
+Registration checks ownership, receipt identity, lengths and timestamps without
+opening data files. Independently verify file digests and rows before advertising
+the dataset. Checksums detect damage, not malicious changes to the directory.
+Keep the hidden journal and receipt directories. Publication requires a local
+filesystem with file locks and hard links.
+
+For repair, stage a matching complete generation, then call `commit_table`
+with the last version and `replace=[1, 3]` to replace only file ordinals 1 and 3
+in logical order. Omit `replace` to replace all files. Use a new root when the
+schema, layout or generation contract changes. Retained files keep their paths;
+previous versions and unused staged files still occupy space. There is no
+automatic vacuum. If interrupted, retry the same request with the same
+receipts and expected version. A conflicting writer must not overwrite a newer
+version. If earlier data files were lost, old snapshots referencing them are
+not restored by a new version.
+
 ## Text output
 
 One text form per Arrow type, shared by every synthetic

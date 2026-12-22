@@ -15,7 +15,11 @@ A patch release must not change or remove a released output case (see
 
 [`wheels.yml`](../.github/workflows/wheels.yml) builds CPython 3.11+ (`abi3`) wheels
 for macOS arm64 and x86_64, Linux glibc and musl (both x86_64 and aarch64),
-and Windows x86_64 and arm64. It builds and installs the sdist separately. The
+and Windows x86_64 and arm64. Pull requests and pushes to `main` build Linux
+and Windows wheels. Verify Apple Silicon changes locally with the
+[development checks](../CONTRIBUTING.md#development). Release tags also build
+and test both macOS wheels before publishing. Manual checks of a published
+version cover all eight targets. The workflow builds and installs the sdist separately. The
 TPC-DI golden check runs at SF 3, 5, 10 and 100 on the built Linux x86_64 glibc
 wheel. The publish job requires the build, sdist, output-contract guard, and
 TPC-DI golden jobs to pass, then downloads this run's artifacts and validates

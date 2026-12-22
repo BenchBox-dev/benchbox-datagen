@@ -91,6 +91,13 @@ def key_ranges(
 def part_ranges(
     benchmark: str, scale_factor: float, parts: int, options: Options | None = None
 ) -> dict[str, list[tuple[int, int]]]: ...
+def commit_table(
+    output_dir: str | PathLike[str],
+    receipts: Sequence[str],
+    *,
+    expected_version: int,
+    replace: Sequence[int] | None = None,
+) -> str: ...
 def stage_table(
     benchmark: str,
     table: str,
