@@ -351,7 +351,7 @@ def main() -> int:
     if args.check_released:
         document = released()
         # Parsing keeps only the last of two equal keys, so compare the text as well as the values.
-        if RELEASED.read_text(encoding="utf-8") != released_text(document):
+        if RELEASED.read_bytes() != released_text(document).encode("utf-8"):
             print(f"{RELEASED.name} is not in the form this tool writes; run tools/output_contracts.py --released", file=sys.stderr)
             return 1
         stale = [version for version, manifests in document.items() if entries_at_tag(f"v{version}") != manifests]
@@ -368,7 +368,7 @@ def main() -> int:
     entries = golden_entries()
     text = manifest_text(entries)
     if args.check:
-        stale = [path for path, expected in ((MANIFEST, text), (IDS, ids_text(entries))) if path.read_text(encoding="utf-8") != expected]
+        stale = [path for path, expected in ((MANIFEST, text), (IDS, ids_text(entries))) if path.read_bytes() != expected.encode("utf-8")]
         for path in stale:
             print(f"{path.relative_to(ROOT)} is stale; run tools/output_contracts.py", file=sys.stderr)
         return 1 if stale else 0

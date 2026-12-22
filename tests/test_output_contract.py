@@ -290,6 +290,24 @@ def test_released_check_rejects_a_shadowed_duplicate_version(history, monkeypatc
     assert output_contracts.released() == document
     assert output_contracts.main() == 1
     assert "not in the form" in capsys.readouterr().err
+    output_contracts.RELEASED.write_text(text, encoding="utf-8", newline="\r\n")
+    assert output_contracts.released() == document
+    assert output_contracts.main() == 1
+
+
+def test_check_rejects_a_manifest_that_differs_only_in_line_endings(tmp_path, monkeypatch, capsys):
+    manifest, ids = tmp_path / "output_contracts.txt", tmp_path / "ids.txt"
+    entries = output_contracts.golden_entries()
+    monkeypatch.setattr(output_contracts, "ROOT", tmp_path)
+    monkeypatch.setattr(output_contracts, "MANIFEST", manifest)
+    monkeypatch.setattr(output_contracts, "IDS", ids)
+    monkeypatch.setattr(sys, "argv", ["output_contracts.py", "--check"])
+    ids.write_text(output_contracts.ids_text(entries), encoding="utf-8", newline="\n")
+    manifest.write_text(output_contracts.manifest_text(entries), encoding="utf-8", newline="\n")
+    assert output_contracts.main() == 0
+    manifest.write_text(output_contracts.manifest_text(entries), encoding="utf-8", newline="\r\n")
+    assert output_contracts.main() == 1
+    assert "output_contracts.txt is stale" in capsys.readouterr().err
 
 
 def test_pull_request_base_rejects_a_removed_untagged_version(history, capsys):
