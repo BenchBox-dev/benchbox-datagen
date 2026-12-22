@@ -17,6 +17,22 @@ use crate::{
 
 pub type InterruptibleWait = fn(&mut (dyn FnMut() + Send)) -> bool;
 
+struct OriginWait {
+    thread: thread::ThreadId,
+    interruptible: InterruptibleWait,
+}
+
+impl OriginWait {
+    fn run(&self, wait: &mut (dyn FnMut() + Send)) -> bool {
+        if thread::current().id() == self.thread {
+            (self.interruptible)(wait)
+        } else {
+            wait();
+            false
+        }
+    }
+}
+
 pub fn ordered_record_batches(
     request: TableRequest,
     layout: &LayoutSpec,
@@ -44,9 +60,22 @@ pub fn ordered_record_batches(
             "hive_partitioning and parquet options require file output".to_owned(),
         ));
     }
+    let interrupted = OriginWait {
+        thread: thread::current().id(),
+        interruptible: interrupted,
+    };
     let schema = generate::schema(request.benchmark, table, &request.options);
     if !spec.partition_by.is_empty() {
         hive::validate_partition_keys(table, &schema, &spec.partition_by, None)?;
+        if spec
+            .partition_by
+            .iter()
+            .any(|key| matches!(key.transform, crate::PartitionTransform::Bucket(_)))
+        {
+            return Err(Error::InvalidLayout(
+                "bucket partition ordering requires a destination-specific hash; Hive and Iceberg buckets differ".to_owned()
+            ));
+        }
     } else if is_generation_order(request.benchmark, table, &spec.sort) {
         let mut plain = record_batches(&request)?;
         let mut finished = false;
@@ -56,7 +85,7 @@ pub fn ordered_record_batches(
             }
             let mut result = None;
             if cancel.load(Ordering::Relaxed)
-                || interrupted(&mut || result = plain.next())
+                || interrupted.run(&mut || result = plain.next())
                 || cancel.load(Ordering::Relaxed)
             {
                 finished = true;
@@ -85,7 +114,7 @@ struct OrderedReader {
     plan: Option<(TableRequest, u64, NormalizedTableLayout)>,
     shutdown: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
-    interrupted: InterruptibleWait,
+    interrupted: OriginWait,
     batches: Option<Receiver<RecordBatch>>,
     worker: Option<JoinHandle<Result<u64, Error>>>,
 }
@@ -145,9 +174,10 @@ impl Iterator for OrderedReader {
             let mut result = Err(RecvTimeoutError::Timeout);
             let slot = &mut result;
             let reader = &mut *batches;
-            if (self.interrupted)(&mut move || {
-                *slot = reader.recv_timeout(Duration::from_millis(25))
-            }) {
+            if self
+                .interrupted
+                .run(&mut move || *slot = reader.recv_timeout(Duration::from_millis(25)))
+            {
                 self.shutdown.store(true, Ordering::Relaxed);
                 break;
             }
@@ -187,6 +217,39 @@ impl Drop for OrderedReader {
 mod tests {
     use super::*;
     use crate::{Benchmark, GeneratorOptions, SortKey, TableLayoutSpec};
+
+    #[test]
+    fn a_native_consumer_never_attaches_to_the_origin_runtime() {
+        for key in ["o_orderdate", "o_orderkey"] {
+            let mut layout = LayoutSpec::default();
+            layout.tables.insert(
+                "orders".to_owned(),
+                TableLayoutSpec {
+                    sort: vec![SortKey::new(key)],
+                    ..Default::default()
+                },
+            );
+            let (reader, _) = ordered_record_batches(
+                TableRequest {
+                    benchmark: Benchmark::Tpch,
+                    table: "orders".to_owned(),
+                    scale_factor: 0.01,
+                    part: 1,
+                    parts: 1,
+                    seed: None,
+                    options: GeneratorOptions::Default,
+                },
+                &layout,
+                Arc::new(AtomicBool::new(false)),
+                |_| panic!("attached on a foreign thread"),
+            )
+            .unwrap();
+            let rows = thread::spawn(move || reader.map(|b| b.unwrap().num_rows()).sum::<usize>())
+                .join()
+                .unwrap();
+            assert_eq!(rows, 15_000);
+        }
+    }
 
     #[test]
     fn sibling_streams_share_only_explicit_cancellation() {

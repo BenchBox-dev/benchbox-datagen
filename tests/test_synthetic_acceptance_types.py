@@ -121,7 +121,30 @@ def test_coffeeshop_library_queries_see_native_time(tmp_path, monkeypatch, queri
         workdir=tmp_path, seeds=[42], scale=0.001, options='{"order_time_unit":"us"}',
         queries_only=queries_only, out=out,
     ))
-    assert json.loads(out.read_text())["runs"][0]["query_rows"] == {"clock": 1}
+    report = json.loads(out.read_text())
+    assert report["runs"][0]["query_rows"] == {"clock": 1}
+    assert report["order_time"] == "time64[us]"
+
+
+def test_nested_clock_does_not_hide_incorrect_top_level_type(tmp_path, monkeypatch):
+    monkeypatch.setattr(acceptance, "CONFIG", acceptance.synthetic_configs.load("coffeeshop"))
+    audit = pa.StructArray.from_arrays([pa.array([0], type=pa.time64("us"))], names=["order_time"])
+    pq.write_table(pa.table({"audit": audit, "order_time": ["00:00:00"]}), tmp_path / "order_lines.parquet")
+    with pytest.raises(ValueError, match="order_time"):
+        acceptance.parquet_sources(tmp_path, {"order_time_unit": "us"})
+
+
+@pytest.mark.parametrize("other", ["text", "time32[ms]", None])
+def test_compare_refuses_mixed_or_unknown_clock_evidence(tmp_path, monkeypatch, other):
+    monkeypatch.setattr(acceptance, "CONFIG", acceptance.synthetic_configs.load("coffeeshop"))
+    library = tmp_path / "full.json"
+    library.write_text(json.dumps({"order_time": "time64[us]"}))
+    extra = tmp_path / "queries.json"
+    extra.write_text(json.dumps({"order_time": other} if other else {}))
+    with pytest.raises(ValueError, match="order_time"):
+        acceptance.cmd_compare(argparse.Namespace(
+            legacy=library, library=library, legacy_extended=None, library_extended=None, library_queries=extra,
+        ))
 
 
 def test_scale_specific_query_texts_are_used_by_both_engines(fixture):

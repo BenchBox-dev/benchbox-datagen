@@ -181,7 +181,10 @@ def parquet_sources(directory: Path, options: dict | None = None) -> dict[str, s
             "us": ("INT64", {"Type": "Time", "isAdjustedToUTC": False, "timeUnit": "microseconds"}),
         }[unit]
         schema = pq.read_metadata(directory / "order_lines.parquet").schema
-        field = schema.column(schema.names.index("order_time"))
+        fields = [field for field in schema if field.path == "order_time"]
+        if len(fields) != 1 or schema.to_arrow_schema().get_field_index("order_time") < 0:
+            raise ValueError("expected exactly one top-level scalar order_time column")
+        field = fields[0]
         actual = (field.physical_type, json.loads(field.logical_type.to_json()))
         if actual != expected:
             raise ValueError(f"order_time: expected {expected}, found {actual}")
@@ -273,14 +276,23 @@ def library_write(scale_factor: float, seed: int, directory: Path, options: dict
     benchbox_datagen.write_tables(CONFIG.name, scale_factor, directory, format="parquet", seed=seed, options=options)
 
 
+def clock_metadata(*artifacts: dict | None) -> dict[str, str]:
+    if CONFIG.name != "coffeeshop":
+        return {}
+    representations = {item.get("order_time") for item in artifacts if item is not None}
+    if len(representations) != 1 or not representations <= {"text", "time32[ms]", "time64[us]"}:
+        raise ValueError("missing or inconsistent validated CoffeeShop order_time; regenerate library artifacts")
+    return {"order_time": representations.pop()}
+
+
 def cmd_library(args: argparse.Namespace) -> None:
     workdir = Path(args.workdir)
     workdir.mkdir(parents=True, exist_ok=True)
     runs = []
+    options = parse_options(args.options)
     for seed in args.seeds:
         out = Path(tempfile.mkdtemp(prefix=f"library-{seed}-", dir=workdir))
         try:
-            options = parse_options(args.options)
             library_write(args.scale, seed, out, options)
             sources = parquet_sources(out, options)
             if args.queries_only:
@@ -296,7 +308,12 @@ def cmd_library(args: argparse.Namespace) -> None:
             )
         finally:
             shutil.rmtree(out, ignore_errors=True)
-    Path(args.out).write_text(json.dumps({"scale": args.scale, "runs": runs}))
+    report = {"scale": args.scale, "runs": runs}
+    if CONFIG.name == "coffeeshop":
+        if not runs:
+            raise ValueError("no CoffeeShop clock column was validated")
+        report["order_time"] = {None: "text", "ms": "time32[ms]", "us": "time64[us]"}[(options or {}).get("order_time_unit")]
+    Path(args.out).write_text(json.dumps(report))
     print(f"library sf={args.scale} seeds={args.seeds} -> {args.out}")
 
 
@@ -689,6 +706,8 @@ def cmd_compare(args: argparse.Namespace) -> None:
         return json.loads(Path(path).read_text()) if path else None
 
     legacy_extended, library_extended = optional(args.legacy_extended), optional(args.library_extended)
+    library_queries = optional(args.library_queries)
+    metadata = clock_metadata(library, library_extended, library_queries)
     rejudge = (
         Rejudge(
             legacy["runs"] + (legacy_extended["runs"] if legacy_extended else []),
@@ -698,7 +717,7 @@ def cmd_compare(args: argparse.Namespace) -> None:
         else None
     )
     findings_by_seed = {run["seed"]: compare_stats(legacy, run, rejudge) for run in library["runs"]}
-    summary = {"scale": legacy["scale"], "legacy_seeds": [r["seed"] for r in legacy["runs"]], "seeds": {}}
+    summary = {"scale": legacy["scale"], "legacy_seeds": [r["seed"] for r in legacy["runs"]], "seeds": {}, **metadata}
     for seed, findings in findings_by_seed.items():
         counts = {"ok": 0, "pi": 0, "rank": 0, "excluded": 0, "FAIL": 0}
         for finding in findings:
@@ -710,7 +729,7 @@ def cmd_compare(args: argparse.Namespace) -> None:
         else (legacy["runs"], library["runs"])
     )
     summary["word_columns"] = word_column_tests(*word_runs) if CONFIG.word_columns() else []
-    summary["queries"] = query_rule(legacy, library, optional(args.legacy_queries), optional(args.library_queries))
+    summary["queries"] = query_rule(legacy, library, optional(args.legacy_queries), library_queries)
     for run in legacy["runs"]:
         summary.setdefault("legacy_rows", {}).update({t: run["tables"][t]["rows"] for t in tables()})
     summary["library_rows"] = {t: library["runs"][0]["tables"][t]["rows"] for t in tables()}
@@ -845,6 +864,8 @@ def cmd_verify(args: argparse.Namespace) -> None:
         generate_seconds = time.monotonic() - started
         report = {"scale": args.scale, "seed": args.seed, "generate_seconds": generate_seconds}
         report.update(verify_tables(args.scale, out))
+        if CONFIG.name == "coffeeshop":
+            report["order_time"] = "text"
         report["queries"] = run_queries(out, args.scale)
         Path(args.out).write_text(json.dumps(report, indent=1))
         failed = (
@@ -878,6 +899,11 @@ def cmd_report(args: argparse.Namespace) -> None:
     seed_range = f"{first}-{last}"
     queries = len(CONFIG.query_texts())
     lines = [f"### Row counts and referential integrity (seed {first})", ""]
+    if CONFIG.name == "coffeeshop":
+        for scale in sorted(set(scales) | set(CONFIG.distribution_scales) | set(CONFIG.query_scales)):
+            inputs = [load(base / f"{name}_{sf_name(scale)}.json") for name in ("compare", "library", "verify")]
+            if any(item is not None for item in inputs):
+                lines.extend([f"SF {sf_name(scale)}: validated order_time = {clock_metadata(*inputs)['order_time']}", ""])
     lines += ["| SF | " + " | ".join(tables()) + f" | orphan FKs | duplicate keys | DuckDB = DataFusion on all {queries} |", "|---|" + "---|" * (len(tables()) + 3)]
     for scale in scales:
         verify = load(base / f"verify_{sf_name(scale)}.json")

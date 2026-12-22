@@ -41,7 +41,8 @@ the affected goldens and follow the [output contract release rules](validation-a
 the same sort and clustering keys as `write_tables`. A `partition_by` key
 orders the stream by partition first and keeps the columns. The consuming
 writer owns the partition spec. Independent parts, Hive directories and
-Parquet writer settings are not stream options.
+Parquet writer settings are not stream options. Bucket transforms require a
+destination-specific hash and are rejected on generic streams.
 
 ```python
 import pyarrow as pa
@@ -64,7 +65,9 @@ temporary directory when necessary. It hands each output batch directly to
 the reader and stops when the reader is released. No output files are needed.
 When waiting for an ordered result, another thread can call `stream.cancel()`.
 Cancellation and Ctrl-C during a foreground sort surface as an Arrow stream
-error, including while the first batch is still being prepared. Close the reader
+error, including while the first batch is still being prepared. Python signal
+handling runs only on the creating thread. Native consumers on other threads
+use the cancellation flag without calling into Python. Close the reader
 when abandoning a partially consumed result. Plain streams are unchanged.
 
 CoffeeShop defaults to `HH:MM:SS` text. For Arrow streams and Parquet files,

@@ -211,6 +211,12 @@ def test_stream_partition_keys_keep_empty_strings_distinct_from_null(transform):
     assert _reader(*args, layout=layout).read_all().equals(plain.take(indices))
 
 
+def test_stream_does_not_promise_iceberg_order_using_hive_buckets():
+    spec = {"partition_by": [{"column": "o_custkey", "transform": "bucket(4)"}], "sort": ["o_orderdate"]}
+    with pytest.raises(ValueError, match="destination-specific hash"):
+        _reader("tpch", "orders", 0.01, layout={"orders": spec})
+
+
 def test_oversized_bucket_count_fails_before_writing(tmp_path):
     spec: TableLayoutSpec = {"partition_by": [{"column": "o_custkey", "transform": "bucket(4294967293)"}]}
     with pytest.raises(ValueError, match="Int32"):
