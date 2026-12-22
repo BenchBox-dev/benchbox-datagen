@@ -157,6 +157,7 @@ impl<'a> Out<'a> {
             rows: self.rows,
             bytes: self.bytes,
             layout_hash: None,
+            row_groups: None,
         })
     }
 }

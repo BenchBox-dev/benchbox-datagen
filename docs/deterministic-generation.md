@@ -176,7 +176,9 @@ A `u64` (`0` to `2**64 - 1`; Python raises `ValueError` outside that range), def
 ## Parquet identity
 
 Parquet output is written in Rust with 122,880-row row groups and the
-`benchbox.parquet_writer=benchbox-datagen-<major>` key-value entry. The file's
+`benchbox.parquet_writer=benchbox-datagen-<major>` key-value entry. `write_tables`
+returns the same value as `parquet_writer`, with the file's `row_groups`, so callers
+do not have to open the file. Both are `None` for delimited files. The file's
 `created_by` carries the same `benchbox-datagen-<major>` identity, so Parquet bytes
 stay stable across releases that do not change generation. Neither
 format's bytes depend on the thread count. For fixed-width float vectors written

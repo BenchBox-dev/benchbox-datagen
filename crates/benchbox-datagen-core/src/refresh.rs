@@ -79,6 +79,7 @@ impl Sink {
             rows: self.buffer.rows(),
             bytes: self.bytes,
             layout_hash: None,
+            row_groups: None,
         })
     }
 }

@@ -43,6 +43,12 @@ pub fn parquet_writer_identity() -> String {
 pub use receipt::{DigestWriter, file_metrics};
 pub use text::{TextCodec, TextCompression, TextEncoder};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Written {
+    pub rows: u64,
+    pub row_groups: u64,
+}
+
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
@@ -352,9 +358,15 @@ impl<W: Write + Send> IncrementalParquetWriter<W> {
     }
 
     pub fn finish(self) -> Result<(W, u64), Error> {
+        let (sink, written) = self.finish_counted()?;
+        Ok((sink, written.rows))
+    }
+
+    pub fn finish_counted(self) -> Result<(W, Written), Error> {
         let rows = self.rows;
-        let (sink, _) = self.finish_with_metadata()?;
-        Ok((sink, rows))
+        let (sink, metadata) = self.finish_with_metadata()?;
+        let row_groups = metadata.num_row_groups() as u64;
+        Ok((sink, Written { rows, row_groups }))
     }
 
     pub fn finish_with_metadata(mut self) -> Result<(W, ParquetMetaData), Error> {
@@ -519,7 +531,12 @@ impl<W: Write + Send> ParquetTableWriter<W> {
         Ok(())
     }
 
-    pub fn finish(mut self) -> Result<(W, u64), Error> {
+    pub fn finish(self) -> Result<(W, u64), Error> {
+        let (sink, written) = self.finish_counted()?;
+        Ok((sink, written.rows))
+    }
+
+    pub fn finish_counted(mut self) -> Result<(W, Written), Error> {
         if self.pending_rows > 0 {
             let merged = concat_batches(&self.schema, &self.pending)?;
             self.pending.clear();
@@ -528,8 +545,11 @@ impl<W: Write + Send> ParquetTableWriter<W> {
         while !self.in_flight.is_empty() {
             self.drain_one()?;
         }
-        let rows = self.rows;
-        Ok((self.file.into_inner()?, rows))
+        let written = Written {
+            rows: self.rows,
+            row_groups: self.groups as u64,
+        };
+        Ok((self.file.into_inner()?, written))
     }
 }
 

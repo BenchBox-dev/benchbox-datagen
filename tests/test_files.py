@@ -92,6 +92,36 @@ def test_delimited_output_is_independent_of_threads(tmp_path):
     assert [sha256(s.path) for s in one] == [sha256(s.path) for s in many]
 
 
+@pytest.mark.parametrize(
+    ("benchmark", "scale", "table", "kwargs"),
+    [
+        ("tpch", 0.1, "orders", {}),
+        ("tpch", 0.1, "orders", {"parts": 3}),
+        ("tpch", 0.01, "orders", {"layout": {"orders": {"sort": ["o_custkey"], "parquet": {"row_group_rows": 700}}}}),
+        ("vector_search", 0.01, "vectors", {"options": {"dimensions": 4}}),
+        (
+            "tpch",
+            0.01,
+            "orders",
+            {"layout": {"orders": {"partition_by": ["o_orderstatus"], "hive_partitioning": True}}},
+        ),
+    ],
+)
+def test_parquet_stats_match_the_footer(tmp_path, benchmark, scale, table, kwargs):
+    stats = benchbox_datagen.write_tables(benchmark, scale, tmp_path, tables=[table], format="parquet", **kwargs)
+    assert stats
+    for stat in stats:
+        footer = pq.read_metadata(stat.path)
+        assert stat.rows == footer.num_rows
+        assert stat.row_groups == footer.num_row_groups
+        assert stat.parquet_writer == footer.metadata[b"benchbox.parquet_writer"].decode()
+
+
+def test_delimited_stats_have_no_parquet_fields(tmp_path):
+    (stat,) = benchbox_datagen.write_tables("tpch", 0.01, tmp_path, tables=["region"], format="tbl")
+    assert stat.row_groups is None and stat.parquet_writer is None
+
+
 def test_parquet_output_is_independent_of_threads(tmp_path):
     runs = [
         benchbox_datagen.write_tables("tpch", 0.1, tmp_path / str(threads), threads=threads)
