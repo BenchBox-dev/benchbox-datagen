@@ -295,6 +295,18 @@ def history(tmp_path, monkeypatch):
     return check, document, base
 
 
+@pytest.mark.parametrize("args", [(), ("--base", "HEAD")])
+def test_ambiguous_contract_history_cannot_establish_an_append_only_update(history, capsys, args):
+    check, document, _ = history
+    root = output_contracts.ROOT
+    original = output_contracts.RELEASED.read_text(encoding="utf-8")
+    output_contracts.RELEASED.write_text('{"0.1.0": {}, ' + original[1:], encoding="utf-8")
+    _git(root, "commit", "-qam", "record conflicting contracts")
+    _git(root, "tag", "v0.2.0")
+    assert check(document, *args) == 1
+    assert "duplicate key" in capsys.readouterr().err
+
+
 def test_pull_request_base_rejects_a_removed_untagged_version(history, capsys):
     check, document, base = history
     candidate = {"0.1.0": document["0.1.0"]}

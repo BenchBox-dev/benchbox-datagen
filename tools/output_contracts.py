@@ -204,9 +204,13 @@ def _unique_entries(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return entries
 
 
+def _released_document(text: str) -> dict[str, dict[str, dict[str, str]]]:
+    return json.loads(text, object_pairs_hook=_unique_entries)
+
+
 def released() -> dict[str, dict[str, dict[str, str]]]:
     READ.add(RELEASED.name)
-    return json.loads(RELEASED.read_text(encoding="utf-8"), object_pairs_hook=_unique_entries)
+    return _released_document(RELEASED.read_text(encoding="utf-8"))
 
 
 def released_text(document: dict[str, dict[str, dict[str, str]]]) -> str:
@@ -289,7 +293,7 @@ def previous_released_document(tags: list[str], version: str) -> dict | None:
     for tag in sorted(older, key=lambda tag: version_key(tag.removeprefix("v")), reverse=True):
         shown = subprocess.run(["git", "show", f"{tag}:{RELEASED.relative_to(ROOT).as_posix()}"], cwd=ROOT, capture_output=True, text=True)
         if shown.returncode == 0:
-            return json.loads(shown.stdout)
+            return _released_document(shown.stdout)
     return None
 
 
@@ -300,7 +304,8 @@ def released_document_at(rev: str) -> dict | None:
     path = RELEASED.relative_to(ROOT).as_posix()
     if not subprocess.run(["git", "ls-tree", "--name-only", rev, "--", path], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip():
         return None
-    return json.loads(subprocess.run(["git", "show", f"{rev}:{path}"], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+    shown = subprocess.run(["git", "show", f"{rev}:{path}"], cwd=ROOT, capture_output=True, text=True, check=True)
+    return _released_document(shown.stdout)
 
 
 def changed_released_versions(previous: dict, current: dict) -> list[str]:
