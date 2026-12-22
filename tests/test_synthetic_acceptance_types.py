@@ -1,3 +1,4 @@
+import argparse
 import dataclasses
 import json
 import sys
@@ -103,10 +104,24 @@ def test_coffeeshop_native_time_preserves_text_statistics(tmp_path, monkeypatch,
             if options:
                 with pytest.raises(ValueError, match="order_time"):
                     acceptance.parquet_sources(out, {"order_time_unit": "us" if unit == "ms" else "ms"})
-            return acceptance.table_stats(con, sources)["order_lines"]["columns"]["order_time"]
+            return acceptance.table_stats(con, sources, options=options)["order_lines"]["columns"]["order_time"]
 
         plain = stats(None, tmp_path / "plain")
         assert stats({"order_time_unit": unit}, tmp_path / "typed") == plain
+
+
+@pytest.mark.parametrize("queries_only", [False, True])
+def test_coffeeshop_library_queries_see_native_time(tmp_path, monkeypatch, queries_only):
+    monkeypatch.delenv("SYNTHETIC_ACCEPT_WRITER", raising=False)
+    config = acceptance.synthetic_configs.load("coffeeshop")
+    sql = "SELECT 1 FROM order_lines WHERE typeof(order_time) = 'TIME' LIMIT 1"
+    monkeypatch.setattr(acceptance, "CONFIG", dataclasses.replace(config, queries=lambda: {"clock": sql}))
+    out = tmp_path / "report.json"
+    acceptance.cmd_library(argparse.Namespace(
+        workdir=tmp_path, seeds=[42], scale=0.001, options='{"order_time_unit":"us"}',
+        queries_only=queries_only, out=out,
+    ))
+    assert json.loads(out.read_text())["runs"][0]["query_rows"] == {"clock": 1}
 
 
 def test_scale_specific_query_texts_are_used_by_both_engines(fixture):

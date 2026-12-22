@@ -158,23 +158,33 @@ def _batch_stats(con: duckdb.DuckDBPyConnection, source: str, table: str, schema
     return total, result
 
 
-def table_stats(con: duckdb.DuckDBPyConnection, sources: dict[str, str], legacy: bool = False) -> dict[str, dict]:
+def table_stats(
+    con: duckdb.DuckDBPyConnection,
+    sources: dict[str, str],
+    legacy: bool = False,
+    options: dict | None = None,
+) -> dict[str, dict]:
+    if not legacy and CONFIG.name == "coffeeshop" and (options or {}).get("order_time_unit"):
+        sources = {**sources, "order_lines": f"(SELECT * REPLACE (order_time::VARCHAR AS order_time) FROM {sources['order_lines']})"}
     return {table: column_stats(con, sources[table], table, legacy) for table in tables()}
 
 
 def parquet_sources(directory: Path, options: dict | None = None) -> dict[str, str]:
     sources = {table: f"read_parquet('{directory / (table + '.parquet')}')" for table in tables()}
     if CONFIG.name == "coffeeshop":
+        import pyarrow.parquet as pq
+
         unit = (options or {}).get("order_time_unit")
-        expected = {None: ("BYTE_ARRAY", "UTF8"), "ms": ("INT32", "TIME_MILLIS"), "us": ("INT64", "TIME_MICROS")}[unit]
-        actual = duckdb.execute(
-            "SELECT type, converted_type FROM parquet_schema(?) WHERE name = 'order_time'",
-            [str(directory / "order_lines.parquet")],
-        ).fetchall()
-        if actual != [expected]:
+        expected = {
+            None: ("BYTE_ARRAY", {"Type": "String"}),
+            "ms": ("INT32", {"Type": "Time", "isAdjustedToUTC": False, "timeUnit": "milliseconds"}),
+            "us": ("INT64", {"Type": "Time", "isAdjustedToUTC": False, "timeUnit": "microseconds"}),
+        }[unit]
+        schema = pq.read_metadata(directory / "order_lines.parquet").schema
+        field = schema.column(schema.names.index("order_time"))
+        actual = (field.physical_type, json.loads(field.logical_type.to_json()))
+        if actual != expected:
             raise ValueError(f"order_time: expected {expected}, found {actual}")
-        if unit is not None:
-            sources["order_lines"] = f"(SELECT * REPLACE (order_time::VARCHAR AS order_time) FROM {sources['order_lines']})"
     return sources
 
 
@@ -279,7 +289,7 @@ def cmd_library(args: argparse.Namespace) -> None:
             runs.append(
                 {
                     "seed": seed,
-                    "tables": table_stats(duckdb.connect(), sources),
+                    "tables": table_stats(duckdb.connect(), sources, options=options),
                     **row_digests(sources),
                     "query_rows": query_row_counts(sources, args.scale),
                 }

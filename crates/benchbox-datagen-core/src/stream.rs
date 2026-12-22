@@ -15,11 +15,13 @@ use crate::{
     record_batches, validate_layout, validated_table,
 };
 
+pub type InterruptibleWait = fn(&mut (dyn FnMut() + Send)) -> bool;
+
 pub fn ordered_record_batches(
     request: TableRequest,
     layout: &LayoutSpec,
     cancel: Arc<AtomicBool>,
-    interrupted: fn() -> bool,
+    interrupted: InterruptibleWait,
 ) -> Result<(BatchReader, String), Error> {
     let (table, seed) = validated_table(&request)?;
     if request.parts != 1 {
@@ -52,11 +54,15 @@ pub fn ordered_record_batches(
             if finished {
                 return None;
             }
-            if cancel.load(Ordering::Relaxed) || interrupted() {
+            let mut result = None;
+            if cancel.load(Ordering::Relaxed)
+                || interrupted(&mut || result = plain.next())
+                || cancel.load(Ordering::Relaxed)
+            {
                 finished = true;
                 return Some(Err(ArrowError::ExternalError(Box::new(Error::Cancelled))));
             }
-            plain.next()
+            result
         });
         let reader = arrow::record_batch::RecordBatchIterator::new(batches, schema);
         return Ok((Box::new(reader), spec.hash));
@@ -65,6 +71,7 @@ pub fn ordered_record_batches(
     let reader = OrderedReader {
         schema,
         plan: Some((request, seed, spec)),
+        shutdown: Arc::new(AtomicBool::new(false)),
         cancel,
         interrupted,
         batches: None,
@@ -76,8 +83,9 @@ pub fn ordered_record_batches(
 struct OrderedReader {
     schema: SchemaRef,
     plan: Option<(TableRequest, u64, NormalizedTableLayout)>,
+    shutdown: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
-    interrupted: fn() -> bool,
+    interrupted: InterruptibleWait,
     batches: Option<Receiver<RecordBatch>>,
     worker: Option<JoinHandle<Result<u64, Error>>>,
 }
@@ -97,7 +105,7 @@ impl Iterator for OrderedReader {
                 return Some(Err(ArrowError::ExternalError(Box::new(Error::Cancelled))));
             }
             let (send, recv) = sync_channel(0);
-            let cancel = Arc::clone(&self.cancel);
+            let cancel = Arc::clone(&self.shutdown);
             let worker = thread::Builder::new().spawn(move || {
                 let slices = generate::plan(
                     request.benchmark,
@@ -132,13 +140,15 @@ impl Iterator for OrderedReader {
             }
             self.batches = Some(recv);
         }
+        let batches = self.batches.as_mut()?;
         while !self.cancel.load(Ordering::Relaxed) {
-            let result = self
-                .batches
-                .as_ref()?
-                .recv_timeout(Duration::from_millis(25));
-            if (self.interrupted)() {
-                self.cancel.store(true, Ordering::Relaxed);
+            let mut result = Err(RecvTimeoutError::Timeout);
+            let slot = &mut result;
+            let reader = &mut *batches;
+            if (self.interrupted)(&mut move || {
+                *slot = reader.recv_timeout(Duration::from_millis(25))
+            }) {
+                self.shutdown.store(true, Ordering::Relaxed);
                 break;
             }
             match result {
@@ -147,9 +157,11 @@ impl Iterator for OrderedReader {
                 _ => break,
             }
         }
+        let cancelled =
+            self.shutdown.swap(true, Ordering::Relaxed) || self.cancel.load(Ordering::Relaxed);
         self.batches = None;
         match self.worker.take()?.join() {
-            Ok(Ok(_)) if self.cancel.load(Ordering::Relaxed) => {
+            Ok(Ok(_)) if cancelled => {
                 Some(Err(ArrowError::ExternalError(Box::new(Error::Cancelled))))
             }
             Ok(Ok(_)) => None,
@@ -163,10 +175,56 @@ impl Iterator for OrderedReader {
 
 impl Drop for OrderedReader {
     fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
+        self.shutdown.store(true, Ordering::Relaxed);
         self.batches = None;
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Benchmark, GeneratorOptions, SortKey, TableLayoutSpec};
+
+    #[test]
+    fn sibling_streams_share_only_explicit_cancellation() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut layout = LayoutSpec::default();
+        layout.tables.insert(
+            "region".to_owned(),
+            TableLayoutSpec {
+                sort: vec![SortKey::new("r_name")],
+                ..Default::default()
+            },
+        );
+        let read = || {
+            ordered_record_batches(
+                TableRequest {
+                    benchmark: Benchmark::Tpch,
+                    table: "region".to_owned(),
+                    scale_factor: 0.01,
+                    part: 1,
+                    parts: 1,
+                    seed: None,
+                    options: GeneratorOptions::Default,
+                },
+                &layout,
+                cancel.clone(),
+                |wait| {
+                    wait();
+                    false
+                },
+            )
+            .unwrap()
+            .0
+        };
+        let mut sibling = read();
+        drop(read());
+        assert_eq!(read().map(|b| b.unwrap().num_rows()).sum::<usize>(), 5);
+        assert_eq!(sibling.next().unwrap().unwrap().num_rows(), 5);
+        cancel.store(true, Ordering::Relaxed);
+        assert!(sibling.next().unwrap().is_err());
     }
 }

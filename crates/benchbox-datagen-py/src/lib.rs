@@ -345,8 +345,12 @@ fn generate_table(
         (record_batches(&request).map_err(value_error)?, None, None)
     } else {
         let cancel = Arc::new(AtomicBool::new(false));
-        let (reader, hash) = ordered_record_batches(request, &layout, cancel.clone(), || {
-            Python::try_attach(|py| py.check_signals().is_err()).unwrap_or(true)
+        let (reader, hash) = ordered_record_batches(request, &layout, cancel.clone(), |wait| {
+            Python::try_attach(|py| {
+                py.detach(wait);
+                py.check_signals().is_err()
+            })
+            .unwrap_or(true)
         })
         .map_err(value_error)?;
         (reader, Some(hash), Some(cancel))
