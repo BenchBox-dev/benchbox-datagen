@@ -120,15 +120,10 @@
       "title": "Prove distributed part equivalence including compressed TPC-DS"
     },
     "native-ordered-stream-and-time": {
-      "claim": {
-        "expires_at": "2026-12-23T04:18:02Z",
-        "generation": "ab3d63f28c6048dfbc37ac7314d4fc08",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Land native typed CoffeeShop time and bounded ordered Arrow streaming"
     },
     "native-parquet-file-receipts": {
