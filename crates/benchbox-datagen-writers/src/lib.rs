@@ -1,5 +1,6 @@
 //! Parquet and delimited file writers for benchbox-datagen table streams.
 
+mod receipt;
 mod text;
 
 use std::collections::VecDeque;
@@ -20,8 +21,8 @@ use parquet::arrow::arrow_writer::{
 };
 use parquet::basic::{Compression as ParquetCompression, GzipLevel, ZstdLevel};
 use parquet::errors::ParquetError;
-use parquet::file::metadata::KeyValue;
 pub use parquet::file::metadata::SortingColumn;
+use parquet::file::metadata::{KeyValue, ParquetMetaData};
 use parquet::file::properties::WriterProperties;
 use parquet::file::writer::SerializedFileWriter;
 
@@ -39,6 +40,7 @@ pub fn parquet_writer_identity() -> String {
     format!("benchbox-datagen-{}", env!("CARGO_PKG_VERSION_MAJOR"))
 }
 
+pub use receipt::{DigestWriter, file_metrics};
 pub use text::{TextCodec, TextCompression, TextEncoder};
 
 #[derive(Debug, thiserror::Error)]
@@ -59,6 +61,8 @@ pub enum Error {
     Parquet(#[from] ParquetError),
     #[error(transparent)]
     Io(#[from] io::Error),
+    #[error("invalid parquet metadata: {0}")]
+    Metadata(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -277,7 +281,7 @@ pub fn effective_row_group_rows(schema: &SchemaRef, row_group_rows: Option<usize
 /// Streams batches through one Arrow writer. Fixed-width float vectors use a lower row ceiling
 /// when their estimated uncompressed size would exceed the byte cap.
 pub struct IncrementalParquetWriter<W: Write + Send> {
-    writer: ArrowWriter<W>,
+    writer: ArrowWriter<Sink<W>>,
     rows: u64,
     max_rows: usize,
     byte_capped: bool,
@@ -326,7 +330,7 @@ impl<W: Write + Send> IncrementalParquetWriter<W> {
         let byte_capped = row_group_rows.is_none() && max_rows < ROW_GROUP_ROWS;
         Ok(Self {
             writer: ArrowWriter::try_new(
-                sink,
+                Sink(Some(sink)),
                 schema,
                 Some(properties_with_rows(
                     compression,
@@ -347,14 +351,45 @@ impl<W: Write + Send> IncrementalParquetWriter<W> {
         Ok(())
     }
 
-    pub fn finish(mut self) -> Result<(W, u64), Error> {
+    pub fn finish(self) -> Result<(W, u64), Error> {
+        let rows = self.rows;
+        let (sink, _) = self.finish_with_metadata()?;
+        Ok((sink, rows))
+    }
+
+    pub fn finish_with_metadata(mut self) -> Result<(W, ParquetMetaData), Error> {
         if self.byte_capped && self.rows > self.max_rows as u64 {
             self.writer.append_key_value_metadata(KeyValue::new(
                 ROW_GROUP_BYTES_KEY.to_owned(),
                 VECTOR_ROW_GROUP_BYTES.to_string(),
             ));
         }
-        Ok((self.writer.into_inner()?, self.rows))
+        let metadata = self.writer.finish()?;
+        let sink = self
+            .writer
+            .inner_mut()
+            .0
+            .take()
+            .ok_or_else(|| Error::Metadata("sink already taken".to_owned()))?;
+        Ok((sink, metadata))
+    }
+}
+
+struct Sink<W>(Option<W>);
+
+impl<W: Write> Write for Sink<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self.0.as_mut() {
+            Some(sink) => sink.write(buf),
+            None => Err(io::ErrorKind::BrokenPipe.into()),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self.0.as_mut() {
+            Some(sink) => sink.flush(),
+            None => Ok(()),
+        }
     }
 }
 

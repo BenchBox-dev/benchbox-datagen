@@ -92,8 +92,42 @@ fn is_nan_array(col: &ArrayRef) -> Result<ArrayRef, Error> {
     Ok(Arc::new(builder.finish()))
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Partitions {
+    Stream,
+    Hive,
+    Delta,
+    Iceberg,
+}
+
+impl Partitions {
+    fn data_type(self, schema: &SchemaRef, key: &PartitionKey) -> Result<DataType, Error> {
+        match self {
+            Self::Hive | Self::Stream => partition_sort_data_type(schema, key),
+            Self::Delta | Self::Iceberg => {
+                crate::partition::data_type(schema, key, matches!(self, Self::Iceberg))
+            }
+        }
+    }
+
+    pub(crate) fn transform(
+        self,
+        batch: &RecordBatch,
+        key: &PartitionKey,
+    ) -> Result<ArrayRef, Error> {
+        match self {
+            Self::Hive | Self::Stream => {
+                compute_partition_array(batch, key, matches!(self, Self::Hive))
+            }
+            Self::Delta | Self::Iceberg => {
+                crate::partition::transform(batch, key, matches!(self, Self::Iceberg))
+            }
+        }
+    }
+}
+
 struct SortKeyPlan {
-    hive_paths: bool,
+    partitions: Partitions,
     partition_keys: Vec<(PartitionKey, bool)>,
     columns: Vec<(usize, bool)>,
     clustering: Option<(ClusteringMethod, Vec<usize>)>,
@@ -104,14 +138,14 @@ fn build_row_converter(
     table: &str,
     schema: &SchemaRef,
     partition_keys: &[PartitionKey],
-    hive_paths: bool,
+    partitions: Partitions,
     sort_keys: &[SortKey],
     clustering: Option<&ClusteringSpec>,
 ) -> Result<(RowConverter, SortKeyPlan), Error> {
     let mut fields = Vec::with_capacity(partition_keys.len() * 2 + sort_keys.len() * 2 + 2);
     let mut resolved_partitions = Vec::with_capacity(partition_keys.len());
     for part in partition_keys {
-        let data_type = partition_sort_data_type(schema, part)?;
+        let data_type = partitions.data_type(schema, part)?;
         let is_float = is_float_type(&data_type);
         let asc = SortOptions {
             descending: false,
@@ -174,7 +208,7 @@ fn build_row_converter(
         converter,
         SortKeyPlan {
             partition_keys: resolved_partitions,
-            hive_paths,
+            partitions,
             columns: indices,
             clustering: resolved_clustering,
             preserve_order,
@@ -193,7 +227,7 @@ fn key_columns(batch: &RecordBatch, plan: &SortKeyPlan) -> Result<Vec<ArrayRef>,
     }
     let mut cols = Vec::with_capacity(plan.partition_keys.len() * 2 + plan.columns.len() * 2 + 2);
     for (part, is_float) in &plan.partition_keys {
-        let col = compute_partition_array(batch, part, plan.hive_paths)?;
+        let col = plan.partitions.transform(batch, part)?;
         if *is_float {
             cols.push(is_nan_array(&col)?);
         }
@@ -487,7 +521,7 @@ pub(crate) struct SortConfig<'a> {
     pub(crate) options: &'a GeneratorOptions,
     pub(crate) slices: &'a SlicePlan,
     pub(crate) partition_keys: &'a [PartitionKey],
-    pub(crate) hive_paths: bool,
+    pub(crate) partitions: Partitions,
     pub(crate) sort_keys: &'a [SortKey],
     pub(crate) clustering: Option<&'a ClusteringSpec>,
     pub(crate) spill_parent: &'a Path,
@@ -517,7 +551,7 @@ where
         config.table,
         &schema,
         config.partition_keys,
-        config.hive_paths,
+        config.partitions,
         config.sort_keys,
         config.clustering,
     )?;
@@ -729,7 +763,7 @@ mod tests {
                 nulls: NullOrder::Last,
             }];
             let (converter, key_indices) =
-                build_row_converter("t", &schema, &[], false, &keys, None).unwrap();
+                build_row_converter("t", &schema, &[], Partitions::Stream, &keys, None).unwrap();
             let sorted = sort_batch(&batch, &converter, &key_indices).unwrap();
             let ids = sorted
                 .column(1)
@@ -778,8 +812,15 @@ mod tests {
         )])
         .unwrap();
         let schema = batch.schema();
-        let (converter, plan) =
-            build_row_converter("t", &schema, &[], false, &[SortKey::new("id")], None).unwrap();
+        let (converter, plan) = build_row_converter(
+            "t",
+            &schema,
+            &[],
+            Partitions::Stream,
+            &[SortKey::new("id")],
+            None,
+        )
+        .unwrap();
         let mut writer = spill_writer(&path, &schema).unwrap();
         writer.write(&batch).unwrap();
         let first_end = fs::metadata(&path).unwrap().len();
@@ -823,7 +864,7 @@ mod tests {
             options: &GeneratorOptions::Default,
             slices: &slices,
             partition_keys: &[],
-            hive_paths: false,
+            partitions: Partitions::Stream,
             sort_keys: &sort_keys,
             clustering: None,
             spill_parent: dir.path(),
@@ -871,7 +912,7 @@ mod tests {
             options: &options,
             slices: &slices,
             partition_keys: &[],
-            hive_paths: false,
+            partitions: Partitions::Stream,
             sort_keys: &[SortKey::new("id")],
             clustering: None,
             spill_parent: dir.path(),
@@ -920,7 +961,7 @@ mod tests {
             options: &GeneratorOptions::Default,
             slices: &slices,
             partition_keys: &[],
-            hive_paths: false,
+            partitions: Partitions::Stream,
             sort_keys: &sort_keys,
             clustering: None,
             spill_parent: dir.path(),

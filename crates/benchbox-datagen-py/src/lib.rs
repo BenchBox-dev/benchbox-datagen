@@ -768,17 +768,70 @@ fn write_tables(
         output_dir,
         layout,
     };
-    let cancel = Arc::new(AtomicBool::new(false));
-    let worker = {
-        let cancel = Arc::clone(&cancel);
-        thread::spawn(move || match (selection, tables) {
-            (Some(selection), tables) => {
-                write_parts_cancellable(&request, tables.as_deref(), &selection, &cancel)
+    let stats = run_writer(py, move |cancel| match (selection, tables) {
+        (Some(selection), tables) => {
+            write_parts_cancellable(&request, tables.as_deref(), &selection, cancel)
+        }
+        (None, Some(tables)) => write_tables_cancellable(&request, &tables, cancel),
+        (None, None) => write_benchmark_cancellable(&request, cancel),
+    })?;
+    Ok(stats.into_iter().map(FileStat::from).collect())
+}
+
+#[pyfunction]
+#[pyo3(signature = (benchmark, table, scale_factor, output_dir, *, format, compression = None, threads = None, parts = 1, part = None, seed = None, options = None, layout = None))]
+#[allow(clippy::too_many_arguments)]
+fn stage_table(
+    py: Python<'_>,
+    benchmark: &str,
+    table: String,
+    scale_factor: f64,
+    output_dir: PathBuf,
+    format: &str,
+    compression: Option<&Bound<'_, PyAny>>,
+    threads: Option<usize>,
+    parts: i32,
+    part: Option<&Bound<'_, PyAny>>,
+    seed: Option<&Bound<'_, PyAny>>,
+    options: Option<&Bound<'_, PyDict>>,
+    layout: Option<&Bound<'_, PyDict>>,
+) -> PyResult<String> {
+    let benchmark = benchmark.parse::<Benchmark>().map_err(value_error)?;
+    let format = format.parse().map_err(value_error)?;
+    let part = part
+        .map(|n| {
+            if n.is_instance_of::<PyBool>() {
+                return Err(PyTypeError::new_err("part must be an integer"));
             }
-            (None, Some(tables)) => write_tables_cancellable(&request, &tables, &cancel),
-            (None, None) => write_benchmark_cancellable(&request, &cancel),
+            n.extract::<i32>()
         })
+        .transpose()?;
+    let (compression, compression_level) = compression_spec(compression)?;
+    let request = OutputRequest {
+        benchmark,
+        scale_factor,
+        output_dir,
+        parts,
+        compression,
+        compression_level,
+        format: benchbox_datagen_core::Format::Parquet,
+        seed: seed_value(seed)?,
+        threads: non_zero_threads(threads)?,
+        options: generator_options(benchmark, options)?,
+        layout: parse_layout(layout)?,
     };
+    run_writer(py, move |cancel| {
+        benchbox_datagen_core::stage_table(&request, &table, format, part, cancel)
+    })
+}
+
+fn run_writer<T: Send + 'static>(
+    py: Python<'_>,
+    write: impl FnOnce(&AtomicBool) -> Result<T, Error> + Send + 'static,
+) -> PyResult<T> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let signal = cancel.clone();
+    let worker = thread::Builder::new().spawn(move || write(&signal))?;
     while !worker.is_finished() {
         py.detach(|| thread::sleep(SIGNAL_POLL));
         if let Err(signal) = py.check_signals() {
@@ -790,13 +843,12 @@ fn write_tables(
     let outcome = worker
         .join()
         .map_err(|_| PyRuntimeError::new_err("the writer thread panicked"))?;
-    let stats = outcome.map_err(|error| match error {
+    outcome.map_err(|error| match error {
         Error::Write(message) => PyOSError::new_err(message),
         Error::Encode(message) => PyRuntimeError::new_err(message),
         Error::Cancelled => PyRuntimeError::new_err(error.to_string()),
         other => value_error(other),
-    })?;
-    Ok(stats.into_iter().map(FileStat::from).collect())
+    })
 }
 
 fn part_selection(part: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<i32>>> {
@@ -1350,6 +1402,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<FileStat>()?;
     module.add_function(wrap_pyfunction!(table_names, module)?)?;
     module.add_function(wrap_pyfunction!(write_tables, module)?)?;
+    module.add_function(wrap_pyfunction!(stage_table, module)?)?;
     module.add_function(wrap_pyfunction!(row_counts_py, module)?)?;
     module.add_function(wrap_pyfunction!(key_ranges_py, module)?)?;
     module.add_function(wrap_pyfunction!(part_ranges_py, module)?)?;

@@ -302,12 +302,7 @@ fn write_with(
         ));
     }
     for (name, spec) in &request.layout.tables {
-        let unsupported_parquet = spec.parquet.data_page_size_bytes.is_some()
-            || spec.parquet.statistics.is_some()
-            || spec.parquet.page_index.is_some()
-            || !spec.parquet.bloom_filters.is_empty()
-            || !spec.parquet.column_encodings.is_empty()
-            || !spec.parquet.dictionary_columns.is_empty();
+        let unsupported_parquet = spec.parquet.has_unimplemented_options();
         let unsupported_partition = !spec.hive_partitioning && !spec.partition_by.is_empty();
         if unsupported_partition || unsupported_parquet {
             return Err(Error::InvalidLayout(format!(
@@ -547,7 +542,7 @@ impl TableJob<'_> {
             options: self.options,
             slices: &slices,
             partition_keys: &[],
-            hive_paths: false,
+            partitions: crate::sort::Partitions::Stream,
             sort_keys,
             clustering,
             spill_parent: self.dir,
@@ -722,7 +717,7 @@ impl TableJob<'_> {
             options: self.options,
             slices: &slices,
             partition_keys: &layout.partition_by,
-            hive_paths: true,
+            partitions: crate::sort::Partitions::Hive,
             sort_keys: &layout.sort,
             clustering: layout.clustering.as_ref(),
             spill_parent: self.dir,

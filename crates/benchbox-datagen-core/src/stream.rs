@@ -152,7 +152,7 @@ impl OrderedReader {
                     options: &request.options,
                     slices: &slices,
                     partition_keys: &layout.partition_by,
-                    hive_paths: false,
+                    partitions: crate::sort::Partitions::Stream,
                     sort_keys: &layout.sort,
                     clustering: layout.clustering.as_ref(),
                     spill_parent: &std::env::temp_dir(),

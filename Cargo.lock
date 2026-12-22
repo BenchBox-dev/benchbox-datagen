@@ -294,6 +294,8 @@ dependencies = [
  "bytes",
  "flate2",
  "parquet",
+ "serde_json",
+ "sha2",
  "thiserror",
  "zstd",
 ]
