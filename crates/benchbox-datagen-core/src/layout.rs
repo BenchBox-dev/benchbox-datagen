@@ -7,8 +7,12 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 pub(crate) fn digest(bytes: &[u8]) -> String {
+    hex(Sha256::digest(bytes))
+}
+
+pub(crate) fn hex(bytes: impl AsRef<[u8]>) -> String {
     let mut hash = String::with_capacity(64);
-    for byte in Sha256::digest(bytes) {
+    for byte in bytes.as_ref() {
         write!(hash, "{byte:02x}").expect("writing to a string cannot fail");
     }
     hash
@@ -283,6 +287,7 @@ pub struct TableLayoutSpec {
     pub hive_partitioning: bool,
     pub drop_partition_columns: Option<bool>,
     pub max_open_files: Option<usize>,
+    pub max_partitions: Option<usize>,
     pub parquet: ParquetLayoutOptions,
 }
 
@@ -294,6 +299,7 @@ impl TableLayoutSpec {
             && !self.hive_partitioning
             && self.drop_partition_columns.is_none()
             && self.max_open_files.is_none()
+            && self.max_partitions.is_none()
             && self.parquet.is_empty()
     }
 }
@@ -318,12 +324,23 @@ pub struct NormalizedTableLayout {
     pub hive_partitioning: bool,
     pub drop_partition_columns: bool,
     pub max_open_files: Option<usize>,
+    pub max_partitions: Option<usize>,
     pub row_group_rows: Option<usize>,
     pub spec_json: String,
     pub hash: String,
 }
 
 impl NormalizedTableLayout {
+    pub(crate) fn check_partitions(&self, count: usize) -> Result<(), Error> {
+        match self.max_partitions {
+            Some(limit) if count > limit => Err(Error::InvalidLayout(format!(
+                "partition_by for table {:?} produces more than max_partitions={limit} partitions; choose keys with fewer distinct values or raise the limit",
+                self.table
+            ))),
+            _ => Ok(()),
+        }
+    }
+
     pub fn effective_sort(&self) -> Vec<SortKey> {
         let mut keys = Vec::with_capacity(self.partition_by.len() + self.sort.len());
         let mut seen = BTreeSet::new();
@@ -562,6 +579,14 @@ fn normalize_table_layout(
             "max_open_files for table {table:?} must be positive"
         )));
     }
+    if spec
+        .max_partitions
+        .is_some_and(|limit| limit == 0 || spec.partition_by.is_empty())
+    {
+        return Err(invalid_layout(format!(
+            "max_partitions for table {table:?} must be positive and requires partition_by"
+        )));
+    }
     if spec.max_open_files.is_some() && !spec.hive_partitioning {
         return Err(invalid_layout(format!(
             "max_open_files for table {table:?} requires hive_partitioning=true"
@@ -680,6 +705,7 @@ fn normalize_table_layout(
         hive_partitioning: spec.hive_partitioning,
         drop_partition_columns,
         max_open_files: spec.max_open_files,
+        max_partitions: spec.max_partitions,
         row_group_rows: spec.parquet.row_group_rows,
         spec_json,
         hash,

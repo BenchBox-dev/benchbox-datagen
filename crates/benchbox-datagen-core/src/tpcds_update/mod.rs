@@ -58,6 +58,7 @@ fn write_delete_file(run: &Run, path: &Path, dates: &[i32; 6]) -> Result<FileSta
         bytes: text.len() as u64,
         layout_hash: None,
         row_groups: None,
+        sha256: None,
     })
 }
 

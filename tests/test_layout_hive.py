@@ -175,12 +175,40 @@ def test_hive_high_cardinality_succeeds_with_small_max_open_files(tmp_path):
     assert sum(s.rows for s in stats) == 15_000
 
 
+@pytest.mark.parametrize("fmt", ["parquet", "tbl"])
+def test_max_partitions_stops_early_and_leaves_other_files_alone(tmp_path, fmt):
+    kept = tmp_path / "orders" / "kept.txt"
+    kept.parent.mkdir()
+    kept.write_text("mine")
+
+    def write(limit, out=tmp_path):
+        spec = {"partition_by": ["o_orderstatus"], "hive_partitioning": True, **({"max_partitions": limit} if limit else {})}
+        return bd.write_tables("tpch", 0.01, out, tables=["orders"], format=fmt, layout={"orders": spec})
+
+    with pytest.raises(ValueError, match="max_partitions=2"):
+        write(2)
+    assert [p for p in tmp_path.rglob("*") if p != kept.parent] == [kept]
+    limited, free = write(3), write(None, tmp_path / "free")
+    assert [(s.rows, s.bytes, s.layout_hash) for s in limited] == [(s.rows, s.bytes, s.layout_hash) for s in free]
+
+
+@pytest.mark.parametrize("fmt", ["delta", "iceberg"])
+def test_max_partitions_limits_staged_tables(tmp_path, fmt):
+    spec = {"partition_by": ["o_orderstatus"]}
+    with pytest.raises(ValueError, match="max_partitions=2"):
+        bd.stage_table("tpch", "orders", 0.01, tmp_path, format=fmt, layout={"orders": {**spec, "max_partitions": 2}})
+    assert not list(tmp_path.rglob("*.parquet"))
+    bd.stage_table("tpch", "orders", 0.01, tmp_path, format=fmt, layout={"orders": {**spec, "max_partitions": 3}})
+
+
 def test_hive_validation_rejects_invalid_specs_before_output(tmp_path):
     for label, spec in [
         ("missing_partition_by", {"hive_partitioning": True}),
         ("drop_without_hive", {"partition_by": ["o_orderstatus"], "drop_partition_columns": False}),
         ("max_open_files_without_hive", {"max_open_files": 4}),
         ("zero_open_files", {"partition_by": ["o_orderstatus"], "hive_partitioning": True, "max_open_files": 0}),
+        ("zero_partitions", {"partition_by": ["o_orderstatus"], "hive_partitioning": True, "max_partitions": 0}),
+        ("max_partitions_without_keys", {"sort": ["o_orderdate"], "max_partitions": 4}),
         ("year_on_string", {"partition_by": [{"column": "o_orderstatus", "transform": "year"}], "hive_partitioning": True}),
     ]:
         out = tmp_path / label

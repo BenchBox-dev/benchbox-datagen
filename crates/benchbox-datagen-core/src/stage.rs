@@ -156,11 +156,13 @@ impl Output<'_> {
 
 fn ordered_output(
     config: &SortConfig<'_>,
+    layout: &crate::NormalizedTableLayout,
     converter: Option<RowConverter>,
     parts: i32,
     output: &mut Output<'_>,
 ) -> Result<(), Error> {
     let mut previous = None;
+    let mut partitions = 0;
     let iceberg = matches!(config.partitions, Partitions::Iceberg);
     sort_table_into(config, |total, batch| {
         let limit = total.div_ceil(parts as u64).max(1);
@@ -181,6 +183,8 @@ fn ordered_output(
                 .as_ref()
                 .is_none_or(|last: &arrow::row::OwnedRow| last.row() != current)
             {
+                partitions += 1;
+                layout.check_partitions(partitions)?;
                 output.close()?;
                 previous = Some(current.owned());
             }
@@ -439,7 +443,7 @@ pub fn stage_table(
             window: workers,
             cancel,
         };
-        ordered_output(&config, converter, request.parts, &mut output)?;
+        ordered_output(&config, layout, converter, request.parts, &mut output)?;
     } else if !skip {
         plain_output(&mut source, part, &mut output, cancel)?;
     }

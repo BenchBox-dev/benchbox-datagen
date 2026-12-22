@@ -96,6 +96,10 @@ their values. `format="iceberg"` keeps source columns, assigns field IDs and
 uses Iceberg transforms, including Murmur3 buckets. These are table layouts,
 not Hive directories. Do not pass `hive_partitioning` or projection overrides.
 
+Set `max_partitions` beside `partition_by`, in Hive or table layouts, to stop at
+the first partition beyond a limit and remove the files written so far. The
+limit does not affect the output or its layout hash.
+
 ### Publishing a local table
 
 Use a separate local directory for each table and format. Pass the exact
@@ -178,7 +182,8 @@ A `u64` (`0` to `2**64 - 1`; Python raises `ValueError` outside that range), def
 Parquet output is written in Rust with 122,880-row row groups and the
 `benchbox.parquet_writer=benchbox-datagen-<major>` key-value entry. `write_tables`
 returns the same value as `parquet_writer`, with the file's `row_groups`, so callers
-do not have to open the file. Both are `None` for delimited files. The file's
+do not have to open the file. Both are `None` for delimited files. Pass
+`digests=True` to get each file's `sha256`, computed as it is written. The file's
 `created_by` carries the same `benchbox-datagen-<major>` identity, so Parquet bytes
 stay stable across releases that do not change generation. Neither
 format's bytes depend on the thread count. For fixed-width float vectors written

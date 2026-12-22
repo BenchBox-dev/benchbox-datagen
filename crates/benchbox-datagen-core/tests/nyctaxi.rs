@@ -52,6 +52,7 @@ fn request(
         options: GeneratorOptions::Default,
         output_dir: dir.to_path_buf(),
         layout: Default::default(),
+        digests: false,
     }
 }
 

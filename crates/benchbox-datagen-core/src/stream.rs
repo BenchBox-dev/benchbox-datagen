@@ -36,9 +36,12 @@ pub fn ordered_record_batches(
                 "provide a nonempty layout for only the streamed table {table:?}"
             ))
         })?;
-    if spec.hive_partitioning || layout.tables.values().any(|s| !s.parquet.is_empty()) {
+    if spec.hive_partitioning
+        || spec.max_partitions.is_some()
+        || layout.tables.values().any(|s| !s.parquet.is_empty())
+    {
         return Err(Error::InvalidLayout(
-            "hive_partitioning and parquet options require file output".to_owned(),
+            "hive_partitioning, max_partitions and parquet options require file output".to_owned(),
         ));
     }
     let schema = generate::schema(request.benchmark, table, &request.options);

@@ -117,6 +117,36 @@ def test_parquet_stats_match_the_footer(tmp_path, benchmark, scale, table, kwarg
         assert stat.parquet_writer == footer.metadata[b"benchbox.parquet_writer"].decode()
 
 
+@pytest.mark.parametrize(
+    ("benchmark", "scale", "kwargs"),
+    [
+        ("tpch", 0.01, {"format": "tbl"}),
+        ("tpch", 0.01, {"format": "tbl", "compression": "zstd", "parts": 3}),
+        ("tpch", 0.01, {"format": "tbl", "compression": "gzip"}),
+        ("tpch", 0.01, {"parts": 2}),
+        ("tpcds", 0.01, {}),
+        ("vector_search", 0.01, {"options": {"dimensions": 4}}),
+        ("tpch", 0.01, {"tables": ["orders"], "parts": 3, "layout": {"orders": {"sort": ["o_custkey"]}}}),
+        (
+            "tpch",
+            0.01,
+            {
+                "tables": ["orders"],
+                "layout": {"orders": {"partition_by": ["o_orderstatus"], "hive_partitioning": True}},
+            },
+        ),
+    ],
+)
+def test_streamed_digests_match_the_files_and_change_no_bytes(tmp_path, benchmark, scale, kwargs):
+    hashed = benchbox_datagen.write_tables(benchmark, scale, tmp_path / "hashed", digests=True, **kwargs)
+    plain = benchbox_datagen.write_tables(benchmark, scale, tmp_path / "plain", **kwargs)
+    assert hashed and len(hashed) == len(plain)
+    for left, right in zip(hashed, plain, strict=True):
+        assert left.sha256 == hashlib.sha256(Path(left.path).read_bytes()).hexdigest()
+        assert left.sha256 == hashlib.sha256(Path(right.path).read_bytes()).hexdigest()
+        assert right.sha256 is None
+
+
 def test_delimited_stats_have_no_parquet_fields(tmp_path):
     (stat,) = benchbox_datagen.write_tables("tpch", 0.01, tmp_path, tables=["region"], format="tbl")
     assert stat.row_groups is None and stat.parquet_writer is None
