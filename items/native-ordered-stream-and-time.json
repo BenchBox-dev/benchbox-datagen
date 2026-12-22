@@ -4,7 +4,7 @@
     "Both ms and us clock values match the text source and native Parquet. Default text, ordinary Arrow, K/N and all released contracts stay unchanged. Invalid options and independent ordered parts fail before output.",
     "Verify sort, prefix, Z-order and Hilbert against independent rows and layout identity. Verify IPC spill, bounded batches, early close, failures and scratch cleanup."
   ],
-  "context": "\nPR #102: initial review required seven changes. a92a4db110 addresses IPC truncation with file framing/counts, private random scratch and IPC-content checks, native stream strings/time, bucket overflow and acceptance TIME. Local fmt, locked all-target Clippy, 12 Rust tests, 199 Python passed/2 skipped, license and patch guard passed. Re-review and hosted checks required; do not publish before native table metadata.\n\n\n2026-12-22: D8/D9 fixed at a03ce104eb39d2c54b4a77379d4b3e6ff9cf09b4 on feat/ordered-table-stream, PR #102. Lazy slice planning replaces per-block allocation; acceptance override isolated. Local locked Clippy, fmt, focused Rust, 2 ambient override + 156 Python, attribution and patch contract passed. Required SHIP review https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/50975564508 awaiting hosted capacity. No bypass. After merge close stale sort and Hive prerequisites from PRs #67/#92 plus receipt checks; independent DuckDB two-way EXCEPT ALL passed 14/14 released 0.4.8 Hive cases (identity/year/month/day/hour/bucket/truncate × tbl/parquet).",
+  "context": "\nPR #102: initial review required seven changes. a92a4db110 addresses IPC truncation with file framing/counts, private random scratch and IPC-content checks, native stream strings/time, bucket overflow and acceptance TIME. Local fmt, locked all-target Clippy, 12 Rust tests, 199 Python passed/2 skipped, license and patch guard passed. Re-review and hosted checks required; do not publish before native table metadata.\n\n\n2026-12-22: D8/D9 fixed at a03ce104eb39d2c54b4a77379d4b3e6ff9cf09b4 on feat/ordered-table-stream, PR #102. Lazy slice planning replaces per-block allocation; acceptance override isolated. Local locked Clippy, fmt, focused Rust, 2 ambient override + 156 Python, attribution and patch contract passed. Required SHIP review https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/50975564508 awaiting hosted capacity. No bypass. After merge close stale sort and Hive prerequisites from PRs #67/#92 plus receipt checks; independent DuckDB two-way EXCEPT ALL passed 14/14 released 0.4.8 Hive cases (identity/year/month/day/hour/bucket/truncate × tbl/parquet).\n\n\nPR #102 current 025e821ca1b4de67d8b7ec602e7d01ceb48eed5a: D10–13 resolved by end-to-end u64 dispatch, bounded batch splitting and asserted physical clock types. D14 fixed worker-start cleanup. D15–18 addressed in latest head: detach GIL, local shutdown token, exact Parquet logical type, queries see native TIME. fmt, Clippy, 36 Rust and 196 Python test passes (including 2 override reruns), 2 skips, licenses and --check-patch green. Await current-head review and required CI. No release tag until registration lands.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac",
@@ -60,6 +60,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "1f076d5635754e6e9870b8a631c15c19",
+      "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac",
+      "at": "2026-12-22T06:55:01Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "2c2945973827406fac3276e6f3734501",
       "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
     }
   ]
