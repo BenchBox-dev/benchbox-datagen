@@ -67,6 +67,17 @@
       "op": "take",
       "op_id": "065c308efdd895439ed03e4a6359ea93",
       "session_id": "a1764e4113bf43dcb07ae18e841bf0c6"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:a8fbd2345b6665dd31328827",
+      "at": "2026-12-22T14:17:06Z",
+      "client": "omp-coding-agent",
+      "displaced": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cd6d3b343c9f58bda36c1373",
+      "generation": "3ce8a7c6899f4d88bc489295ae4ed71c",
+      "op": "takeover",
+      "op_id": "90c5a9dc569cf3d500abdb147087b7fd",
+      "reason": "Original OMP process exited; its ephemeral MCP worker and both eval runtimes were lost. Resuming the same authorized live pilot with both exact-head results.",
+      "session_id": "5d9c6c9cdfcb4463ad495b3ae722fe6b"
     }
   ]
 }

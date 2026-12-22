@@ -307,10 +307,10 @@
     },
     "trusted-range-adopt-20261220": {
       "claim": {
-        "expires_at": "2026-12-23T04:18:18Z",
-        "generation": "d2c7be197afc430e875e8fab325bc723",
+        "expires_at": "2026-12-23T14:17:06Z",
+        "generation": "3ce8a7c6899f4d88bc489295ae4ed71c",
         "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:cd6d3b343c9f58bda36c1373"
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:a8fbd2345b6665dd31328827"
       },
       "needs": [
         "contract-history-pr-20261220"
