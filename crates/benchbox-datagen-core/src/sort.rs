@@ -3,20 +3,18 @@ use std::collections::BinaryHeap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use arrow::array::{Array, ArrayRef, BooleanBuilder, Float32Array, Float64Array, UInt32Array};
 use arrow::compute::{SortOptions, concat_batches, take};
 use arrow::datatypes::{DataType, SchemaRef};
+use arrow::ipc::reader::FileReader;
+use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
 use arrow::row::{OwnedRow, RowConverter, Rows, SortField};
-use parquet::arrow::ArrowWriter;
-use parquet::arrow::arrow_reader::{ParquetRecordBatchReader, ParquetRecordBatchReaderBuilder};
-use parquet::basic::Compression;
-use parquet::file::properties::WriterProperties;
 
 use crate::cluster::{compute_clustering_keys, validate_clustering_spec};
-use crate::generate::{self, Slice};
+use crate::generate::{self, SlicePlan};
 use crate::hive::{compute_partition_array, partition_sort_data_type};
 use crate::layout::{
     ClusteringMethod, ClusteringSpec, NullOrder, PartitionKey, SortDirection, SortKey,
@@ -28,32 +26,27 @@ const DEFAULT_RUN_BYTE_LIMIT: usize = 64 * 1024 * 1024;
 const MERGE_FAN_IN: usize = 16;
 const OUTPUT_BATCH_ROWS: usize = 8_192;
 
-static SPILL_COUNTER: AtomicU64 = AtomicU64::new(0);
-
 struct SpillDir {
-    path: PathBuf,
+    path: tempfile::TempDir,
     next_file: u64,
 }
 
 impl SpillDir {
     fn create(parent: &Path, table: &str) -> Result<Self, Error> {
-        let pid = std::process::id();
-        let seq = SPILL_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = parent.join(format!(".benchbox-sort-{table}-{pid}-{seq}"));
-        fs::create_dir(&path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
+        let mut builder = tempfile::Builder::new();
+        #[cfg(unix)]
+        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+        let path = builder
+            .prefix(&format!(".benchbox-sort-{table}-"))
+            .tempdir_in(parent)
+            .map_err(|e| Error::Write(format!("{}: {e}", parent.display())))?;
         Ok(Self { path, next_file: 0 })
     }
 
     fn next_run_path(&mut self) -> PathBuf {
         let idx = self.next_file;
         self.next_file += 1;
-        self.path.join(format!("run-{idx:06}.parquet"))
-    }
-}
-
-impl Drop for SpillDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
+        self.path.path().join(format!("run-{idx:06}.arrow"))
     }
 }
 
@@ -100,6 +93,7 @@ fn is_nan_array(col: &ArrayRef) -> Result<ArrayRef, Error> {
 }
 
 struct SortKeyPlan {
+    hive_paths: bool,
     partition_keys: Vec<(PartitionKey, bool)>,
     columns: Vec<(usize, bool)>,
     clustering: Option<(ClusteringMethod, Vec<usize>)>,
@@ -110,6 +104,7 @@ fn build_row_converter(
     table: &str,
     schema: &SchemaRef,
     partition_keys: &[PartitionKey],
+    hive_paths: bool,
     sort_keys: &[SortKey],
     clustering: Option<&ClusteringSpec>,
 ) -> Result<(RowConverter, SortKeyPlan), Error> {
@@ -179,6 +174,7 @@ fn build_row_converter(
         converter,
         SortKeyPlan {
             partition_keys: resolved_partitions,
+            hive_paths,
             columns: indices,
             clustering: resolved_clustering,
             preserve_order,
@@ -197,7 +193,7 @@ fn key_columns(batch: &RecordBatch, plan: &SortKeyPlan) -> Result<Vec<ArrayRef>,
     }
     let mut cols = Vec::with_capacity(plan.partition_keys.len() * 2 + plan.columns.len() * 2 + 2);
     for (part, is_float) in &plan.partition_keys {
-        let col = compute_partition_array(batch, part)?;
+        let col = compute_partition_array(batch, part, plan.hive_paths)?;
         if *is_float {
             cols.push(is_nan_array(&col)?);
         }
@@ -261,16 +257,10 @@ fn batch_rows(schema: &SchemaRef) -> usize {
     (DEFAULT_RUN_BYTE_LIMIT / MERGE_FAN_IN / bytes_per_row.max(1)).clamp(1, OUTPUT_BATCH_ROWS)
 }
 
-fn spill_writer(path: &Path, schema: &SchemaRef) -> Result<ArrowWriter<File>, Error> {
+fn spill_writer(path: &Path, schema: &SchemaRef) -> Result<FileWriter<File>, Error> {
     let file =
         File::create_new(path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
-    let props = WriterProperties::builder()
-        .set_compression(Compression::SNAPPY)
-        .set_max_row_group_row_count(Some(batch_rows(schema)))
-        .set_max_row_group_bytes(Some(DEFAULT_RUN_BYTE_LIMIT / MERGE_FAN_IN))
-        .build();
-    ArrowWriter::try_new(file, schema.clone(), Some(props))
-        .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))
+    FileWriter::try_new(file, schema).map_err(|e| Error::Encode(format!("{}: {e}", path.display())))
 }
 
 fn spill_sorted_batch(path: &Path, schema: &SchemaRef, batch: &RecordBatch) -> Result<(), Error> {
@@ -318,7 +308,7 @@ impl Ord for HeapItem {
 }
 
 struct RunCursor {
-    reader: ParquetRecordBatchReader,
+    reader: FileReader<File>,
     batch: Option<RecordBatch>,
     rows: Option<Rows>,
     offset: usize,
@@ -329,14 +319,10 @@ impl RunCursor {
         path: &Path,
         converter: &RowConverter,
         key_indices: &SortKeyPlan,
-        batch_size: usize,
     ) -> Result<Self, Error> {
         let file =
             File::open(path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
-        let reader = ParquetRecordBatchReaderBuilder::try_new(file)
-            .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?
-            .with_batch_size(batch_size)
-            .build()
+        let reader = FileReader::try_new(file, None)
             .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?;
         let mut cursor = Self {
             reader,
@@ -442,7 +428,7 @@ where
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
-        let cursor = RunCursor::open(path, converter, key_indices, batch_size)?;
+        let cursor = RunCursor::open(path, converter, key_indices)?;
         if let Some(key) = cursor.current_key() {
             heap.push(Reverse(HeapItem { key, run_idx }));
         }
@@ -499,8 +485,9 @@ pub(crate) struct SortConfig<'a> {
     pub(crate) table: &'static str,
     pub(crate) scale_factor: f64,
     pub(crate) options: &'a GeneratorOptions,
-    pub(crate) slices: &'a [Slice],
+    pub(crate) slices: &'a SlicePlan,
     pub(crate) partition_keys: &'a [PartitionKey],
+    pub(crate) hive_paths: bool,
     pub(crate) sort_keys: &'a [SortKey],
     pub(crate) clustering: Option<&'a ClusteringSpec>,
     pub(crate) spill_parent: &'a Path,
@@ -530,6 +517,7 @@ where
         config.table,
         &schema,
         config.partition_keys,
+        config.hive_paths,
         config.sort_keys,
         config.clustering,
     )?;
@@ -567,18 +555,18 @@ where
     };
 
     pipeline::ordered(
-        config.slices.len(),
+        config.slices.count(),
         config.workers,
         config.window,
         config.cancel,
-        || Error::Cancelled,
+        Error::worker_failure,
         |index| {
             conformed(
                 config.benchmark,
                 config.table,
                 config.scale_factor,
                 config.options,
-                &config.slices[index],
+                &config.slices.at(index),
             )
             .collect::<Result<Vec<RecordBatch>, _>>()
             .map_err(|e| Error::Encode(format!("failed to generate batches for sort: {e}")))
@@ -685,14 +673,20 @@ where
         spill_runs = next_level;
     }
 
-    merge_runs(
+    let emitted = merge_runs(
         &spill_runs,
         &schema,
         &converter,
         &key_indices,
         config.cancel,
         |batch| sink(total_input_rows, batch),
-    )
+    )?;
+    if emitted != total_input_rows {
+        return Err(Error::Encode(format!(
+            "incomplete external sort: expected {total_input_rows} rows, emitted {emitted}"
+        )));
+    }
+    Ok(emitted)
 }
 
 #[cfg(test)]
@@ -735,7 +729,7 @@ mod tests {
                 nulls: NullOrder::Last,
             }];
             let (converter, key_indices) =
-                build_row_converter("t", &schema, &[], &keys, None).unwrap();
+                build_row_converter("t", &schema, &[], false, &keys, None).unwrap();
             let sorted = sort_batch(&batch, &converter, &key_indices).unwrap();
             let ids = sorted
                 .column(1)
@@ -746,6 +740,63 @@ mod tests {
                 .to_vec();
             assert_eq!(ids, expected_ids, "direction={direction:?}");
         }
+    }
+
+    #[test]
+    fn huge_synthetic_plan_resolves_distant_slices_without_enumerating_them() {
+        let benchmark = "coffeeshop".parse().unwrap();
+        let plan = generate::plan(
+            benchmark,
+            "order_lines",
+            1e9,
+            None,
+            42,
+            &GeneratorOptions::Default,
+        );
+        let last = plan.count() - 1;
+        assert!(last > u64::from(u32::MAX));
+        let generate::Slice::Synthetic {
+            table,
+            rows,
+            header,
+        } = plan.at(last)
+        else {
+            unreachable!()
+        };
+        assert_eq!(rows.end, table.rows());
+        assert_eq!(rows.start, last * table.block_rows());
+        assert!(!rows.is_empty() && !header);
+    }
+
+    #[test]
+    fn spill_without_footer_is_not_a_complete_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truncated.arrow");
+        let batch = RecordBatch::try_from_iter([(
+            "id",
+            Arc::new(UInt32Array::from(vec![1, 2])) as ArrayRef,
+        )])
+        .unwrap();
+        let schema = batch.schema();
+        let (converter, plan) =
+            build_row_converter("t", &schema, &[], false, &[SortKey::new("id")], None).unwrap();
+        let mut writer = spill_writer(&path, &schema).unwrap();
+        writer.write(&batch).unwrap();
+        let first_end = fs::metadata(&path).unwrap().len();
+        writer.write(&batch).unwrap();
+        writer.finish().unwrap();
+        drop(writer);
+        RunCursor::open(&path, &converter, &plan).unwrap();
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(first_end)
+            .unwrap();
+        assert!(matches!(
+            RunCursor::open(&path, &converter, &plan),
+            Err(Error::Encode(_))
+        ));
     }
 
     #[test]
@@ -772,6 +823,7 @@ mod tests {
             options: &GeneratorOptions::Default,
             slices: &slices,
             partition_keys: &[],
+            hive_paths: false,
             sort_keys: &sort_keys,
             clustering: None,
             spill_parent: dir.path(),
@@ -819,6 +871,7 @@ mod tests {
             options: &options,
             slices: &slices,
             partition_keys: &[],
+            hive_paths: false,
             sort_keys: &[SortKey::new("id")],
             clustering: None,
             spill_parent: dir.path(),
@@ -867,6 +920,7 @@ mod tests {
             options: &GeneratorOptions::Default,
             slices: &slices,
             partition_keys: &[],
+            hive_paths: false,
             sort_keys: &sort_keys,
             clustering: None,
             spill_parent: dir.path(),

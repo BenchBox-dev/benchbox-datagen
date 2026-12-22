@@ -16,6 +16,7 @@ mod query_order;
 mod refresh;
 mod schema;
 mod sort;
+mod stream;
 mod synthetic;
 mod tpcdi;
 mod tpcds;
@@ -47,7 +48,7 @@ pub use layout::{
     ParquetLayoutOptions, PartitionKey, PartitionTransform, SortDirection, SortKey,
     StatisticsLevel, TableLayoutSpec, validate_layout,
 };
-pub use options::GeneratorOptions;
+pub use options::{GeneratorOptions, OrderTimeUnit};
 pub use output::{
     FileStats, Format, OutputRequest, write_benchmark, write_benchmark_cancellable,
     write_parts_cancellable, write_tables_cancellable,
@@ -59,6 +60,7 @@ pub use output_contract::{
 pub use qgen::{GeneratedQuery, QgenError, QueryRequest, generate_query};
 pub use query_draws::{nyctaxi_query_draw, tsbs_query_draw};
 pub use query_order::tpcds_query_order;
+pub use stream::{OrderedReader, ordered_record_batches};
 pub use synthetic::{
     SkewDistribution, SkewPreset, SyntheticId, TpchSkewOptions, TsbsDevopsOptions,
     VectorSearchOptions, vector_search_vectors,
@@ -164,6 +166,15 @@ pub enum Error {
     InvalidLayout(String),
     #[error("generation was cancelled")]
     Cancelled,
+}
+
+impl Error {
+    fn worker_failure(cause: Option<std::io::Error>) -> Self {
+        match cause {
+            Some(err) => Self::Write(format!("could not start generation worker: {err}")),
+            None => Self::Cancelled,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -630,7 +641,7 @@ pub(crate) fn conformed(
     }
 }
 
-pub fn record_batches(request: &TableRequest) -> Result<BatchReader, Error> {
+fn validated_table(request: &TableRequest) -> Result<(&'static str, u64), Error> {
     let TableRequest {
         benchmark,
         table,
@@ -650,21 +661,25 @@ pub fn record_batches(request: &TableRequest) -> Result<BatchReader, Error> {
     }
     let table = benchmark.table(table)?;
     validate_supplier_links(*benchmark, Some(table), *scale_factor)?;
-    let seed = benchmark.resolve_seed(*seed)?;
+    Ok((table, benchmark.resolve_seed(*seed)?))
+}
+
+pub fn record_batches(request: &TableRequest) -> Result<BatchReader, Error> {
+    let (table, seed) = validated_table(request)?;
     let slice = generate::part_slice(
-        *benchmark,
+        request.benchmark,
         table,
-        *scale_factor,
-        *part,
-        *parts,
+        request.scale_factor,
+        request.part,
+        request.parts,
         seed,
-        options,
+        &request.options,
     );
     Ok(Box::new(conformed(
-        *benchmark,
+        request.benchmark,
         table,
-        *scale_factor,
-        options,
+        request.scale_factor,
+        &request.options,
         &slice,
     )))
 }

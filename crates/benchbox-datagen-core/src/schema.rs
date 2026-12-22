@@ -16,6 +16,8 @@ pub(crate) enum Kind {
     Fixed(u8),
     Bool,
     Timestamp,
+    TimeMillis,
+    TimeMicros,
     Date,
     Text,
     Vector(i32),
@@ -49,6 +51,8 @@ impl Kind {
             Kind::Float64 | Kind::Fixed(_) => DataType::Float64,
             Kind::Bool => DataType::Boolean,
             Kind::Timestamp => DataType::Timestamp(TimeUnit::Microsecond, None),
+            Kind::TimeMillis => DataType::Time32(TimeUnit::Millisecond),
+            Kind::TimeMicros => DataType::Time64(TimeUnit::Microsecond),
             Kind::Date => DataType::Date32,
             Kind::Text => DataType::Utf8,
             Kind::Vector(dimensions) => DataType::FixedSizeList(

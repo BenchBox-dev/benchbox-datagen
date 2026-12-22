@@ -59,7 +59,9 @@ impl Dimensions {
                 None,
                 0,
                 &GeneratorOptions::Default,
-            ) {
+            )
+            .iter()
+            {
                 jobs.push((table, slice));
                 remaining[table] += 1;
             }
@@ -67,13 +69,13 @@ impl Dimensions {
         let mut parts: Vec<Vec<Vec<Vec<ArrayRef>>>> = vec![Vec::new(); plan.tables.len()];
         let mut tables: Vec<Option<Dimension>> = (0..plan.tables.len()).map(|_| None).collect();
         pipeline::ordered(
-            jobs.len(),
+            jobs.len() as u64,
             workers,
             workers * 2,
             cancel,
-            || Error::Cancelled,
+            Error::worker_failure,
             |job| {
-                let (table, Slice::Tpcds(range)) = &jobs[job] else {
+                let (table, Slice::Tpcds(range)) = &jobs[job as usize] else {
                     unreachable!("TPC-DS plans contain only TPC-DS slices")
                 };
                 let spec = &plan.tables[*table];

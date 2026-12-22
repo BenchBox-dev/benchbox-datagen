@@ -156,6 +156,47 @@ pub(crate) fn synthetic_part(
     }
 }
 
+pub(crate) enum SlicePlan {
+    Tpch(i32),
+    Tpcds { total: u64, step: u64 },
+    Synthetic { source: Arc<dyn Table>, step: u64 },
+}
+
+impl SlicePlan {
+    pub(crate) fn count(&self) -> u64 {
+        match self {
+            Self::Tpch(parts) => *parts as u64,
+            Self::Tpcds { total, step } => total.div_ceil(*step).max(1),
+            Self::Synthetic { source, step } => source.rows().div_ceil(*step).max(1),
+        }
+    }
+
+    pub(crate) fn at(&self, index: u64) -> Slice {
+        match self {
+            Self::Tpch(parts) => Slice::Tpch {
+                part: index as i32 + 1,
+                parts: *parts,
+            },
+            Self::Tpcds { total, step } => {
+                let start = index * step;
+                Slice::Tpcds(start + 1..=start.saturating_add(*step).min(*total))
+            }
+            Self::Synthetic { source, step } => {
+                let start = index * step;
+                Slice::Synthetic {
+                    table: source.clone(),
+                    rows: start..start.saturating_add(*step).min(source.rows()),
+                    header: index == 0,
+                }
+            }
+        }
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Slice> + '_ {
+        (0..self.count()).map(|i| self.at(i))
+    }
+}
+
 pub(crate) fn synthetic_plan(
     generator: &dyn Generator,
     table: &str,
@@ -163,20 +204,13 @@ pub(crate) fn synthetic_plan(
     chunk_rows: Option<u64>,
     seed: u64,
     options: &GeneratorOptions,
-) -> Vec<Slice> {
+) -> SlicePlan {
     let source = generator.open(table, scale_factor, seed, options);
-    let total = source.rows();
     let block_rows = source.block_rows();
     let step = chunk_rows.map_or(block_rows, |rows| {
-        rows.max(1).div_ceil(block_rows) * block_rows
+        rows.max(1).div_ceil(block_rows).saturating_mul(block_rows)
     });
-    (0..total.div_ceil(step).max(1))
-        .map(|index| Slice::Synthetic {
-            table: source.clone(),
-            rows: index * step..((index + 1) * step).min(total),
-            header: index == 0,
-        })
-        .collect()
+    SlicePlan::Synthetic { source, step }
 }
 
 pub(crate) fn warm(slice: &Slice, cancel: &AtomicBool) -> Result<(), Error> {
@@ -251,36 +285,21 @@ pub(crate) fn plan(
     chunk_rows: Option<u64>,
     seed: u64,
     options: &GeneratorOptions,
-) -> Vec<Slice> {
+) -> SlicePlan {
     match benchmark {
         Benchmark::Tpch => {
             let (driver_rows, default_chunk_rows) = tpch::chunk_driver_rows(table, scale_factor);
             let chunks = driver_rows
                 .div_ceil(chunk_rows.unwrap_or(default_chunk_rows).max(1))
                 .clamp(1, i32::MAX as u64) as i32;
-            (1..=chunks)
-                .map(|part| Slice::Tpch {
-                    part,
-                    parts: chunks,
-                })
-                .collect()
+            SlicePlan::Tpch(chunks)
         }
         Benchmark::Tpcds => {
             let total = tpcds::source_rows(table, scale_factor);
             let step = chunk_rows
                 .unwrap_or_else(|| tpcds::chunk_source_rows(table))
                 .max(1);
-            let mut slices = Vec::new();
-            let mut start = 1;
-            while start <= total {
-                let end = (start + step - 1).min(total);
-                slices.push(Slice::Tpcds(start..=end));
-                start = end + 1;
-            }
-            if slices.is_empty() {
-                slices.push(Slice::Tpcds(RangeInclusive::new(1, 0)));
-            }
-            slices
+            SlicePlan::Tpcds { total, step }
         }
         Benchmark::Synthetic(id) => synthetic_plan(
             id.generator(),
@@ -382,16 +401,16 @@ fn tpcds_row_count(
     );
     let mut total = 0;
     pipeline::ordered(
-        slices.len(),
+        slices.count(),
         workers,
         workers * 2,
         cancel,
-        || Error::Cancelled,
+        Error::worker_failure,
         |index| {
-            let Slice::Tpcds(range) = &slices[index] else {
+            let Slice::Tpcds(range) = slices.at(index) else {
                 unreachable!("TPC-DS plans contain only TPC-DS slices")
             };
-            Ok(tpcds::count_rows(table, scale_factor, range.clone()))
+            Ok(tpcds::count_rows(table, scale_factor, range))
         },
         |rows: u64| {
             total += rows;

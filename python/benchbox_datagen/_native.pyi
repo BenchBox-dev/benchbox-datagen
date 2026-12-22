@@ -37,6 +37,9 @@ class TableLayoutSpec(TypedDict, total=False):
     sort: Sequence[str | SortKeySpec]
     clustering: ClusteringSpec
     partition_by: Sequence[str | PartitionKeySpec]
+    hive_partitioning: bool
+    drop_partition_columns: bool
+    max_open_files: int
     parquet: ParquetLayoutSpec
 
 Layout = dict[str, TableLayoutSpec]
@@ -45,6 +48,9 @@ __version__: str
 
 @final
 class TableStream:
+    def cancel(self) -> None: ...
+    @property
+    def layout_hash(self) -> str | None: ...
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
 
 @final
@@ -63,6 +69,8 @@ def generate_table(
     parts: int = 1,
     seed: int | None = None,
     options: Options | None = None,
+    *,
+    layout: Layout | None = None,
 ) -> TableStream: ...
 def table_names(benchmark: str) -> list[str]: ...
 def output_contract(benchmark: str) -> str: ...

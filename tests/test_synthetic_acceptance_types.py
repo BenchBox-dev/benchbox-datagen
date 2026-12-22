@@ -1,3 +1,4 @@
+import argparse
 import dataclasses
 import json
 import sys
@@ -86,6 +87,83 @@ def fixture(tmp_path):
     acceptance.CONFIG = config
     yield config, legacy, library
     acceptance.CONFIG = None
+
+
+@pytest.mark.parametrize("unit", ["ms", "us"])
+def test_coffeeshop_native_time_preserves_text_statistics(tmp_path, monkeypatch, unit):
+    monkeypatch.delenv("SYNTHETIC_ACCEPT_WRITER", raising=False)
+    monkeypatch.setattr(acceptance, "CONFIG", acceptance.synthetic_configs.load("coffeeshop"))
+    with duckdb.connect() as con:
+        def stats(options, out):
+            acceptance.library_write(0.001, 42, out, options)
+            sources = acceptance.parquet_sources(out, options)
+            sql = f"DESCRIBE SELECT order_time FROM read_parquet('{out / 'order_lines.parquet'}')"
+            assert con.execute(sql).fetchone()[1] == ("TIME" if options else "VARCHAR")
+            with pytest.raises(ValueError, match="order_time"):
+                acceptance.parquet_sources(out, None if options else {"order_time_unit": unit})
+            if options:
+                with pytest.raises(ValueError, match="order_time"):
+                    acceptance.parquet_sources(out, {"order_time_unit": "us" if unit == "ms" else "ms"})
+            return acceptance.table_stats(con, sources, options=options)["order_lines"]["columns"]["order_time"]
+
+        plain = stats(None, tmp_path / "plain")
+        assert stats({"order_time_unit": unit}, tmp_path / "typed") == plain
+
+
+@pytest.mark.parametrize("unit", ["ms", "us"])
+def test_typed_library_and_verification_report_agree(tmp_path, monkeypatch, unit):
+    pytest.importorskip("datafusion")
+    monkeypatch.delenv("SYNTHETIC_ACCEPT_WRITER", raising=False)
+    config = acceptance.synthetic_configs.load("coffeeshop")
+    monkeypatch.setattr(acceptance, "CONFIG", dataclasses.replace(config, queries=lambda: {"clock": "SELECT order_time FROM order_lines LIMIT 1"}))
+    args = argparse.Namespace(workdir=tmp_path, seed=42, seeds=[42], scale=0.001, options=json.dumps({"order_time_unit": unit}), queries_only=False, out=tmp_path / "library.json")
+    acceptance.cmd_library(args)
+    library = json.loads(args.out.read_text())
+    args.out = tmp_path / "verify.json"
+    with pytest.raises(SystemExit) as exit_status:
+        acceptance.cmd_verify(args)
+    assert exit_status.value.code == 0
+    verified = json.loads(args.out.read_text())
+    assert verified["queries"]["clock"]["values_agree"]
+    assert acceptance.clock_metadata(library, verified)["order_time"] == {"ms": "time32[ms]", "us": "time64[us]"}[unit]
+
+
+@pytest.mark.parametrize("queries_only", [False, True])
+def test_coffeeshop_library_queries_see_native_time(tmp_path, monkeypatch, queries_only):
+    monkeypatch.delenv("SYNTHETIC_ACCEPT_WRITER", raising=False)
+    config = acceptance.synthetic_configs.load("coffeeshop")
+    sql = "SELECT 1 FROM order_lines WHERE typeof(order_time) = 'TIME' LIMIT 1"
+    monkeypatch.setattr(acceptance, "CONFIG", dataclasses.replace(config, queries=lambda: {"clock": sql}))
+    out = tmp_path / "report.json"
+    acceptance.cmd_library(argparse.Namespace(
+        workdir=tmp_path, seeds=[42], scale=0.001, options='{"order_time_unit":"us"}',
+        queries_only=queries_only, out=out,
+    ))
+    report = json.loads(out.read_text())
+    assert report["runs"][0]["query_rows"] == {"clock": 1}
+    assert report["order_time"] == "time64[us]"
+
+
+def test_nested_clock_does_not_hide_incorrect_top_level_type(tmp_path, monkeypatch):
+    monkeypatch.setattr(acceptance, "CONFIG", acceptance.synthetic_configs.load("coffeeshop"))
+    audit = pa.StructArray.from_arrays([pa.array([0], type=pa.time64("us"))], names=["order_time"])
+    pq.write_table(pa.table({"audit": audit, "order_time": ["00:00:00"]}), tmp_path / "order_lines.parquet")
+    with pytest.raises(ValueError, match="order_time"):
+        acceptance.parquet_sources(tmp_path, {"order_time_unit": "us"})
+
+
+@pytest.mark.parametrize("other", ["text", "time32[ms]", None])
+def test_compare_refuses_mixed_or_unknown_clock_evidence(tmp_path, monkeypatch, other):
+    monkeypatch.setattr(acceptance, "CONFIG", acceptance.synthetic_configs.load("coffeeshop"))
+    library = tmp_path / "full.json"
+    library.write_text(json.dumps({"order_time": "time64[us]"}))
+    extra = tmp_path / "queries.json"
+    extra.write_text(json.dumps({"order_time": other} if other else {}))
+    with pytest.raises(ValueError, match="order_time"):
+        acceptance.cmd_compare(argparse.Namespace(
+            legacy=library, library=library, legacy_extended=None, library_extended=None, library_queries=extra,
+        ))
+
 
 def test_scale_specific_query_texts_are_used_by_both_engines(fixture):
     config, _, library = fixture

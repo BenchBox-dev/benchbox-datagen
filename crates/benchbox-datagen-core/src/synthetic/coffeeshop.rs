@@ -3,16 +3,19 @@ use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::{Arc, LazyLock};
 
-use arrow::array::{ArrayRef, Date32Array, Decimal128Array, Int64Array, StringBuilder};
-use arrow::datatypes::SchemaRef;
+use arrow::array::{
+    ArrayRef, Date32Array, Decimal128Array, Int64Array, StringBuilder, Time32MillisecondArray,
+    Time64MicrosecondArray,
+};
+use arrow::datatypes::{Schema, SchemaRef};
 use arrow::record_batch::RecordBatch;
 
 use super::calendar::{civil_from_days, days_from_civil};
 use super::delimited::TextFormat;
 use super::{BLOCK_ROWS, Generator, Table, block_len};
-use crate::GeneratorOptions;
 use crate::generate::{KeyRange, key};
 use crate::schema::{self, Column, Date, Decimal128, Int, Text};
+use crate::{Benchmark, Error, GeneratorOptions, OrderTimeUnit};
 
 const ORDERS_PER_SCALE: f64 = 8_500_000.0;
 const FIRST_DATE: (i64, i64, i64) = (2023, 1, 1);
@@ -73,24 +76,40 @@ const COLUMNS: [(&str, &[Column]); 3] = [
             ("to_date", Date, true),
         ],
     ),
-    (
-        "order_lines",
-        &[
-            ("order_id", Int, true),
-            ("line_number", Int, true),
-            ("location_record_id", Int, true),
-            ("location_id", Text, true),
-            ("product_record_id", Int, true),
-            ("product_id", Int, true),
-            ("order_date", Date, true),
-            ("order_time", Text, true),
-            ("quantity", Int, true),
-            ("unit_price", Decimal128(8, 2), true),
-            ("total_price", Decimal128(10, 2), true),
-            ("region", Text, true),
-        ],
-    ),
+    ("order_lines", &order_line_columns(Text)),
 ];
+
+const fn order_line_columns(time: schema::Kind) -> [Column; 12] {
+    [
+        ("order_id", Int, true),
+        ("line_number", Int, true),
+        ("location_record_id", Int, true),
+        ("location_id", Text, true),
+        ("product_record_id", Int, true),
+        ("product_id", Int, true),
+        ("order_date", Date, true),
+        ("order_time", time, true),
+        ("quantity", Int, true),
+        ("unit_price", Decimal128(8, 2), true),
+        ("total_price", Decimal128(10, 2), true),
+        ("region", Text, true),
+    ]
+}
+
+fn order_lines_schema(unit: Option<OrderTimeUnit>) -> SchemaRef {
+    fn typed_order_lines(kind: schema::Kind) -> SchemaRef {
+        let fields =
+            order_line_columns(kind).map(|(name, kind, nullable)| kind.field(name, nullable));
+        Arc::new(Schema::new(Vec::from(fields)))
+    }
+    static MILLIS: LazyLock<SchemaRef> = LazyLock::new(|| typed_order_lines(schema::TimeMillis));
+    static MICROS: LazyLock<SchemaRef> = LazyLock::new(|| typed_order_lines(schema::TimeMicros));
+    match unit {
+        None => coffeeshop_schema("order_lines"),
+        Some(OrderTimeUnit::Millisecond) => MILLIS.clone(),
+        Some(OrderTimeUnit::Microsecond) => MICROS.clone(),
+    }
+}
 
 static SCHEMAS: LazyLock<HashMap<&'static str, SchemaRef>> =
     LazyLock::new(|| schema::build(&COLUMNS));
@@ -509,7 +528,20 @@ impl Generator for Coffeeshop {
         &["dim_locations", "dim_products", "order_lines"]
     }
 
-    fn schema(&self, table: &str, _options: &GeneratorOptions) -> Option<SchemaRef> {
+    fn check_options(&self, options: &GeneratorOptions) -> Result<(), Error> {
+        match options {
+            GeneratorOptions::Default | GeneratorOptions::CoffeeshopTime(_) => Ok(()),
+            other => Err(Error::OptionsMismatch {
+                benchmark: Benchmark::Synthetic(super::SyntheticId::of(self.name())),
+                options: other.kind(),
+            }),
+        }
+    }
+
+    fn schema(&self, table: &str, options: &GeneratorOptions) -> Option<SchemaRef> {
+        if table == "order_lines" {
+            return Some(order_lines_schema(order_time_unit(options)));
+        }
         SCHEMAS.get(table).cloned()
     }
 
@@ -522,12 +554,12 @@ impl Generator for Coffeeshop {
         table: &str,
         scale_factor: f64,
         _seed: u64,
-        _options: &GeneratorOptions,
+        options: &GeneratorOptions,
     ) -> Arc<dyn Table> {
         match table {
             "dim_locations" => Arc::new(DimLocations),
             "dim_products" => Arc::new(DimProducts),
-            "order_lines" => Arc::new(OrderLines::new(scale_factor)),
+            "order_lines" => Arc::new(OrderLines::new(scale_factor, options)),
             other => unreachable!("table {other:?} was validated by the caller"),
         }
     }
@@ -693,24 +725,33 @@ impl Table for DimProducts {
     }
 }
 
+fn order_time_unit(options: &GeneratorOptions) -> Option<OrderTimeUnit> {
+    match options {
+        GeneratorOptions::CoffeeshopTime(unit) => Some(*unit),
+        _ => None,
+    }
+}
+
 #[derive(Debug)]
 struct OrderLines {
     rows: u64,
     placement: Placement,
+    time_unit: Option<OrderTimeUnit>,
 }
 
 impl OrderLines {
-    fn new(scale_factor: f64) -> Self {
+    fn new(scale_factor: f64, options: &GeneratorOptions) -> Self {
         Self {
             rows: line_count(scale_factor),
             placement: place(order_count(scale_factor)),
+            time_unit: order_time_unit(options),
         }
     }
 }
 
 impl Table for OrderLines {
     fn schema(&self) -> SchemaRef {
-        coffeeshop_schema("order_lines")
+        order_lines_schema(self.time_unit)
     }
 
     fn rows(&self) -> u64 {
@@ -732,7 +773,16 @@ impl Table for OrderLines {
         let mut unit_prices = Vec::with_capacity(rows);
         let mut total_prices = Vec::with_capacity(rows);
         let mut location_ids = StringBuilder::with_capacity(rows, rows * 8);
-        let mut order_times = StringBuilder::with_capacity(rows, rows * 8);
+        enum Times {
+            Text(StringBuilder),
+            Millis(Vec<i32>),
+            Micros(Vec<i64>),
+        }
+        let mut times = match self.time_unit {
+            None => Times::Text(StringBuilder::with_capacity(rows, rows * 8)),
+            Some(OrderTimeUnit::Millisecond) => Times::Millis(Vec::with_capacity(rows)),
+            Some(OrderTimeUnit::Microsecond) => Times::Micros(Vec::with_capacity(rows)),
+        };
         let mut regions = StringBuilder::with_capacity(rows, rows * 8);
         let first = first_day();
         for line in first_line..first_line + rows as u64 {
@@ -767,10 +817,16 @@ impl Table for OrderLines {
             }
             location_ids.append_value(location.location_id);
             regions.append_value(location.region);
-            order_times.append_value(
-                &patterns.time_text
-                    [usize::from(patterns.times[(order % ORDER_PERIOD as u64) as usize])],
-            );
+            let time = usize::from(patterns.times[(order % ORDER_PERIOD as u64) as usize]);
+            let millis = || {
+                let ((hour, minute), _) = TIME_PATTERN[time];
+                ((hour * 60 + minute) * 60_000) as i32
+            };
+            match &mut times {
+                Times::Millis(values) => values.push(millis()),
+                Times::Micros(values) => values.push(i64::from(millis()) * 1_000),
+                Times::Text(values) => values.append_value(&patterns.time_text[time]),
+            }
             order_dates.push((first + day as i64) as i32);
             unit_prices.push(i128::from(unit));
             total_prices.push(i128::from(unit * quantity));
@@ -793,7 +849,11 @@ impl Table for OrderLines {
                 int(product_record),
                 int(product_id),
                 dates(order_dates),
-                text(order_times),
+                match times {
+                    Times::Millis(values) => Arc::new(Time32MillisecondArray::from(values)),
+                    Times::Micros(values) => Arc::new(Time64MicrosecondArray::from(values)),
+                    Times::Text(values) => text(values),
+                },
                 int(quantity),
                 decimals(unit_prices, 8),
                 decimals(total_prices, 10),
@@ -827,7 +887,7 @@ mod tests {
         assert!(!Coffeeshop.valid_scale(0.0, &GeneratorOptions::Default));
         assert!(!Coffeeshop.valid_scale(-1.0, &GeneratorOptions::Default));
 
-        let table = OrderLines::new(max);
+        let table = OrderLines::new(max, &GeneratorOptions::Default);
         let last_block = table.rows().div_ceil(table.block_rows()) - 1;
         let batch = table.block(last_block);
         let order_ids = batch
