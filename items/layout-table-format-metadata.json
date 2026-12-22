@@ -14,6 +14,15 @@
       "session": "25dfade9f1d04c11b5afcb4fa4a1df37",
       "source": "Owner choice dialog, 2026-12-21, native table registration",
       "text": "Rust owns both table protocols and file generation.\nUse separate native format profiles, preserve default bytes, require real Iceberg transforms, reject incompatible schemas early.\nSupport coordinated parts=N and opt-in plain K/N receipts with one finalizer; preserve default K/N.\nImmutable file replacements, single publisher per table, publish dataset manifest last, no automatic deletion of prior snapshots.\nPermit raising optional dependency floors to the lowest proven version only if mandatory APIs are incompatible."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac",
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-22T04:14:01Z",
+      "session": "25dfade9f1d04c11b5afcb4fa4a1df37",
+      "source": "Owner choice dialog, 2026-12-21, native table registration",
+      "text": "Use a bounded local-filesystem Rust implementation for BenchBox-owned tables, keeping MSRV and wheel targets. No general catalog or remote transaction service.\nAllow bounded local Cargo, maturin and interoperability tests in isolated worktrees; all required CI and hosted SHIP gates remain.\nRequire bounded CI fixtures and zero data-file reads during publication; no new wall/RSS budget rows. Keep existing 44-cell BenchBox certification unchanged.\nMerge reviewed upstream PRs including #102, publish one compatible benchbox-datagen 0.4.9 PyPI release via the protected tag workflow, record manifests and pin it in BenchBox. No BenchBox release.\nComplete direct registration end to end through the BenchBox integration, plain direct Parquet prerequisite and Hive/multipart repair; preserve downstream certification, site and delivery tasks as separate gates."
     }
   ],
   "description": "## Problem\nBenchBox converts generated Parquet into Delta Lake and Iceberg tables in Python, which re-reads the data. The layout information (partitions, sort order, statistics) is known at write time.\n\n## Outcome\nThe library can write a Delta Lake transaction log or Iceberg metadata (schema, partition spec, sort order, manifests with column statistics) for the Parquet files it writes, without rewriting data.\n\n## Change\n- Delta: one commit with add actions carrying partition values and stats JSON.\n- Iceberg: v2 metadata, manifest list and manifests with per-file metrics, partition spec and sort order from the layout spec; field IDs written into the Parquet schema.\n\n## Decision gates\n- If writing Iceberg field IDs would change default Parquet bytes, stop and ask the owner.\n\n## Guardrails\n- Work in a ~/Developer/worktrees/benchbox-datagen.wt-<slug> worktree; CI builds and tests (no local cargo or maturin builds).\n- Default output (no layout requested) stays byte-identical: committed golden hashes must not change.\n- Layout output is deterministic: identical bytes across thread counts, hosts and reruns for the same layout spec.\n- Memory and time rows for new cells are approved by the owner before measuring; a miss blocks the option.\n- Merge only with CI green, merge state CLEAN and hosted review SHIP.",
@@ -40,6 +49,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "0b37fa79e3d64792b476228ef56c4c57",
+      "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac",
+      "at": "2026-12-22T04:14:01Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "a66a03af03274f30a23baa5af79d0f42",
       "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
     }
   ]
