@@ -5,6 +5,7 @@
     "Names and file contents are identical across threads (test).",
     "With a file target N, each partition is split at ceil(total table rows / N) rows, partitions are never merged, and the actual file count and logical order are returned (tests)."
   ],
+  "closing_note": "#92 f41d74dead (SHIP), v0.4.8 and #97 manifests. Native hive-only projection, separate splits, open-file limits and early refusals. DuckDB EXCEPT ALL in both directions passed on published 0.4.8 for identity/year/month/day/hour/bucket/truncate in Parquet and tbl (14 cases); Arrow checks and output contracts passed in #102. No timing claims.",
   "context": "2026-12-20: needs corrected. layout-spec-api-and-identity was dropped on 2026-12-15 and its spec, validation and identity moved into layout-sorted-output, so that item is now the prerequisite.\n\n2026-12-20: BenchBox consumer is native-organized-hive-repair. Owner decisions there: physical partitioning only on an explicit request; a file target N splits each partition at ceil(total rows / N) rows and never merges partitions; report the actual file count. Decide with that item whether partition columns stay in the data files.",
   "decisions": [
     {
@@ -83,6 +84,15 @@
       "generation": "5ae2f77682a24279b7323cf2d7d8081e",
       "op": "take",
       "op_id": "9e00137e4c3f4c3e99fb2c741888d54b",
+      "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac",
+      "at": "2026-12-22T08:27:04Z",
+      "client": "omp-coding-agent",
+      "generation": "5ae2f77682a24279b7323cf2d7d8081e",
+      "op": "finish",
+      "op_id": "b4c6dff860c5461ab818a2cc42e3093e",
       "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
     }
   ]
