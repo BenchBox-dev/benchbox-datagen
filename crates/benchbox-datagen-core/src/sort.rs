@@ -8,12 +8,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use arrow::array::{Array, ArrayRef, BooleanBuilder, Float32Array, Float64Array, UInt32Array};
 use arrow::compute::{SortOptions, concat_batches, take};
 use arrow::datatypes::{DataType, SchemaRef};
+use arrow::ipc::reader::StreamReader;
+use arrow::ipc::writer::StreamWriter;
 use arrow::record_batch::RecordBatch;
 use arrow::row::{OwnedRow, RowConverter, Rows, SortField};
-use parquet::arrow::ArrowWriter;
-use parquet::arrow::arrow_reader::{ParquetRecordBatchReader, ParquetRecordBatchReaderBuilder};
-use parquet::basic::Compression;
-use parquet::file::properties::WriterProperties;
 
 use crate::cluster::{compute_clustering_keys, validate_clustering_spec};
 use crate::generate::{self, Slice};
@@ -40,14 +38,19 @@ impl SpillDir {
         let pid = std::process::id();
         let seq = SPILL_COUNTER.fetch_add(1, Ordering::Relaxed);
         let path = parent.join(format!(".benchbox-sort-{table}-{pid}-{seq}"));
-        fs::create_dir(&path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
+            .create(&path)
+            .map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
         Ok(Self { path, next_file: 0 })
     }
 
     fn next_run_path(&mut self) -> PathBuf {
         let idx = self.next_file;
         self.next_file += 1;
-        self.path.join(format!("run-{idx:06}.parquet"))
+        self.path.join(format!("run-{idx:06}.arrow"))
     }
 }
 
@@ -261,15 +264,10 @@ fn batch_rows(schema: &SchemaRef) -> usize {
     (DEFAULT_RUN_BYTE_LIMIT / MERGE_FAN_IN / bytes_per_row.max(1)).clamp(1, OUTPUT_BATCH_ROWS)
 }
 
-fn spill_writer(path: &Path, schema: &SchemaRef) -> Result<ArrowWriter<File>, Error> {
+fn spill_writer(path: &Path, schema: &SchemaRef) -> Result<StreamWriter<File>, Error> {
     let file =
         File::create_new(path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
-    let props = WriterProperties::builder()
-        .set_compression(Compression::SNAPPY)
-        .set_max_row_group_row_count(Some(batch_rows(schema)))
-        .set_max_row_group_bytes(Some(DEFAULT_RUN_BYTE_LIMIT / MERGE_FAN_IN))
-        .build();
-    ArrowWriter::try_new(file, schema.clone(), Some(props))
+    StreamWriter::try_new(file, schema)
         .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))
 }
 
@@ -318,7 +316,7 @@ impl Ord for HeapItem {
 }
 
 struct RunCursor {
-    reader: ParquetRecordBatchReader,
+    reader: StreamReader<File>,
     batch: Option<RecordBatch>,
     rows: Option<Rows>,
     offset: usize,
@@ -329,14 +327,10 @@ impl RunCursor {
         path: &Path,
         converter: &RowConverter,
         key_indices: &SortKeyPlan,
-        batch_size: usize,
     ) -> Result<Self, Error> {
         let file =
             File::open(path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
-        let reader = ParquetRecordBatchReaderBuilder::try_new(file)
-            .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?
-            .with_batch_size(batch_size)
-            .build()
+        let reader = StreamReader::try_new(file, None)
             .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?;
         let mut cursor = Self {
             reader,
@@ -442,7 +436,7 @@ where
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
-        let cursor = RunCursor::open(path, converter, key_indices, batch_size)?;
+        let cursor = RunCursor::open(path, converter, key_indices)?;
         if let Some(key) = cursor.current_key() {
             heap.push(Reverse(HeapItem { key, run_idx }));
         }

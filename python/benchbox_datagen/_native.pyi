@@ -45,6 +45,8 @@ __version__: str
 
 @final
 class TableStream:
+    @property
+    def layout_hash(self) -> str | None: ...
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
 
 @final
@@ -63,6 +65,8 @@ def generate_table(
     parts: int = 1,
     seed: int | None = None,
     options: Options | None = None,
+    *,
+    layout: Layout | None = None,
 ) -> TableStream: ...
 def table_names(benchmark: str) -> list[str]: ...
 def output_contract(benchmark: str) -> str: ...

@@ -267,6 +267,15 @@ fn write_with(
     chunk_rows: Option<u64>,
 ) -> Result<Vec<FileStats>, Error> {
     validate_scale_factor(request.benchmark, &request.options, request.scale_factor)?;
+    if request.format == Format::Tbl
+        && matches!(request.options, GeneratorOptions::CoffeeshopTime(_))
+    {
+        return Err(Error::InvalidOption {
+            benchmark: "coffeeshop",
+            option: "order_time_unit".to_owned(),
+            message: "requires Arrow or Parquet output".to_owned(),
+        });
+    }
     if request.parts < 1 {
         return Err(Error::InvalidParts(request.parts));
     }

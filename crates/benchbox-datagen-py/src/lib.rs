@@ -10,17 +10,18 @@ use std::time::Duration;
 
 use benchbox_datagen_core::{
     Benchmark, ClusteringMethod, ClusteringSpec, ColumnEncoding, Compression, DsqgenQueryRequest,
-    Error, FileStats, GeneratorOptions, LayoutSpec, NullOrder, ObtFormat, OutputRequest,
-    ParquetLayoutOptions, PartitionKey, PartitionTransform, QueryRequest, ReleasedContracts,
-    SkewDistribution, SkewPreset, SortDirection, SortKey, SourceFile, StatisticsLevel,
-    StreamsRequest, TPCDS_OBT, TableLayoutSpec, TableRequest, TemplateSource, TpcdsObtOptions,
-    TpchSkewOptions, TsbsDevopsOptions, VectorSearchOptions, active_locations,
+    Error, FileStats, GeneratorOptions, LayoutSpec, NullOrder, ObtFormat, OrderTimeUnit,
+    OutputRequest, ParquetLayoutOptions, PartitionKey, PartitionTransform, QueryRequest,
+    ReleasedContracts, SkewDistribution, SkewPreset, SortDirection, SortKey, SourceFile,
+    StatisticsLevel, StreamsRequest, TPCDS_OBT, TableLayoutSpec, TableRequest, TemplateSource,
+    TpcdsObtOptions, TpchSkewOptions, TsbsDevopsOptions, VectorSearchOptions, active_locations,
     generate_query as core_generate_query, generate_streams, generate_tpcds_query, key_ranges,
-    output_contract as core_output_contract, output_contract_manifest as core_manifest,
-    output_contracts, part_ranges, record_batches, released_output_contracts as core_released,
-    row_counts_cancellable, source_files_benchmark, table_scales, tpcdi_row_counts,
-    write_benchmark_cancellable, write_parts_cancellable, write_refresh_sets,
-    write_tables_cancellable, write_tpcdi_source_files, write_tpcds_obt_source_files,
+    ordered_record_batches, output_contract as core_output_contract,
+    output_contract_manifest as core_manifest, output_contracts, part_ranges, record_batches,
+    released_output_contracts as core_released, row_counts_cancellable, source_files_benchmark,
+    table_scales, tpcdi_row_counts, write_benchmark_cancellable, write_parts_cancellable,
+    write_refresh_sets, write_tables_cancellable, write_tpcdi_source_files,
+    write_tpcds_obt_source_files,
 };
 use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -232,6 +233,20 @@ fn generator_options(
         return Ok(GeneratorOptions::Default);
     }
     match benchmark.name() {
+        "coffeeshop" => {
+            for (name, _) in &items {
+                if name != "order_time_unit" {
+                    return Err(invalid_option(benchmark, name, "unknown option"));
+                }
+            }
+            let (name, value) = &items[0];
+            let unit = match option_text(benchmark, name, value)?.as_str() {
+                "ms" => OrderTimeUnit::Millisecond,
+                "us" => OrderTimeUnit::Microsecond,
+                _ => return Err(invalid_option(benchmark, name, "expected 'ms' or 'us'")),
+            };
+            Ok(GeneratorOptions::CoffeeshopTime(unit))
+        }
         "tpch_skew" => tpch_skew_options(benchmark, &items).map(GeneratorOptions::TpchSkew),
         "vector_search" => {
             let mut parsed = VectorSearchOptions::default();
@@ -275,6 +290,8 @@ fn generator_options(
 #[pyclass(frozen, module = "benchbox_datagen._native")]
 struct TableStream {
     reader: Py<PyRecordBatchReader>,
+    #[pyo3(get)]
+    layout_hash: Option<String>,
 }
 
 #[pymethods]
@@ -292,7 +309,7 @@ impl TableStream {
 }
 
 #[pyfunction]
-#[pyo3(signature = (benchmark, table, scale_factor, part = 1, parts = 1, seed = None, options = None))]
+#[pyo3(signature = (benchmark, table, scale_factor, part = 1, parts = 1, seed = None, options = None, *, layout = None))]
 #[allow(clippy::too_many_arguments)]
 fn generate_table(
     py: Python<'_>,
@@ -303,6 +320,7 @@ fn generate_table(
     parts: i32,
     seed: Option<&Bound<'_, PyAny>>,
     options: Option<&Bound<'_, PyDict>>,
+    layout: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<TableStream> {
     let seed = seed_value(seed)?;
     let benchmark = benchmark.parse::<Benchmark>().map_err(value_error)?;
@@ -315,9 +333,16 @@ fn generate_table(
         seed,
         options: generator_options(benchmark, options)?,
     };
-    let reader = PyRecordBatchReader::new(record_batches(&request).map_err(value_error)?);
+    let layout = parse_layout(layout)?;
+    let (reader, layout_hash) = if layout.tables.is_empty() {
+        (record_batches(&request).map_err(value_error)?, None)
+    } else {
+        let (reader, hash) = ordered_record_batches(request, &layout).map_err(value_error)?;
+        (reader, Some(hash))
+    };
     Ok(TableStream {
-        reader: Py::new(py, reader)?,
+        reader: Py::new(py, PyRecordBatchReader::new(reader))?,
+        layout_hash,
     })
 }
 

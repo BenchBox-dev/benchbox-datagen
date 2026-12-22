@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-arrow.workspace = true
+arrow = { workspace = true, features = ["ipc"] }
 parquet.workspace = true
 benchbox-datagen-writers.workspace = true
 itoa.workspace = true

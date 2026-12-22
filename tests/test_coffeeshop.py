@@ -1,11 +1,16 @@
 import json
+from datetime import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 import benchbox_datagen
+
+if TYPE_CHECKING:
+    from benchbox_datagen._native import Layout
 
 DATA = Path(__file__).parent / "data"
 TABLES = ["dim_locations", "dim_products", "order_lines"]
@@ -32,6 +37,34 @@ def test_stream_and_parquet_schemas_equal_the_benchbox_converter_schemas(tmp_pat
     for stat in benchbox_datagen.write_tables("coffeeshop", 0.01, tmp_path, format="parquet"):
         schema = pq.read_schema(stat.path)
         assert [[f.name, str(f.type), f.nullable] for f in schema] == expected[stat.table]
+
+
+@pytest.mark.parametrize(("unit", "dtype"), [("ms", pa.time32("ms")), ("us", pa.time64("us"))])
+def test_native_order_time_stream_and_parquet_match_plain_clock_values(tmp_path, unit, dtype):
+    args = ("coffeeshop", "order_lines", 0.001)
+    plain = pa.RecordBatchReader.from_stream(benchbox_datagen.generate_table(*args)).read_all()
+    options = {"order_time_unit": unit}
+    layout: Layout = {"order_lines": {"sort": ["order_time", "order_id"]}}
+    stream = benchbox_datagen.generate_table(*args, options=options, layout=layout)
+    actual = pa.RecordBatchReader.from_stream(stream).read_all()
+    times = pa.array([time.fromisoformat(t) for t in plain["order_time"].to_pylist()], type=dtype)
+    expected = plain.set_column(plain.schema.get_field_index("order_time"), "order_time", times)
+    expected = expected.sort_by([("order_time", "ascending"), ("order_id", "ascending")])
+    assert actual.equals(expected)
+    (stat,) = benchbox_datagen.write_tables(
+        "coffeeshop", 0.001, tmp_path, tables=["order_lines"], options=options, layout=layout
+    )
+    assert stat.layout_hash == stream.layout_hash
+    assert pq.read_table(stat.path).equals(expected)
+
+
+@pytest.mark.parametrize(("unit", "fmt"), [("ns", "parquet"), ("us", "tbl")])
+def test_invalid_time_requests_fail_before_creation(tmp_path, unit, fmt):
+    with pytest.raises(ValueError, match="order_time_unit"):
+        benchbox_datagen.write_tables(
+            "coffeeshop", 0.001, tmp_path / "out", format=fmt, options={"order_time_unit": unit}
+        )
+    assert not (tmp_path / "out").exists()
 
 
 def test_key_ranges_bound_every_foreign_key():

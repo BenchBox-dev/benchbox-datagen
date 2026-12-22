@@ -35,6 +35,39 @@ the affected goldens and follow the [output contract release rules](validation-a
   standalone files; read them in part order to recover the original row
   sequence. Small dimension tables (`ssb.date`) are never split.
 
+## Ordered Arrow streams
+
+`generate_table` accepts a keyword-only `layout` with one table entry, using
+the same sort and clustering keys as `write_tables`. A `partition_by` key
+orders the stream by partition first and keeps the columns. The consuming
+writer owns the partition spec. Independent parts, Hive directories and
+Parquet writer settings are not stream options.
+
+```python
+import pyarrow as pa
+import benchbox_datagen as bd
+
+stream = bd.generate_table(
+    "coffeeshop", "order_lines", 0.01,
+    options={"order_time_unit": "us"},
+    layout={"order_lines": {"sort": ["order_date", "order_time"]}},
+)
+with pa.RecordBatchReader.from_stream(stream) as reader:
+    for batch in reader:
+        print(batch.num_rows)
+```
+
+Use `stream.layout_hash` for the normalized ordering identity (`None` for
+plain streams). Include the generator options separately in cache keys.
+The Rust sorter uses bounded runs, spilling Arrow IPC batches to the system
+temporary directory when necessary. It hands each output batch directly to
+the reader and stops when the reader is released. No output files are needed.
+
+CoffeeShop defaults to `HH:MM:SS` text. For Arrow streams and Parquet files,
+`options={"order_time_unit": "ms"}` generates `time32[ms]` directly.
+Use `"us"` for `time64[us]` when writing Iceberg. The option does not apply
+to delimited files. Delta Lake does not support time-of-day columns.
+
 ## Text output
 
 One text form per Arrow type, shared by every synthetic
