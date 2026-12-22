@@ -84,6 +84,11 @@ python3 tools/third_party_licenses.py --check
 For the patch check, use an environment with the built wheel installed and run
 the [release guards](releasing.md).
 
+A pull request that changes only `contracts/output_contracts.txt` or
+`tests/data/released_output_contracts.json` gets no AI review
+(`.github/inert-paths.txt`): the first three checks above, which CI requires,
+prove those generated files. Any other change in the same pull request is reviewed.
+
 ## Synthetic acceptance
 
 Follow the [addition checklist](adding-a-generator.md#adding-a-synthetic-generator)

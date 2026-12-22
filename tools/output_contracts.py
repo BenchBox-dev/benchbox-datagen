@@ -349,7 +349,12 @@ def main() -> int:
             print(f"the recorded manifests of {version} differ from those in the latest tag; released manifests are append-only", file=sys.stderr)
         return 1 if changed else 0
     if args.check_released:
-        stale = [version for version, manifests in released().items() if entries_at_tag(f"v{version}") != manifests]
+        document = released()
+        # Parsing keeps only the last of two equal keys, so compare the text as well as the values.
+        if RELEASED.read_text(encoding="utf-8") != released_text(document):
+            print(f"{RELEASED.name} is not in the form this tool writes; run tools/output_contracts.py --released", file=sys.stderr)
+            return 1
+        stale = [version for version, manifests in document.items() if entries_at_tag(f"v{version}") != manifests]
         for version in stale:
             print(f"the recorded manifest of {version} differs from the one recomputed at v{version}; run tools/output_contracts.py --released", file=sys.stderr)
         return 1 if stale else 0

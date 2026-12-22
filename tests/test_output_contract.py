@@ -279,6 +279,19 @@ def history(tmp_path, monkeypatch):
     return check, document, base
 
 
+def test_released_check_rejects_a_shadowed_duplicate_version(history, monkeypatch, capsys):
+    _, document, _ = history
+    text = output_contracts.released_text(document)
+    monkeypatch.setattr(output_contracts, "entries_at_tag", lambda tag: document[tag.removeprefix("v")])
+    monkeypatch.setattr(sys, "argv", ["output_contracts.py", "--check-released"])
+    output_contracts.RELEASED.write_text(text, encoding="utf-8", newline="\n")
+    assert output_contracts.main() == 0
+    output_contracts.RELEASED.write_text(text.replace("{\n", '{\n "0.1.0": {},\n', 1), encoding="utf-8", newline="\n")
+    assert output_contracts.released() == document
+    assert output_contracts.main() == 1
+    assert "not in the form" in capsys.readouterr().err
+
+
 def test_pull_request_base_rejects_a_removed_untagged_version(history, capsys):
     check, document, base = history
     candidate = {"0.1.0": document["0.1.0"]}
