@@ -264,10 +264,15 @@
       "title": "Verify hosted review policy and genuine verdict on library releases"
     },
     "theseus-lock-0-3-10-20261222": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-23T17:33:17Z",
+        "generation": "ad0eeb5989354f93b8bcbe3a6a62fb8a",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Move the Theseus lock from 0.3.9 to 0.3.10"
     },
     "theseus-lock-0-3-7-20261211": {
