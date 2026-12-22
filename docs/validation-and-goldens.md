@@ -98,6 +98,9 @@ then `report --dir <evidence> --out <report.md>`. Name the other report inputs
 `legacy_<scale>.json`, `library_<scale>.json`, and `compare_<scale>.json`, using
 the scale without a redundant `.0` (for example, `compare_1.json`).
 Supply the benchmark name before each subcommand.
+For typed CoffeeShop output, pass the same `--options '{"order_time_unit":"us"}'`
+(or `"ms"`) to `library` and `verify`. Regenerate old CoffeeShop evidence that
+lacks a clock representation before combining reports.
 
 `tools/synthetic_acceptance.py ssb ...` (config in `tools/synthetic_configs/ssb.py`)
 produces the legacy-versus-library comparison,

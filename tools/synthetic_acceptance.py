@@ -276,6 +276,10 @@ def library_write(scale_factor: float, seed: int, directory: Path, options: dict
     benchbox_datagen.write_tables(CONFIG.name, scale_factor, directory, format="parquet", seed=seed, options=options)
 
 
+def clock_representation(options: dict | None) -> str:
+    return {None: "text", "ms": "time32[ms]", "us": "time64[us]"}[(options or {}).get("order_time_unit")]
+
+
 def clock_metadata(*artifacts: dict | None) -> dict[str, str]:
     if CONFIG.name != "coffeeshop":
         return {}
@@ -312,7 +316,7 @@ def cmd_library(args: argparse.Namespace) -> None:
     if CONFIG.name == "coffeeshop":
         if not runs:
             raise ValueError("no CoffeeShop clock column was validated")
-        report["order_time"] = {None: "text", "ms": "time32[ms]", "us": "time64[us]"}[(options or {}).get("order_time_unit")]
+        report["order_time"] = clock_representation(options)
     Path(args.out).write_text(json.dumps(report))
     print(f"library sf={args.scale} seeds={args.seeds} -> {args.out}")
 
@@ -803,9 +807,9 @@ def orphan_count(con: duckdb.DuckDBPyConnection, child: str, child_col: str, par
     ).fetchone()[0]
 
 
-def verify_tables(scale_factor: float, directory: Path) -> dict:
+def verify_tables(scale_factor: float, directory: Path, options: dict | None = None) -> dict:
     con = duckdb.connect()
-    sources = parquet_sources(directory)
+    sources = parquet_sources(directory, options)
     result: dict = {"rows": {}, "orphans": {}, "duplicates": {}}
     expected = CONFIG.expected_rows(scale_factor)
     for table in tables():
@@ -859,13 +863,14 @@ def cmd_verify(args: argparse.Namespace) -> None:
     workdir.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix=f"verify-{args.scale}-", dir=workdir))
     try:
+        options = parse_options(args.options)
         started = time.monotonic()
-        library_write(args.scale, args.seed, out)
+        library_write(args.scale, args.seed, out, options)
         generate_seconds = time.monotonic() - started
         report = {"scale": args.scale, "seed": args.seed, "generate_seconds": generate_seconds}
-        report.update(verify_tables(args.scale, out))
+        report.update(verify_tables(args.scale, out, options))
         if CONFIG.name == "coffeeshop":
-            report["order_time"] = "text"
+            report["order_time"] = clock_representation(options)
         report["queries"] = run_queries(out, args.scale)
         Path(args.out).write_text(json.dumps(report, indent=1))
         failed = (
@@ -1029,6 +1034,7 @@ def main() -> None:
     command.add_argument("--out", required=True)
     command.set_defaults(handler=cmd_selfcheck)
     command = sub.add_parser("verify")
+    command.add_argument("--options", help="JSON generator options matching the library evidence")
     command.add_argument("--scale", type=float, required=True)
     command.add_argument("--seed", type=int, default=None)
     command.add_argument("--workdir", required=True)

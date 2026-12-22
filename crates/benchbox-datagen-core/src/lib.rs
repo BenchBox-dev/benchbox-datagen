@@ -60,7 +60,7 @@ pub use output_contract::{
 pub use qgen::{GeneratedQuery, QgenError, QueryRequest, generate_query};
 pub use query_draws::{nyctaxi_query_draw, tsbs_query_draw};
 pub use query_order::tpcds_query_order;
-pub use stream::ordered_record_batches;
+pub use stream::{OrderedReader, ordered_record_batches};
 pub use synthetic::{
     SkewDistribution, SkewPreset, SyntheticId, TpchSkewOptions, TsbsDevopsOptions,
     VectorSearchOptions, vector_search_vectors,

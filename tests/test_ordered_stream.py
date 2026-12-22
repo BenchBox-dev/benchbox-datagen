@@ -66,66 +66,59 @@ def interrupt():
                 stream.cancel()
             return
 
-with pa.RecordBatchReader.from_stream(stream) as reader:
-    thread = threading.Thread(target=interrupt)
-    thread.start()
-    try:
+thread = threading.Thread(target=interrupt)
+thread.start()
+try:
+    with pa.RecordBatchReader.from_stream(stream) as reader:
         reader.read_next_batch()
-    except (pa.ArrowException, OSError) as exc:
-        assert "cancelled" in str(exc), exc
-    else:
-        raise AssertionError("sort did not stop before the first batch")
-    finally:
-        done.set()
-        thread.join()
-    assert saw_spill.is_set()
-    assert not list(root.glob(".benchbox-sort-*"))
+except KeyboardInterrupt:
+    assert sys.argv[2] == "True"
+except (pa.ArrowException, OSError) as exc:
+    assert sys.argv[2] == "False" and "cancelled" in str(exc), exc
+else:
+    raise AssertionError("sort did not stop before the first batch")
+finally:
+    done.set()
+    thread.join()
+assert saw_spill.is_set()
+assert not list(root.glob(".benchbox-sort-*"))
 
 """
     env = dict(os.environ, TMPDIR=str(tmp_path), TMP=str(tmp_path), TEMP=str(tmp_path))
     subprocess.run([sys.executable, "-c", script, str(tmp_path), str(signal_mode)], env=env, check=True, timeout=45)
 
 
-def test_reader_with_gil_held_allows_cancel_during_first_read(tmp_path):
+def test_non_creator_python_thread_allows_cancel_during_export(tmp_path):
     code = """
-import ctypes
-import threading
-import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
+import time
+import pyarrow as pa
 import benchbox_datagen as bd
-
-class Stream(ctypes.Structure):
-    _fields_ = [(name, ctypes.c_void_p) for name in ("schema", "next", "error", "release", "data")]
 
 root = Path(sys.argv[1])
 source = bd.generate_table("coffeeshop", "order_lines", 1, layout={"order_lines": {"sort": ["quantity"]}})
-capsule = source.__arrow_c_stream__()
-pointer = ctypes.pythonapi.PyCapsule_GetPointer
-pointer.restype = ctypes.POINTER(Stream)
-pointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
-reader = pointer(capsule, b"arrow_array_stream")
-saw_spill = threading.Event()
-done = threading.Event()
 
-def stop():
-    while not done.wait(0.01):
-        if any(root.glob(".benchbox-sort-*/*.arrow")):
-            saw_spill.set()
-            source.cancel()
-            return
+def consume():
+    with pa.RecordBatchReader.from_stream(source) as reader:
+        reader.read_next_batch()
 
-worker = threading.Thread(target=stop)
-worker.start()
-try:
-    get_next = ctypes.PYFUNCTYPE(ctypes.c_int, ctypes.POINTER(Stream), ctypes.c_void_p)(reader.contents.next)
-    output = (ctypes.c_uint64 * 10)()
-    assert get_next(reader, output) != 0
-    assert saw_spill.is_set()
+with ThreadPoolExecutor(1) as pool:
+    result = pool.submit(consume)
+    deadline = time.monotonic() + 30
+    while not any(root.glob(".benchbox-sort-*/*.arrow")):
+        if result.done() or time.monotonic() > deadline:
+            raise AssertionError("did not observe active spill")
+        time.sleep(0.01)
+    source.cancel()
+    try:
+        result.result(timeout=10)
+    except (pa.ArrowException, OSError) as exc:
+        assert "cancelled" in str(exc), exc
+    else:
+        raise AssertionError("expected worker cancellation")
     assert not list(root.glob(".benchbox-sort-*"))
-finally:
-    done.set()
-    worker.join()
 """
     env = dict(os.environ, TMPDIR=str(tmp_path), TMP=str(tmp_path), TEMP=str(tmp_path))
     subprocess.run([sys.executable, "-c", code, str(tmp_path)], env=env, check=True, timeout=45)
@@ -146,9 +139,10 @@ def test_external_sort_uses_only_ipc_runs_and_releases_them(tmp_path, monkeypatc
     args = ("coffeeshop", "order_lines", 0.01)
     options = {"order_time_unit": "us"}
     layout = {"order_lines": {"sort": ["order_time"]}}
-    with _reader(*args, layout=layout, options=options) as reader:
+    source = bd.generate_table(*args, layout=layout, options=options)
+    assert not list(tmp_path.iterdir())
+    with pa.RecordBatchReader.from_stream(source) as reader:
         assert reader.schema.field("order_time").type == pa.time64("us")
-        assert not list(tmp_path.iterdir())
         first = reader.read_next_batch()
         scratch = [p for p in tmp_path.rglob("*") if p.is_file()]
         assert scratch

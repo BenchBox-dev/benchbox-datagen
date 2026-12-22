@@ -110,6 +110,24 @@ def test_coffeeshop_native_time_preserves_text_statistics(tmp_path, monkeypatch,
         assert stats({"order_time_unit": unit}, tmp_path / "typed") == plain
 
 
+@pytest.mark.parametrize("unit", ["ms", "us"])
+def test_typed_library_and_verification_report_agree(tmp_path, monkeypatch, unit):
+    pytest.importorskip("datafusion")
+    monkeypatch.delenv("SYNTHETIC_ACCEPT_WRITER", raising=False)
+    config = acceptance.synthetic_configs.load("coffeeshop")
+    monkeypatch.setattr(acceptance, "CONFIG", dataclasses.replace(config, queries=lambda: {"clock": "SELECT order_time FROM order_lines LIMIT 1"}))
+    args = argparse.Namespace(workdir=tmp_path, seed=42, seeds=[42], scale=0.001, options=json.dumps({"order_time_unit": unit}), queries_only=False, out=tmp_path / "library.json")
+    acceptance.cmd_library(args)
+    library = json.loads(args.out.read_text())
+    args.out = tmp_path / "verify.json"
+    with pytest.raises(SystemExit) as exit_status:
+        acceptance.cmd_verify(args)
+    assert exit_status.value.code == 0
+    verified = json.loads(args.out.read_text())
+    assert verified["queries"]["clock"]["values_agree"]
+    assert acceptance.clock_metadata(library, verified)["order_time"] == {"ms": "time32[ms]", "us": "time64[us]"}[unit]
+
+
 @pytest.mark.parametrize("queries_only", [False, True])
 def test_coffeeshop_library_queries_see_native_time(tmp_path, monkeypatch, queries_only):
     monkeypatch.delenv("SYNTHETIC_ACCEPT_WRITER", raising=False)

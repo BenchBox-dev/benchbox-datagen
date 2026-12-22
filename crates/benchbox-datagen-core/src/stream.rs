@@ -15,30 +15,11 @@ use crate::{
     record_batches, validate_layout, validated_table,
 };
 
-pub type InterruptibleWait = fn(&mut (dyn FnMut() + Send)) -> bool;
-
-struct OriginWait {
-    thread: thread::ThreadId,
-    interruptible: InterruptibleWait,
-}
-
-impl OriginWait {
-    fn run(&self, wait: &mut (dyn FnMut() + Send)) -> bool {
-        if thread::current().id() == self.thread {
-            (self.interruptible)(wait)
-        } else {
-            wait();
-            false
-        }
-    }
-}
-
 pub fn ordered_record_batches(
     request: TableRequest,
     layout: &LayoutSpec,
     cancel: Arc<AtomicBool>,
-    interrupted: InterruptibleWait,
-) -> Result<(BatchReader, String), Error> {
+) -> Result<(OrderedReader, String), Error> {
     let (table, seed) = validated_table(&request)?;
     if request.parts != 1 {
         return Err(Error::InvalidLayout(
@@ -60,10 +41,6 @@ pub fn ordered_record_batches(
             "hive_partitioning and parquet options require file output".to_owned(),
         ));
     }
-    let interrupted = OriginWait {
-        thread: thread::current().id(),
-        interruptible: interrupted,
-    };
     let schema = generate::schema(request.benchmark, table, &request.options);
     if !spec.partition_by.is_empty() {
         hive::validate_partition_keys(table, &schema, &spec.partition_by, None)?;
@@ -76,45 +53,37 @@ pub fn ordered_record_batches(
                 "bucket partition ordering requires a destination-specific hash; Hive and Iceberg buckets differ".to_owned()
             ));
         }
-    } else if is_generation_order(request.benchmark, table, &spec.sort) {
-        let mut plain = record_batches(&request)?;
-        let mut finished = false;
-        let batches = std::iter::from_fn(move || {
-            if finished {
-                return None;
-            }
-            let mut result = None;
-            if cancel.load(Ordering::Relaxed)
-                || interrupted.run(&mut || result = plain.next())
-                || cancel.load(Ordering::Relaxed)
-            {
-                finished = true;
-                return Some(Err(ArrowError::ExternalError(Box::new(Error::Cancelled))));
-            }
-            result
-        });
-        let reader = arrow::record_batch::RecordBatchIterator::new(batches, schema);
-        return Ok((Box::new(reader), spec.hash));
     }
     let hash = spec.hash.clone();
-    let reader = OrderedReader {
-        schema,
-        plan: Some((request, seed, spec)),
-        shutdown: Arc::new(AtomicBool::new(false)),
-        cancel,
-        interrupted,
-        batches: None,
-        worker: None,
+    let (plain, plan) = if spec.partition_by.is_empty()
+        && is_generation_order(request.benchmark, table, &spec.sort)
+    {
+        (Some(record_batches(&request)?), None)
+    } else {
+        (None, Some((request, seed, spec)))
     };
-    Ok((Box::new(reader), hash))
+    Ok((
+        OrderedReader {
+            schema,
+            plain,
+            plan,
+            shutdown: Arc::new(AtomicBool::new(false)),
+            cancel,
+            batches: None,
+            worker: None,
+            first: None,
+        },
+        hash,
+    ))
 }
 
-struct OrderedReader {
+pub struct OrderedReader {
     schema: SchemaRef,
+    plain: Option<BatchReader>,
     plan: Option<(TableRequest, u64, NormalizedTableLayout)>,
     shutdown: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
-    interrupted: OriginWait,
+    first: Option<Result<RecordBatch, ArrowError>>,
     batches: Option<Receiver<RecordBatch>>,
     worker: Option<JoinHandle<Result<u64, Error>>>,
 }
@@ -129,6 +98,38 @@ impl Iterator for OrderedReader {
     type Item = Result<RecordBatch, ArrowError>;
 
     fn next(&mut self) -> Option<Self::Item> {
+        if let Some(first) = self.first.take() {
+            if self.cancel.load(Ordering::Relaxed) {
+                self.stop();
+                return Some(Err(ArrowError::ExternalError(Box::new(Error::Cancelled))));
+            }
+            return Some(first);
+        }
+        if let Some(plain) = self.plain.as_mut() {
+            if self.cancel.load(Ordering::Relaxed) {
+                self.plain = None;
+                return Some(Err(ArrowError::ExternalError(Box::new(Error::Cancelled))));
+            }
+            return plain.next();
+        }
+        self.receive(|wait| {
+            wait();
+            false
+        })
+    }
+}
+
+impl OrderedReader {
+    pub fn prepare(&mut self, wait: impl FnMut(&mut (dyn FnMut() + Send)) -> bool) {
+        if self.plan.is_some() {
+            self.first = self.receive(wait);
+        }
+    }
+
+    fn receive(
+        &mut self,
+        mut interrupted: impl FnMut(&mut (dyn FnMut() + Send)) -> bool,
+    ) -> Option<Result<RecordBatch, ArrowError>> {
         if let Some((request, seed, layout)) = self.plan.take() {
             if self.cancel.load(Ordering::Relaxed) {
                 return Some(Err(ArrowError::ExternalError(Box::new(Error::Cancelled))));
@@ -174,10 +175,7 @@ impl Iterator for OrderedReader {
             let mut result = Err(RecvTimeoutError::Timeout);
             let slot = &mut result;
             let reader = &mut *batches;
-            if self
-                .interrupted
-                .run(&mut move || *slot = reader.recv_timeout(Duration::from_millis(25)))
-            {
+            if interrupted(&mut move || *slot = reader.recv_timeout(Duration::from_millis(25))) {
                 self.shutdown.store(true, Ordering::Relaxed);
                 break;
             }
@@ -201,15 +199,19 @@ impl Iterator for OrderedReader {
             ))),
         }
     }
-}
 
-impl Drop for OrderedReader {
-    fn drop(&mut self) {
+    fn stop(&mut self) {
         self.shutdown.store(true, Ordering::Relaxed);
         self.batches = None;
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+    }
+}
+
+impl Drop for OrderedReader {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 
@@ -229,7 +231,7 @@ mod tests {
                     ..Default::default()
                 },
             );
-            let (reader, _) = ordered_record_batches(
+            let (mut reader, _) = ordered_record_batches(
                 TableRequest {
                     benchmark: Benchmark::Tpch,
                     table: "orders".to_owned(),
@@ -241,9 +243,14 @@ mod tests {
                 },
                 &layout,
                 Arc::new(AtomicBool::new(false)),
-                |_| panic!("attached on a foreign thread"),
             )
             .unwrap();
+            let origin = thread::current().id();
+            reader.prepare(|wait| {
+                assert_eq!(thread::current().id(), origin);
+                wait();
+                false
+            });
             let rows = thread::spawn(move || reader.map(|b| b.unwrap().num_rows()).sum::<usize>())
                 .join()
                 .unwrap();
@@ -275,10 +282,6 @@ mod tests {
                 },
                 &layout,
                 cancel.clone(),
-                |wait| {
-                    wait();
-                    false
-                },
             )
             .unwrap()
             .0

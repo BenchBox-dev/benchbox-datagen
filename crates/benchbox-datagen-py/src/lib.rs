@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -289,10 +289,15 @@ fn generator_options(
 
 #[pyclass(frozen, module = "benchbox_datagen._native")]
 struct TableStream {
-    reader: Py<PyRecordBatchReader>,
+    reader: Mutex<Option<PendingReader>>,
     cancel: Option<Arc<AtomicBool>>,
     #[pyo3(get)]
     layout_hash: Option<String>,
+}
+
+enum PendingReader {
+    Plain(benchbox_datagen_core::BatchReader),
+    Ordered(Box<benchbox_datagen_core::OrderedReader>),
 }
 
 #[pymethods]
@@ -309,7 +314,28 @@ impl TableStream {
         py: Python<'py>,
         requested_schema: Option<Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.reader
+        let pending = self
+            .reader
+            .lock()
+            .unwrap()
+            .take()
+            .ok_or_else(|| PyRuntimeError::new_err("stream has already been exported"))?;
+        let reader: benchbox_datagen_core::BatchReader = match pending {
+            PendingReader::Plain(reader) => reader,
+            PendingReader::Ordered(mut reader) => {
+                let mut signal = None;
+                reader.prepare(|wait| {
+                    py.detach(wait);
+                    signal = py.check_signals().err();
+                    signal.is_some()
+                });
+                if let Some(error) = signal {
+                    return Err(error);
+                }
+                reader
+            }
+        };
+        Py::new(py, PyRecordBatchReader::new(reader))?
             .bind(py)
             .call_method1("__arrow_c_stream__", (requested_schema,))
     }
@@ -319,7 +345,6 @@ impl TableStream {
 #[pyo3(signature = (benchmark, table, scale_factor, part = 1, parts = 1, seed = None, options = None, *, layout = None))]
 #[allow(clippy::too_many_arguments)]
 fn generate_table(
-    py: Python<'_>,
     benchmark: &str,
     table: &str,
     scale_factor: f64,
@@ -342,21 +367,23 @@ fn generate_table(
     };
     let layout = parse_layout(layout)?;
     let (reader, layout_hash, cancel) = if layout.tables.is_empty() {
-        (record_batches(&request).map_err(value_error)?, None, None)
+        (
+            PendingReader::Plain(record_batches(&request).map_err(value_error)?),
+            None,
+            None,
+        )
     } else {
         let cancel = Arc::new(AtomicBool::new(false));
-        let (reader, hash) = ordered_record_batches(request, &layout, cancel.clone(), |wait| {
-            Python::try_attach(|py| {
-                py.detach(wait);
-                py.check_signals().is_err()
-            })
-            .unwrap_or(true)
-        })
-        .map_err(value_error)?;
-        (reader, Some(hash), Some(cancel))
+        let (reader, hash) =
+            ordered_record_batches(request, &layout, cancel.clone()).map_err(value_error)?;
+        (
+            PendingReader::Ordered(Box::new(reader)),
+            Some(hash),
+            Some(cancel),
+        )
     };
     Ok(TableStream {
-        reader: Py::new(py, PyRecordBatchReader::new(reader))?,
+        reader: Mutex::new(Some(reader)),
         layout_hash,
         cancel,
     })
