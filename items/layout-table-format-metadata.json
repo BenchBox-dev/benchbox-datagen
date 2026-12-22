@@ -143,6 +143,17 @@
       "op": "take",
       "op_id": "ba33b65ea3964864bb471fc48d7cdc70",
       "session_id": "25dfade9f1d04c11b5afcb4fa4a1df37"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-22T14:17:00Z",
+      "client": "omp-coding-agent",
+      "displaced": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac",
+      "generation": "88e9cc9f618b4365a5677e989ec06474",
+      "op": "takeover",
+      "op_id": "4de2a4719e5944ca9bdeed0de659693e",
+      "reason": "Owner requested resume after runtime restart. Previous MCP and eval sessions are gone. Continue the approved release-only macOS change on PR #107.",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
     }
   ]
 }
