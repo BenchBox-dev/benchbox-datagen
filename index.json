@@ -96,11 +96,12 @@
     "layout-table-format-metadata": {
       "claim": null,
       "needs": [
-        "layout-hive-partitioning"
+        "layout-hive-partitioning",
+        "native-parquet-file-receipts"
       ],
-      "priority": "low",
-      "status": "blocked",
-      "title": "Emit Delta Lake and Iceberg table metadata over generated Parquet"
+      "priority": "high",
+      "status": "open",
+      "title": "Commit local Delta and Iceberg v2 tables from Rust Parquet receipts"
     },
     "layout-zorder-hilbert-clustering": {
       "claim": null,
