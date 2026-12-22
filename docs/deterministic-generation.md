@@ -75,6 +75,27 @@ CoffeeShop defaults to `HH:MM:SS` text. For Arrow streams and Parquet files,
 Use `"us"` for `time64[us]` when writing Iceberg. The option does not apply
 to delimited files. Delta Lake does not support time-of-day columns.
 
+## Staging native table files
+
+`stage_table("tpch", "orders", 0.01, root, format="iceberg", parts=3)`
+writes immutable Parquet files in a unique subdirectory of a local table
+root. It returns a JSON receipt, not a published table. The root must be new,
+empty or already owned by this writer. Do not share it with an external writer.
+Keep the receipt and its directory together and do not move a published table.
+
+The receipt identifies the source, physical format, writer, schema and layout.
+Each file entry carries its ordinal, partition tuple, size, SHA-256, row count
+and metrics captured while writing. Independent workers specify `part=K`
+with the same `parts=N` for unorganized input. Whole tables belong to the
+first worker. Only an empty receipt is emitted for their other workers.
+With a sort, clustering or a partition transform, use one coordinated call.
+Each partition splits after at most `ceil(total_rows / parts)` rows.
+
+`format="delta"` omits identity partition keys from the files and records
+their values. `format="iceberg"` keeps source columns, assigns field IDs and
+uses Iceberg transforms, including Murmur3 buckets. These are table layouts,
+not Hive directories. Do not pass `hive_partitioning` or projection overrides.
+
 ## Text output
 
 One text form per Arrow type, shared by every synthetic

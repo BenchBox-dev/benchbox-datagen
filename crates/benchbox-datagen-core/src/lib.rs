@@ -9,6 +9,8 @@ mod layout;
 mod options;
 mod output;
 mod output_contract;
+mod partition;
+mod physical;
 mod pipeline;
 mod qgen;
 mod query_draws;
@@ -16,6 +18,7 @@ mod query_order;
 mod refresh;
 mod schema;
 mod sort;
+mod stage;
 mod stream;
 mod synthetic;
 mod tpcdi;
@@ -60,6 +63,7 @@ pub use output_contract::{
 pub use qgen::{GeneratedQuery, QgenError, QueryRequest, generate_query};
 pub use query_draws::{nyctaxi_query_draw, tsbs_query_draw};
 pub use query_order::tpcds_query_order;
+pub use stage::{TableFormat, stage_table};
 pub use stream::{OrderedReader, ordered_record_batches};
 pub use synthetic::{
     SkewDistribution, SkewPreset, SyntheticId, TpchSkewOptions, TsbsDevopsOptions,

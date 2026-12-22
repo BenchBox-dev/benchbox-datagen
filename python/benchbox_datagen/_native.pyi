@@ -91,6 +91,21 @@ def key_ranges(
 def part_ranges(
     benchmark: str, scale_factor: float, parts: int, options: Options | None = None
 ) -> dict[str, list[tuple[int, int]]]: ...
+def stage_table(
+    benchmark: str,
+    table: str,
+    scale_factor: float,
+    output_dir: str | PathLike[str],
+    *,
+    format: Literal["delta", "iceberg"],
+    compression: str | Compression | None = None,
+    threads: int | None = None,
+    parts: int = 1,
+    part: int | None = None,
+    seed: int | None = None,
+    options: Options | None = None,
+    layout: Layout | None = None,
+) -> str: ...
 def write_tables(
     benchmark: str,
     scale_factor: float,

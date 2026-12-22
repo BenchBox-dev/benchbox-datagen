@@ -6,6 +6,14 @@ use benchbox_datagen_writers::SortingColumn;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
+pub(crate) fn digest(bytes: &[u8]) -> String {
+    let mut hash = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        write!(hash, "{byte:02x}").expect("writing to a string cannot fail");
+    }
+    hash
+}
+
 use crate::{Benchmark, Error, Format, GeneratorOptions, generate};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -253,14 +261,17 @@ pub struct ParquetLayoutOptions {
 }
 
 impl ParquetLayoutOptions {
+    pub(crate) fn has_unimplemented_options(&self) -> bool {
+        self.data_page_size_bytes.is_some()
+            || self.statistics.is_some()
+            || self.page_index.is_some()
+            || !self.bloom_filters.is_empty()
+            || !self.column_encodings.is_empty()
+            || !self.dictionary_columns.is_empty()
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.row_group_rows.is_none()
-            && self.data_page_size_bytes.is_none()
-            && self.statistics.is_none()
-            && self.page_index.is_none()
-            && self.bloom_filters.is_empty()
-            && self.column_encodings.is_empty()
-            && self.dictionary_columns.is_empty()
+        self.row_group_rows.is_none() && !self.has_unimplemented_options()
     }
 }
 
@@ -659,10 +670,7 @@ fn normalize_table_layout(
 
     let spec_json = serde_json::to_string(&Value::Object(root))
         .expect("serializing canonical JSON map cannot fail");
-    let mut hash = String::with_capacity(64);
-    for byte in Sha256::digest(spec_json.as_bytes()) {
-        write!(hash, "{byte:02x}").expect("writing to a string cannot fail");
-    }
+    let hash = digest(spec_json.as_bytes());
 
     Ok(NormalizedTableLayout {
         table,
