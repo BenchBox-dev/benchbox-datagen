@@ -127,18 +127,13 @@
       "title": "Land native typed CoffeeShop time and bounded ordered Arrow streaming"
     },
     "native-parquet-file-receipts": {
-      "claim": {
-        "expires_at": "2026-12-23T08:27:07Z",
-        "generation": "2b30f0c98ee24b969003bdcc1d767775",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:074480e4c542b012caeaf9ac"
-      },
+      "claim": null,
       "needs": [
         "native-ordered-stream-and-time",
         "layout-hive-partitioning"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Capture native Parquet write receipts and format-specific physical schemas"
     },
     "omp-pin-19-4-8-20261211": {
