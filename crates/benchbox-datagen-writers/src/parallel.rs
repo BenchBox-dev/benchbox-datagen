@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
@@ -73,6 +74,16 @@ fn stopped() -> Error {
     Error::Io(io::Error::other("Parquet encoder thread stopped"))
 }
 
+/// Tells the encoders to skip work that is still queued once its writer is gone.
+#[derive(Default)]
+struct Abandoned(Arc<AtomicBool>);
+
+impl Drop for Abandoned {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 type EncodedColumn = Result<Vec<ArrowColumnChunk>, Error>;
 
 fn encode_column(
@@ -80,8 +91,12 @@ fn encode_column(
     column: usize,
     mut writers: Vec<ArrowColumnWriter>,
     batches: &[RecordBatch],
+    abandoned: &AtomicBool,
 ) -> EncodedColumn {
     for batch in batches {
+        if abandoned.load(Ordering::Relaxed) {
+            return Err(stopped());
+        }
         let leaves = compute_leaves(schema.field(column), batch.column(column))?;
         for (writer, leaf) in writers.iter_mut().zip(leaves) {
             writer.write(&leaf)?;
@@ -102,6 +117,7 @@ pub struct ParallelParquetWriter<W: Write + Send> {
     encoders: Arc<EncoderThreads>,
     queued: VecDeque<(Vec<mpsc::Receiver<EncodedColumn>>, usize)>,
     queued_bytes: usize,
+    abandoned: Abandoned,
     groups: usize,
     pending: Vec<RecordBatch>,
     pending_rows: usize,
@@ -133,6 +149,7 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
             encoders,
             queued: VecDeque::new(),
             queued_bytes: 0,
+            abandoned: Abandoned::default(),
             groups: 0,
             pending: Vec::new(),
             pending_rows: 0,
@@ -173,8 +190,9 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
             let writers: Vec<_> = writers.by_ref().take(leaves).collect();
             let (reply, encoded) = mpsc::channel();
             let (schema, batches) = (self.schema.clone(), batches.clone());
+            let abandoned = self.abandoned.0.clone();
             self.encoders.run(Box::new(move || {
-                let _ = reply.send(encode_column(&schema, index, writers, &batches));
+                let _ = reply.send(encode_column(&schema, index, writers, &batches, &abandoned));
             }))?;
             columns.push(encoded);
         }

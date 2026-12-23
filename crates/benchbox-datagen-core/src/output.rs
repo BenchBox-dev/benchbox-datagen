@@ -5,8 +5,8 @@ use std::io::{self, BufWriter, Write};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use arrow::compute::partition;
@@ -574,6 +574,13 @@ impl TableJob<'_> {
             .and_then(|layout| parquet_sorting_columns(schema, &layout.effective_sort()))
     }
 
+    fn encoders(&self) -> Result<Option<Arc<EncoderThreads>>, Error> {
+        (self.format == Format::Parquet)
+            .then(|| EncoderThreads::new(self.workers))
+            .transpose()
+            .map_err(|e| Error::Write(format!("could not start Parquet encoders: {e}")))
+    }
+
     fn write_sorted(
         &self,
         table: &'static str,
@@ -613,8 +620,7 @@ impl TableJob<'_> {
             sort_workers: self.workers,
             cancel: self.cancel,
         };
-        let encoders = EncoderThreads::new(self.workers)
-            .map_err(|e| Error::Write(format!("could not start encoder: {e}")))?;
+        let encoders = self.encoders()?;
         enum PartSink<'a> {
             Parquet(Box<ParallelParquetWriter<Sink>>),
             Tbl(Box<Cancellable<'a, TextEncoder<Sink>>>),
@@ -646,7 +652,7 @@ impl TableJob<'_> {
                         &extra_metadata,
                         sorting.clone(),
                         row_group_rows,
-                        encoders.clone(),
+                        encoders.clone().expect("Parquet output has encoders"),
                     )
                     .map_err(|e| writer_error(&path, e))?,
                 )),
@@ -790,8 +796,7 @@ impl TableJob<'_> {
             sort_workers: self.workers,
             cancel: self.cancel,
         };
-        let encoders = EncoderThreads::new(self.workers)
-            .map_err(|e| Error::Write(format!("could not start encoder: {e}")))?;
+        let encoders = self.encoders()?;
         enum PartSink<'a> {
             Parquet(Box<ParallelParquetWriter<Sink>>),
             Tbl(Box<Cancellable<'a, TextEncoder<Sink>>>),
@@ -832,7 +837,7 @@ impl TableJob<'_> {
                         &extra_metadata,
                         sorting.clone(),
                         layout.row_group_rows,
-                        encoders.clone(),
+                        encoders.clone().expect("Parquet output has encoders"),
                     )
                     .map_err(|e| writer_error(&path, e))?,
                 )),

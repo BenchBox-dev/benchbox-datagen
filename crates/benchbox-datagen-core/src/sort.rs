@@ -276,6 +276,19 @@ impl Keyed {
     }
 }
 
+/// Whether release 0.4.9 kept this table in one run, by the sizes it compared.
+fn is_small_table(batches: &[Keyed]) -> bool {
+    let (rows, bytes) = batches.iter().fold((0, 0), |(rows, bytes), keyed| {
+        let batch = &keyed.batch;
+        let row_bytes = batch.get_array_memory_size().div_ceil(batch.num_rows());
+        (
+            rows + batch.num_rows(),
+            bytes + row_bytes.max(1) * batch.num_rows(),
+        )
+    });
+    rows <= SMALL_TABLE_ROWS && bytes <= SMALL_TABLE_BYTES
+}
+
 fn key_at(batches: &[Keyed], (batch, row): Place) -> &[u8] {
     batches[batch as usize].key(row)
 }
@@ -791,7 +804,7 @@ impl Context<'_> {
     ) -> Result<(), Error> {
         let output_rows = batch_rows(&self.schema);
         let rows: usize = batches.iter().map(|keyed| keyed.batch.num_rows()).sum();
-        if rows <= SMALL_TABLE_ROWS && bytes <= SMALL_TABLE_BYTES {
+        if is_small_table(batches) {
             let divided = Divided::new(batches, &[], self)?;
             let sources: Vec<&RecordBatch> = batches.iter().map(|keyed| &keyed.batch).collect();
             let sorted = gather(&sources, &divided.sorted(0))?;
@@ -1028,6 +1041,7 @@ where
                 })?;
                 let bytes = batch_bytes(&batch)?;
                 let keyed = Keyed::new(batch, &context.converter, &context.plan)?;
+                let bytes = bytes + keyed.keys.size();
                 Ok((keyed, bytes))
             })
             .collect::<Result<Vec<_>, Error>>()?;
@@ -1322,6 +1336,25 @@ mod tests {
         assert_eq!(total, expected);
         assert_eq!(ids.len() as u64, expected);
         assert!(ids.windows(2).all(|pair| pair[1] == pair[0] + 1));
+    }
+
+    #[test]
+    fn a_failed_range_releases_the_ranges_that_wait_for_it() {
+        let cancel = AtomicBool::new(false);
+        let tickets = Tickets {
+            state: Mutex::default(),
+            changed: Condvar::new(),
+            cancel: &cancel,
+        };
+        assert_eq!(tickets.take(0, 5), Some(0));
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| tickets.take(2, 1));
+            drop(CloseUnlessDone {
+                tickets: &tickets,
+                done: false,
+            });
+            assert_eq!(waiting.join().unwrap(), None);
+        });
     }
 
     #[test]
