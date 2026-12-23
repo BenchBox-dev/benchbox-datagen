@@ -5,7 +5,6 @@
     "Merged with a SHIP and green checks, and the next hosted review reports the new omp version.",
     "Rollback: revert through review, after any 5.6 overlay is back on 5.5."
   ],
-  "blocked_reason": "Wait for BenchBox gateway-restart-19-8-9-20261222.",
   "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.\n\n22 Dec 2026: retargeted to 19.8.9; the lock must land first. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.",
   "description": "Pin the same build as BenchBox, changing only the omp section. This repository declares no fixtures of its own, so qualify with the fixtures from the pinned Theseus wheel. External gate: BenchBox gateway-restart-19-8-9-20261222 is done.",
   "sessions": [
@@ -39,6 +38,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "6d5d7691a5ff40fea934f9f30cd29a86",
+      "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c",
+      "at": "2026-12-23T07:07:14Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "8533c6acc0a64749b126ab95794c6a92",
       "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
     }
   ]
