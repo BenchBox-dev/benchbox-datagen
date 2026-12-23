@@ -9,11 +9,12 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
+use arrow::compute::partition;
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_writers::{
-    Compression, Error as WriterError, IncrementalParquetWriter, LAYOUT_HASH_KEY, LAYOUT_SPEC_KEY,
-    ParquetTableWriter, ROW_GROUP_ROWS_KEY, SortingColumn, TextCodec, TextCompression, TextEncoder,
-    Written, effective_row_group_rows,
+    Compression, EncoderThreads, Error as WriterError, IncrementalParquetWriter, LAYOUT_HASH_KEY,
+    LAYOUT_SPEC_KEY, ParallelParquetWriter, ParquetTableWriter, ROW_GROUP_ROWS_KEY, SortingColumn,
+    TextCodec, TextCompression, TextEncoder, Written, effective_row_group_rows,
 };
 use parquet::errors::ParquetError;
 use sha2::{Digest, Sha256};
@@ -592,8 +593,7 @@ impl TableJob<'_> {
             self.options,
         );
         let (workers, window) = if self.bounded(table) {
-            let bounded = self.buffered.min(2);
-            (bounded, bounded)
+            (self.buffered, self.buffered)
         } else {
             (self.workers, self.buffered * 2)
         };
@@ -610,10 +610,13 @@ impl TableJob<'_> {
             spill_parent: self.dir,
             workers,
             window,
+            sort_workers: self.workers,
             cancel: self.cancel,
         };
+        let encoders = EncoderThreads::new(self.workers)
+            .map_err(|e| Error::Write(format!("could not start encoder: {e}")))?;
         enum PartSink<'a> {
-            Parquet(Box<IncrementalParquetWriter<Sink>>),
+            Parquet(Box<ParallelParquetWriter<Sink>>),
             Tbl(Box<Cancellable<'a, TextEncoder<Sink>>>),
         }
 
@@ -636,13 +639,14 @@ impl TableJob<'_> {
             let file = self.create(&path)?;
             let sink = match self.format {
                 Format::Parquet => PartSink::Parquet(Box::new(
-                    IncrementalParquetWriter::with_options_and_row_group_rows(
+                    ParallelParquetWriter::new(
                         file,
                         schema.clone(),
                         self.compression,
                         &extra_metadata,
                         sorting.clone(),
                         row_group_rows,
+                        encoders.clone(),
                     )
                     .map_err(|e| writer_error(&path, e))?,
                 )),
@@ -766,8 +770,7 @@ impl TableJob<'_> {
             self.options,
         );
         let (workers, window) = if self.bounded(table) {
-            let bounded = self.buffered.min(2);
-            (bounded, bounded)
+            (self.buffered, self.buffered)
         } else {
             (self.workers, self.buffered * 2)
         };
@@ -784,10 +787,13 @@ impl TableJob<'_> {
             spill_parent: self.dir,
             workers,
             window,
+            sort_workers: self.workers,
             cancel: self.cancel,
         };
+        let encoders = EncoderThreads::new(self.workers)
+            .map_err(|e| Error::Write(format!("could not start encoder: {e}")))?;
         enum PartSink<'a> {
-            Parquet(Box<IncrementalParquetWriter<Sink>>),
+            Parquet(Box<ParallelParquetWriter<Sink>>),
             Tbl(Box<Cancellable<'a, TextEncoder<Sink>>>),
         }
 
@@ -819,13 +825,14 @@ impl TableJob<'_> {
             let file = self.create_new(&path)?;
             let sink = match self.format {
                 Format::Parquet => PartSink::Parquet(Box::new(
-                    IncrementalParquetWriter::with_options_and_row_group_rows(
+                    ParallelParquetWriter::new(
                         file,
                         projected_schema.clone(),
                         self.compression,
                         &extra_metadata,
                         sorting.clone(),
                         layout.row_group_rows,
+                        encoders.clone(),
                     )
                     .map_err(|e| writer_error(&path, e))?,
                 )),
@@ -883,34 +890,27 @@ impl TableJob<'_> {
                 .map(|key| compute_partition_array(&batch, key, true))
                 .collect::<Result<Vec<_>, _>>()?;
             let projected = project_batch(&batch, &projected_schema, &projected_indices)?;
-            let n = batch.num_rows();
-            let mut row = 0usize;
-            while row < n {
-                let mut segments = Vec::with_capacity(dir_keys.len());
-                for (key_name, arr) in dir_keys.iter().zip(part_arrays.iter()) {
-                    let val = format_partition_value(arr, row)?;
-                    segments.push(format!("{key_name}={val}"));
+            let segments_at = |row: usize| {
+                dir_keys
+                    .iter()
+                    .zip(&part_arrays)
+                    .map(|(key_name, arr)| {
+                        Ok(format!("{key_name}={}", format_partition_value(arr, row)?))
+                    })
+                    .collect::<Result<Vec<_>, Error>>()
+            };
+            let mut runs: Vec<(Vec<String>, std::ops::Range<usize>)> = Vec::new();
+            for run in partition(&part_arrays)
+                .map_err(|e| Error::Encode(format!("failed to divide partitions: {e}")))?
+                .ranges()
+            {
+                let segments = segments_at(run.start)?;
+                match runs.last_mut() {
+                    Some((last, rows)) if *last == segments => rows.end = run.end,
+                    _ => runs.push((segments, run)),
                 }
-                let run_start = row;
-                row += 1;
-                while row < n {
-                    let mut same = true;
-                    for (idx, (key_name, arr)) in
-                        dir_keys.iter().zip(part_arrays.iter()).enumerate()
-                    {
-                        let val = format_partition_value(arr, row)?;
-                        if segments[idx].len() != key_name.len() + 1 + val.len()
-                            || !segments[idx].ends_with(&val)
-                        {
-                            same = false;
-                            break;
-                        }
-                    }
-                    if !same {
-                        break;
-                    }
-                    row += 1;
-                }
+            }
+            for (segments, run) in runs {
                 if current_segments.as_ref() != Some(&segments) {
                     if let Some((path, sink, written)) = active.take() {
                         stats.push(close_part(path, sink, written)?);
@@ -926,8 +926,8 @@ impl TableJob<'_> {
                     };
                     current_segments = Some(segments);
                 }
-                let mut offset = run_start;
-                while offset < row {
+                let mut offset = run.start;
+                while offset < run.end {
                     if active.is_none() {
                         let segs = current_segments.as_ref().expect("segments set");
                         let (path, sink) = open_partition_file(segs, part_in_dir)?;
@@ -943,7 +943,7 @@ impl TableJob<'_> {
                         part_in_dir += 1;
                         continue;
                     }
-                    let take_rows = rows_to_take(row - offset, remaining);
+                    let take_rows = rows_to_take(run.end - offset, remaining);
                     let piece = projected.slice(offset, take_rows);
                     let (path, sink, written) = active.as_mut().expect("active file");
                     match sink {

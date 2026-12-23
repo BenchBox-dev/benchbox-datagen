@@ -58,7 +58,7 @@ done = threading.Event()
 def interrupt():
     deadline = time.monotonic() + 30
     while not done.wait(0.01) and time.monotonic() < deadline:
-        if any(root.glob(".benchbox-sort-*/*.arrow")):
+        if any(root.glob(".benchbox-sort-*/*")):
             saw_spill.set()
             if sys.argv[2] == "True":
                 os.kill(os.getpid(), signal.SIGINT)
@@ -107,7 +107,7 @@ def consume():
 with ThreadPoolExecutor(1) as pool:
     result = pool.submit(consume)
     deadline = time.monotonic() + 30
-    while not any(root.glob(".benchbox-sort-*/*.arrow")):
+    while not any(root.glob(".benchbox-sort-*/*")):
         if result.done() or time.monotonic() > deadline:
             raise AssertionError("did not observe active spill")
         time.sleep(0.01)
@@ -133,10 +133,10 @@ def test_generation_order_shortcut_honors_cancellation():
 
 
 @pytest.mark.parametrize("stop_early", [True, False])
-def test_external_sort_uses_only_ipc_runs_and_releases_them(tmp_path, monkeypatch, stop_early):
+def test_external_sort_uses_one_private_file_and_releases_it(tmp_path, monkeypatch, stop_early):
     for name in ("TMPDIR", "TMP", "TEMP"):
         monkeypatch.setenv(name, str(tmp_path))
-    args = ("coffeeshop", "order_lines", 0.01)
+    args = ("coffeeshop", "order_lines", 0.1)
     options = {"order_time_unit": "us"}
     layout = {"order_lines": {"sort": ["order_time"]}}
     source = bd.generate_table(*args, layout=layout, options=options)
@@ -144,12 +144,10 @@ def test_external_sort_uses_only_ipc_runs_and_releases_them(tmp_path, monkeypatc
     with pa.RecordBatchReader.from_stream(source) as reader:
         assert reader.schema.field("order_time").type == pa.time64("us")
         first = reader.read_next_batch()
-        scratch = [p for p in tmp_path.rglob("*") if p.is_file()]
-        assert scratch
-        for run in scratch:
-            with run.open("rb") as source:
-                batch = pa.ipc.open_file(source).get_batch(0)
-                assert batch.schema == reader.schema and batch.num_rows > 0
+        (scratch,) = [p for p in tmp_path.rglob("*") if p.is_file()]
+        assert scratch.stat().st_size > 0
+        if os.name != "nt":
+            assert scratch.parent.stat().st_mode & 0o077 == 0
         if not stop_early:
             actual = pa.Table.from_batches([first, *reader])
             expected = _reader(*args, options=options).read_all().sort_by([("order_time", "ascending")])
@@ -162,7 +160,7 @@ def test_external_sort_uses_only_ipc_runs_and_releases_them(tmp_path, monkeypatc
 def test_spill_error_reaches_consumer_instead_of_partial_eof(tmp_path, monkeypatch):
     monkeypatch.setenv("TMPDIR", str(tmp_path / "missing"))
     with (
-        _reader("coffeeshop", "order_lines", 0.01, layout={"order_lines": {"sort": ["quantity"]}}) as reader,
+        _reader("coffeeshop", "order_lines", 0.1, layout={"order_lines": {"sort": ["quantity"]}}) as reader,
         pytest.raises((pa.ArrowException, OSError), match="missing"),
     ):
         reader.read_next_batch()

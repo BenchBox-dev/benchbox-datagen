@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
-const CANCEL_POLL: Duration = Duration::from_millis(25);
+pub(crate) const CANCEL_POLL: Duration = Duration::from_millis(25);
 use std::thread;
 
 struct State<T, E> {

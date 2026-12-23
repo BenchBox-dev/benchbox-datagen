@@ -20,6 +20,7 @@ mod query_order;
 mod refresh;
 mod schema;
 mod sort;
+mod spill;
 mod stage;
 mod stream;
 mod synthetic;

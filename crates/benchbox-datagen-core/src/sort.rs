@@ -1,17 +1,13 @@
-use std::cmp::{Ordering as CmpOrdering, Reverse};
-use std::collections::BinaryHeap;
-use std::fs::{self, File};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-use arrow::array::{Array, ArrayRef, BooleanBuilder, Float32Array, Float64Array, UInt32Array};
-use arrow::compute::{SortOptions, concat_batches, take};
+use arrow::array::{Array, ArrayRef, BooleanBuilder, Float32Array, Float64Array, make_array};
+use arrow::compute::{SortOptions, concat_batches, interleave_record_batch};
 use arrow::datatypes::{DataType, SchemaRef};
-use arrow::ipc::reader::FileReader;
-use arrow::ipc::writer::FileWriter;
+use arrow::error::ArrowError;
 use arrow::record_batch::RecordBatch;
-use arrow::row::{OwnedRow, RowConverter, Rows, SortField};
+use arrow::row::{RowConverter, Rows, SortField};
 
 use crate::cluster::{compute_clustering_keys, validate_clustering_spec};
 use crate::generate::{self, SlicePlan};
@@ -19,36 +15,30 @@ use crate::hive::{compute_partition_array, partition_sort_data_type};
 use crate::layout::{
     ClusteringMethod, ClusteringSpec, NullOrder, PartitionKey, SortDirection, SortKey,
 };
+use crate::spill::{Block, SpillFile, batch_bytes, encode_block};
 use crate::{Benchmark, Error, GeneratorOptions, conformed, pipeline};
 
-const DEFAULT_RUN_ROW_LIMIT: usize = 122_880;
-const DEFAULT_RUN_BYTE_LIMIT: usize = 64 * 1024 * 1024;
-const MERGE_FAN_IN: usize = 16;
+/// Rows gathered in memory before they are sorted and spilled as one run.
+const RUN_BYTES: usize = 128 << 20;
+/// Memory shared by the workers that merge key ranges.
+const MERGE_BYTES: usize = 192 << 20;
+/// Larger tables get up to `MAX_GROWTH` times both limits. A block holds about
+/// `run * range / table` bytes, so growing both with the square root of the table size keeps
+/// blocks large enough to read efficiently.
+const UNSCALED_TABLE_BYTES: f64 = (2u64 << 30) as f64;
+const MAX_GROWTH: f64 = 3.0;
+const MIN_RANGE_BYTES: usize = 4 << 20;
+const MAX_RANGE_BYTES: usize = 32 << 20;
+const BLOCK_BYTES: usize = 1 << 20;
+const MIN_PIECE_BYTES: usize = 64 << 10;
+const LOCAL_PARTS: usize = 128;
+const SAMPLES_PER_CUT: usize = 64;
+/// Tables up to this size are gathered once and sliced. Released files of small tables were
+/// written that way, and nullable columns of a slice encode differently from a separate gather.
+const SMALL_TABLE_ROWS: usize = 122_880;
+const SMALL_TABLE_BYTES: usize = 64 << 20;
+const OUTPUT_BATCH_BYTES: usize = 4 << 20;
 const OUTPUT_BATCH_ROWS: usize = 8_192;
-
-struct SpillDir {
-    path: tempfile::TempDir,
-    next_file: u64,
-}
-
-impl SpillDir {
-    fn create(parent: &Path, table: &str) -> Result<Self, Error> {
-        let mut builder = tempfile::Builder::new();
-        #[cfg(unix)]
-        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-        let path = builder
-            .prefix(&format!(".benchbox-sort-{table}-"))
-            .tempdir_in(parent)
-            .map_err(|e| Error::Write(format!("{}: {e}", parent.display())))?;
-        Ok(Self { path, next_file: 0 })
-    }
-
-    fn next_run_path(&mut self) -> PathBuf {
-        let idx = self.next_file;
-        self.next_file += 1;
-        self.path.path().join(format!("run-{idx:06}.arrow"))
-    }
-}
 
 fn is_float_type(dt: &DataType) -> bool {
     matches!(dt, DataType::Float32 | DataType::Float64)
@@ -248,36 +238,6 @@ fn key_columns(batch: &RecordBatch, plan: &SortKeyPlan) -> Result<Vec<ArrayRef>,
     Ok(cols)
 }
 
-fn sort_batch(
-    batch: &RecordBatch,
-    converter: &RowConverter,
-    plan: &SortKeyPlan,
-) -> Result<RecordBatch, Error> {
-    let n = batch.num_rows();
-    if n <= 1 || plan.preserve_order {
-        return Ok(batch.clone());
-    }
-    let cols = key_columns(batch, plan)?;
-    let rows = converter
-        .convert_columns(&cols)
-        .map_err(|e| Error::Encode(format!("failed to encode sort keys: {e}")))?;
-    let mut order: Vec<u32> = (0..n as u32).collect();
-    order.sort_unstable_by(|&a, &b| {
-        rows.row(a as usize)
-            .cmp(&rows.row(b as usize))
-            .then_with(|| a.cmp(&b))
-    });
-    let index_array = UInt32Array::from(order);
-    let sorted_columns = batch
-        .columns()
-        .iter()
-        .map(|col| take(col.as_ref(), &index_array, None))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| Error::Encode(format!("failed to permute sorted batch: {e}")))?;
-    RecordBatch::try_new(batch.schema(), sorted_columns)
-        .map_err(|e| Error::Encode(format!("failed to build sorted batch: {e}")))
-}
-
 fn batch_rows(schema: &SchemaRef) -> usize {
     let bytes_per_row: usize = schema
         .fields()
@@ -288,232 +248,669 @@ fn batch_rows(schema: &SchemaRef) -> usize {
             _ => 16,
         })
         .sum();
-    (DEFAULT_RUN_BYTE_LIMIT / MERGE_FAN_IN / bytes_per_row.max(1)).clamp(1, OUTPUT_BATCH_ROWS)
+    (OUTPUT_BATCH_BYTES / bytes_per_row.max(1)).clamp(1, OUTPUT_BATCH_ROWS)
 }
 
-fn spill_writer(path: &Path, schema: &SchemaRef) -> Result<FileWriter<File>, Error> {
-    let file =
-        File::create_new(path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
-    FileWriter::try_new(file, schema).map_err(|e| Error::Encode(format!("{}: {e}", path.display())))
+/// A row by batch number and row number. Batches are numbered in source order.
+type Place = (u32, u32);
+
+struct Keyed {
+    batch: RecordBatch,
+    keys: Rows,
 }
 
-fn spill_sorted_batch(path: &Path, schema: &SchemaRef, batch: &RecordBatch) -> Result<(), Error> {
-    let mut writer = spill_writer(path, schema)?;
-    let rows = batch_rows(schema);
-    let mut offset = 0;
-    while offset < batch.num_rows() {
-        let len = (batch.num_rows() - offset).min(rows);
-        writer
-            .write(&batch.slice(offset, len))
-            .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?;
-        offset += len;
-    }
-    writer
-        .finish()
-        .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?;
-    Ok(())
-}
-
-struct HeapItem {
-    key: OwnedRow,
-    run_idx: usize,
-}
-
-impl PartialEq for HeapItem {
-    fn eq(&self, other: &Self) -> bool {
-        self.key == other.key && self.run_idx == other.run_idx
-    }
-}
-
-impl Eq for HeapItem {}
-
-impl PartialOrd for HeapItem {
-    fn partial_cmp(&self, other: &Self) -> Option<CmpOrdering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for HeapItem {
-    fn cmp(&self, other: &Self) -> CmpOrdering {
-        self.key
-            .cmp(&other.key)
-            .then_with(|| self.run_idx.cmp(&other.run_idx))
-    }
-}
-
-struct RunCursor {
-    reader: FileReader<File>,
-    batch: Option<RecordBatch>,
-    rows: Option<Rows>,
-    offset: usize,
-}
-
-impl RunCursor {
-    fn open(
-        path: &Path,
+impl Keyed {
+    fn new(
+        batch: RecordBatch,
         converter: &RowConverter,
-        key_indices: &SortKeyPlan,
+        plan: &SortKeyPlan,
     ) -> Result<Self, Error> {
-        let file =
-            File::open(path).map_err(|e| Error::Write(format!("{}: {e}", path.display())))?;
-        let reader = FileReader::try_new(file, None)
-            .map_err(|e| Error::Encode(format!("{}: {e}", path.display())))?;
-        let mut cursor = Self {
-            reader,
-            batch: None,
-            rows: None,
-            offset: 0,
-        };
-        cursor.load_next_batch(converter, key_indices)?;
-        Ok(cursor)
+        let keys = converter
+            .convert_columns(&key_columns(&batch, plan)?)
+            .map_err(|e| Error::Encode(format!("failed to encode sort keys: {e}")))?;
+        Ok(Self { batch, keys })
     }
 
-    fn load_next_batch(
-        &mut self,
-        converter: &RowConverter,
-        key_indices: &SortKeyPlan,
-    ) -> Result<bool, Error> {
-        self.batch = None;
-        self.rows = None;
-        self.offset = 0;
-        for next in self.reader.by_ref() {
-            let batch =
-                next.map_err(|e| Error::Encode(format!("failed to read spill run: {e}")))?;
-            if batch.num_rows() == 0 {
-                continue;
-            }
-            let cols = key_columns(&batch, key_indices)?;
-            let rows = converter
-                .convert_columns(&cols)
-                .map_err(|e| Error::Encode(format!("failed to encode merge keys: {e}")))?;
-            self.batch = Some(batch);
-            self.rows = Some(rows);
-            return Ok(true);
-        }
-        Ok(false)
-    }
-
-    fn current_key(&self) -> Option<OwnedRow> {
-        self.rows.as_ref().map(|rows| rows.row(self.offset).owned())
-    }
-
-    fn take_while_le(
-        &mut self,
-        limit_key: Option<&HeapItem>,
-        run_idx: usize,
-        max_rows: usize,
-        converter: &RowConverter,
-        key_indices: &SortKeyPlan,
-    ) -> Result<(RecordBatch, Option<OwnedRow>), Error> {
-        let batch = self
-            .batch
-            .as_ref()
-            .expect("take_while_le called on exhausted cursor");
-        let rows = self
-            .rows
-            .as_ref()
-            .expect("take_while_le called on exhausted cursor");
-        let start = self.offset;
-        let end_cap = (start + max_rows).min(batch.num_rows());
-        let mut end = start + 1;
-        if let Some(limit) = limit_key {
-            while end < end_cap {
-                let cmp = rows
-                    .row(end)
-                    .as_ref()
-                    .cmp(limit.key.as_ref())
-                    .then_with(|| run_idx.cmp(&limit.run_idx));
-                if cmp == CmpOrdering::Greater {
-                    break;
-                }
-                end += 1;
-            }
-        } else {
-            end = end_cap;
-        }
-        let slice = batch.slice(start, end - start);
-        self.offset = end;
-        let next_key = if self.offset < batch.num_rows() {
-            Some(rows.row(self.offset).owned())
-        } else if self.load_next_batch(converter, key_indices)? {
-            self.current_key()
-        } else {
-            None
-        };
-        Ok((slice, next_key))
+    fn key(&self, row: u32) -> &[u8] {
+        self.keys.row(row as usize).data()
     }
 }
 
-fn merge_runs<F>(
-    run_paths: &[PathBuf],
-    schema: &SchemaRef,
-    converter: &RowConverter,
-    key_indices: &SortKeyPlan,
-    cancel: &AtomicBool,
-    mut sink: F,
-) -> Result<u64, Error>
-where
-    F: FnMut(RecordBatch) -> Result<(), Error>,
-{
-    let batch_size = batch_rows(schema);
-    let mut cursors = Vec::with_capacity(run_paths.len());
-    let mut heap: BinaryHeap<Reverse<HeapItem>> = BinaryHeap::with_capacity(run_paths.len());
-    for (run_idx, path) in run_paths.iter().enumerate() {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(Error::Cancelled);
+fn key_at(batches: &[Keyed], (batch, row): Place) -> &[u8] {
+    batches[batch as usize].key(row)
+}
+
+fn key_prefix(key: &[u8]) -> u64 {
+    let mut prefix = [0; 8];
+    let len = key.len().min(8);
+    prefix[..len].copy_from_slice(&key[..len]);
+    u64::from_be_bytes(prefix)
+}
+
+/// Orders `places` by key, then by source position. Comparing the eight bytes after the prefix
+/// that every key shares settles most pairs without touching the keys.
+fn sort_places(batches: &[Keyed], places: Vec<Place>, presorted_runs: bool) -> Vec<Place> {
+    let Some(&first) = places.first() else {
+        return places;
+    };
+    let first = key_at(batches, first);
+    let shared = places.iter().fold(first.len(), |shared, &place| {
+        let key = key_at(batches, place);
+        let shared = shared.min(key.len());
+        if key[..shared] == first[..shared] {
+            shared
+        } else {
+            first.iter().zip(key).take_while(|(a, b)| a == b).count()
         }
-        let cursor = RunCursor::open(path, converter, key_indices)?;
-        if let Some(key) = cursor.current_key() {
-            heap.push(Reverse(HeapItem { key, run_idx }));
+    });
+    let mut entries: Vec<(u64, Place)> = places
+        .into_iter()
+        .map(|place| (key_prefix(&key_at(batches, place)[shared..]), place))
+        .collect();
+    let compare = |a: &(u64, Place), b: &(u64, Place)| {
+        a.0.cmp(&b.0)
+            .then_with(|| key_at(batches, a.1).cmp(key_at(batches, b.1)))
+            .then_with(|| a.1.cmp(&b.1))
+    };
+    if presorted_runs {
+        entries.sort_by(compare);
+    } else {
+        entries.sort_unstable_by(compare);
+    }
+    entries.into_iter().map(|(_, place)| place).collect()
+}
+
+/// Removes null buffers that mark no nulls. The Parquet writer places page boundaries
+/// differently when such a buffer is present, so output bytes would otherwise depend on which
+/// rows were gathered together.
+fn without_empty_null_buffers(batch: RecordBatch) -> Result<RecordBatch, Error> {
+    let redundant = |column: &ArrayRef| column.nulls().is_some_and(|n| n.null_count() == 0);
+    if !batch.columns().iter().any(redundant) {
+        return Ok(batch);
+    }
+    let columns = batch
+        .columns()
+        .iter()
+        .map(|column| {
+            if !redundant(column) {
+                return Ok(column.clone());
+            }
+            let data = column.to_data().into_builder().nulls(None).build()?;
+            Ok(make_array(data))
+        })
+        .collect::<Result<Vec<_>, ArrowError>>()
+        .and_then(|columns| RecordBatch::try_new(batch.schema(), columns));
+    columns.map_err(|e| Error::Encode(format!("failed to build a sorted batch: {e}")))
+}
+
+fn gather(batches: &[&RecordBatch], places: &[Place]) -> Result<RecordBatch, Error> {
+    let indices: Vec<(usize, usize)> = places
+        .iter()
+        .map(|&(batch, row)| (batch as usize, row as usize))
+        .collect();
+    interleave_record_batch(batches, &indices)
+        .map_err(|e| Error::Encode(format!("failed to gather sorted rows: {e}")))
+}
+
+/// Gathers `places` into batches that end on multiples of `rows`, counted from the start of the
+/// table, so the batches are the same however the table was divided.
+fn gather_aligned(
+    batches: &[Keyed],
+    places: &[Place],
+    start: u64,
+    rows: usize,
+) -> Result<Vec<RecordBatch>, Error> {
+    let sources: Vec<&RecordBatch> = batches.iter().map(|keyed| &keyed.batch).collect();
+    let head = (rows - (start % rows as u64) as usize).min(places.len());
+    let (head, rest) = places.split_at(head);
+    std::iter::once(head)
+        .chain(rest.chunks(rows))
+        .filter(|chunk| !chunk.is_empty())
+        .map(|chunk| without_empty_null_buffers(gather(&sources, chunk)?))
+        .collect()
+}
+
+struct Rebatch {
+    schema: SchemaRef,
+    rows: usize,
+    pending: Vec<RecordBatch>,
+    pending_rows: usize,
+    emitted: u64,
+}
+
+impl Rebatch {
+    fn new(schema: SchemaRef) -> Self {
+        Self {
+            rows: batch_rows(&schema),
+            schema,
+            pending: Vec::new(),
+            pending_rows: 0,
+            emitted: 0,
         }
-        cursors.push(cursor);
     }
 
-    let mut total_rows = 0u64;
-    let mut pending: Vec<RecordBatch> = Vec::new();
-    let mut pending_rows = 0usize;
-
-    while let Some(Reverse(top)) = heap.pop() {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(Error::Cancelled);
+    fn push(
+        &mut self,
+        batch: RecordBatch,
+        sink: &mut impl FnMut(RecordBatch) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        self.pending_rows += batch.num_rows();
+        self.pending.push(batch);
+        if self.pending_rows >= self.rows {
+            self.flush(sink)?;
         }
-        let limit = heap.peek().map(|Reverse(item)| item);
-        let budget = batch_size - pending_rows;
-        let (slice, next_key) = cursors[top.run_idx].take_while_le(
-            limit,
-            top.run_idx,
-            budget,
-            converter,
-            key_indices,
+        Ok(())
+    }
+
+    fn flush(
+        &mut self,
+        sink: &mut impl FnMut(RecordBatch) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let batch = match self.pending.len() {
+            0 => return Ok(()),
+            1 => self.pending.remove(0),
+            _ => concat_batches(&self.schema, &self.pending)
+                .map_err(|e| Error::Encode(format!("failed to concat sorted batches: {e}")))?,
+        };
+        self.pending.clear();
+        self.pending_rows = 0;
+        self.emitted += batch.num_rows() as u64;
+        sink(batch)
+    }
+}
+
+/// A place in the key order where a buffer of rows is divided.
+struct Cut {
+    prefix: u64,
+    key: Box<[u8]>,
+    place: Place,
+    shared: bool,
+}
+
+/// Picks up to `count - 1` keys that divide the rows of `batches` into about equal parts.
+fn quantiles(batches: &[Keyed], count: usize) -> Vec<(Box<[u8]>, Place)> {
+    let rows: usize = batches.iter().map(|keyed| keyed.batch.num_rows()).sum();
+    if count < 2 || rows < 2 {
+        return Vec::new();
+    }
+    let step = (rows / (count * SAMPLES_PER_CUT)).max(1);
+    let mut sample = Vec::with_capacity(rows / step + 1);
+    let mut skip = 0;
+    for (index, keyed) in batches.iter().enumerate() {
+        let len = keyed.batch.num_rows();
+        while skip < len {
+            sample.push((index as u32, skip as u32));
+            skip += step;
+        }
+        skip -= len;
+    }
+    let sample = sort_places(batches, sample, false);
+    (1..count)
+        .map(|cut| cut * sample.len() / count)
+        .filter(|&at| at > 0)
+        .map(|at| (key_at(batches, sample[at]).into(), sample[at]))
+        .collect()
+}
+
+/// The rows of one batch grouped by part: part `p` is `order[offsets[p]..offsets[p + 1]]`.
+struct Routed {
+    order: Vec<u32>,
+    offsets: Vec<u32>,
+}
+
+fn route(keyed: &Keyed, batch: u32, cuts: &[Cut]) -> Routed {
+    let rows = keyed.batch.num_rows() as u32;
+    let mut offsets = vec![0u32; cuts.len() + 2];
+    let parts: Vec<u32> = (0..rows)
+        .map(|row| {
+            let key = keyed.key(row);
+            let prefix = key_prefix(key);
+            let low = cuts.partition_point(|cut| cut.prefix < prefix);
+            let equal = cuts[low..].partition_point(|cut| cut.prefix == prefix);
+            let part = low
+                + cuts[low..low + equal]
+                    .partition_point(|cut| (&*cut.key, cut.place) <= (key, (batch, row)));
+            offsets[part + 1] += 1;
+            part as u32
+        })
+        .collect();
+    for part in 1..offsets.len() {
+        offsets[part] += offsets[part - 1];
+    }
+    let mut next = offsets.clone();
+    let mut order = vec![0; rows as usize];
+    for (row, part) in parts.into_iter().enumerate() {
+        let slot = &mut next[part as usize];
+        order[*slot as usize] = row as u32;
+        *slot += 1;
+    }
+    Routed { order, offsets }
+}
+
+/// Rows in memory, divided into parts that are independent to sort.
+struct Divided<'a> {
+    batches: &'a [Keyed],
+    routed: Vec<Routed>,
+    parts: usize,
+}
+
+impl<'a> Divided<'a> {
+    fn new(batches: &'a [Keyed], cuts: &[Cut], context: &Context<'_>) -> Result<Self, Error> {
+        let mut routed = Vec::with_capacity(batches.len());
+        context.parallel(
+            batches.len(),
+            context.workers,
+            |index| Ok(route(&batches[index], index as u32, cuts)),
+            |batch| {
+                routed.push(batch);
+                Ok(())
+            },
         )?;
-        if let Some(key) = next_key {
-            heap.push(Reverse(HeapItem {
-                key,
-                run_idx: top.run_idx,
-            }));
-        }
-        pending_rows += slice.num_rows();
-        pending.push(slice);
-        if pending_rows == batch_size {
-            let merged = concat_batches(schema, &pending)
-                .map_err(|e| Error::Encode(format!("failed to concat merged batches: {e}")))?;
-            pending.clear();
-            pending_rows = 0;
-            total_rows += merged.num_rows() as u64;
-            sink(merged)?;
-        }
+        Ok(Self {
+            batches,
+            routed,
+            parts: cuts.len() + 1,
+        })
     }
 
-    if pending_rows > 0 {
-        let merged = concat_batches(schema, &pending)
-            .map_err(|e| Error::Encode(format!("failed to concat merged batches: {e}")))?;
-        total_rows += merged.num_rows() as u64;
-        sink(merged)?;
+    fn rows(&self, part: usize) -> usize {
+        self.routed
+            .iter()
+            .map(|batch| (batch.offsets[part + 1] - batch.offsets[part]) as usize)
+            .sum()
     }
 
-    Ok(total_rows)
+    fn sorted(&self, part: usize) -> Vec<Place> {
+        let mut places = Vec::with_capacity(self.rows(part));
+        for (index, batch) in self.routed.iter().enumerate() {
+            let rows = batch.offsets[part] as usize..batch.offsets[part + 1] as usize;
+            places.extend(batch.order[rows].iter().map(|&row| (index as u32, row)));
+        }
+        sort_places(self.batches, places, false)
+    }
 }
 
+/// A sorted piece of one run. Blocks of a run follow each other in key order.
+struct RunBlock {
+    first: Box<[u8]>,
+    last: Box<[u8]>,
+    group: usize,
+    bytes: usize,
+    block: Block,
+}
+
+/// The place in the global order just before a block: rows are ordered by key, run, then block.
+#[derive(Clone, Copy)]
+struct Boundary<'a> {
+    key: &'a [u8],
+    run: usize,
+    index: usize,
+}
+
+impl Boundary<'_> {
+    fn is_after(&self, key: &[u8], run: usize, index: usize) -> bool {
+        (key, run, index) < (self.key, self.run, self.index)
+    }
+}
+
+struct Piece {
+    run: usize,
+    index: usize,
+}
+
+struct Range<'a> {
+    start: Option<Boundary<'a>>,
+    end: Option<Boundary<'a>>,
+    pieces: Vec<Piece>,
+    bytes: usize,
+}
+
+/// Divides the runs into key ranges of about `range_bytes`. A range starts where all runs were
+/// cut at the same key when it can, because then no block is needed by two ranges.
+fn plan_ranges(runs: &[Vec<RunBlock>], range_bytes: usize) -> Vec<Range<'_>> {
+    let mut starts: Vec<(Boundary<'_>, &RunBlock)> = runs
+        .iter()
+        .enumerate()
+        .flat_map(|(run, blocks)| {
+            blocks.iter().enumerate().map(move |(index, block)| {
+                let key = &*block.first;
+                (Boundary { key, run, index }, block)
+            })
+        })
+        .collect();
+    starts.sort_unstable_by_key(|(start, _)| (start.key, start.run, start.index));
+    let mut boundaries = Vec::new();
+    let (mut bytes, mut group) = (0, 0);
+    for (start, block) in starts {
+        if (bytes >= range_bytes / 2 && block.group != group) || bytes >= range_bytes * 3 / 2 {
+            boundaries.push(start);
+            bytes = 0;
+        }
+        bytes += block.bytes;
+        group = block.group;
+    }
+    let mut next = vec![0; runs.len()];
+    (0..=boundaries.len())
+        .map(|range| {
+            let start = range.checked_sub(1).map(|previous| boundaries[previous]);
+            let end = boundaries.get(range).copied();
+            let mut pieces = Vec::new();
+            let mut bytes = 0;
+            for (run, blocks) in runs.iter().enumerate() {
+                let from = next[run];
+                let to = end.map_or(blocks.len(), |end| {
+                    from + blocks[from..]
+                        .iter()
+                        .enumerate()
+                        .take_while(|(at, block)| end.is_after(&block.first, run, from + at))
+                        .count()
+                });
+                next[run] = to;
+                let from = match (start, from.checked_sub(1)) {
+                    (Some(start), Some(before))
+                        if !start.is_after(&blocks[before].last, run, before) =>
+                    {
+                        before
+                    }
+                    _ => from,
+                };
+                for (index, block) in blocks.iter().enumerate().take(to).skip(from) {
+                    pieces.push(Piece { run, index });
+                    bytes += block.bytes;
+                }
+            }
+            Range {
+                start,
+                end,
+                pieces,
+                bytes,
+            }
+        })
+        .collect()
+}
+
+/// Hands each range its first row number as soon as the ranges before it know their row counts.
+struct Tickets<'a> {
+    state: Mutex<TicketState>,
+    changed: Condvar,
+    cancel: &'a AtomicBool,
+}
+
+#[derive(Default)]
+struct TicketState {
+    next: usize,
+    rows: u64,
+    closed: bool,
+}
+
+impl Tickets<'_> {
+    /// Returns `None` once an earlier range has failed, because then nothing after it is used.
+    fn take(&self, range: usize, rows: usize) -> Option<u64> {
+        let mut state = self.lock();
+        while state.next != range {
+            if state.closed || self.cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            state = self
+                .changed
+                .wait_timeout(state, pipeline::CANCEL_POLL)
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .0;
+        }
+        let start = state.rows;
+        state.next += 1;
+        state.rows += rows as u64;
+        self.changed.notify_all();
+        Some(start)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, TicketState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+struct CloseUnlessDone<'a, 'b> {
+    tickets: &'a Tickets<'b>,
+    done: bool,
+}
+
+impl Drop for CloseUnlessDone<'_, '_> {
+    fn drop(&mut self) {
+        if !self.done {
+            self.tickets.lock().closed = true;
+            self.tickets.changed.notify_all();
+        }
+    }
+}
+
+struct Runs {
+    limits: Limits,
+    spill: SpillFile,
+    blocks: Vec<Vec<RunBlock>>,
+    shared_cuts: Vec<Box<[u8]>>,
+}
+
+struct Context<'a> {
+    schema: SchemaRef,
+    converter: RowConverter,
+    plan: SortKeyPlan,
+    limits: Limits,
+    workers: usize,
+    cancel: &'a AtomicBool,
+}
+
+impl Context<'_> {
+    fn parallel<T: Send>(
+        &self,
+        jobs: usize,
+        workers: usize,
+        produce: impl Fn(usize) -> Result<T, Error> + Sync,
+        consume: impl FnMut(T) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        pipeline::ordered(
+            jobs as u64,
+            workers,
+            workers,
+            self.cancel,
+            Error::worker_failure,
+            |job| produce(job as usize),
+            consume,
+        )
+    }
+
+    /// Sorts `batches` and appends them to the spill file as one run.
+    fn spill_run(&self, batches: &[Keyed], bytes: usize, runs: &mut Runs) -> Result<(), Error> {
+        let local = quantiles(batches, LOCAL_PARTS);
+        let mut cuts: Vec<Cut> = local
+            .into_iter()
+            .map(|(key, place)| (key, place, false))
+            .chain(
+                runs.shared_cuts
+                    .iter()
+                    .map(|key| (key.clone(), (0, 0), true)),
+            )
+            .map(|(key, place, shared)| Cut {
+                prefix: key_prefix(&key),
+                key,
+                place,
+                shared,
+            })
+            .collect();
+        cuts.sort_unstable_by(|a, b| (&a.key, a.place).cmp(&(&b.key, b.place)));
+        let divided = Divided::new(batches, &cuts, self)?;
+        let rows: usize = batches.iter().map(|keyed| keyed.batch.num_rows()).sum();
+        let row_bytes = bytes.div_ceil(rows).max(1);
+        let block_rows = (runs.limits.block_bytes / row_bytes).max(1);
+        let sources: Vec<&RecordBatch> = batches.iter().map(|keyed| &keyed.batch).collect();
+        let groups: Vec<usize> = std::iter::once(0)
+            .chain(cuts.iter().scan(0, |group, cut| {
+                *group += usize::from(cut.shared);
+                Some(*group)
+            }))
+            .collect();
+        let mut blocks = Vec::with_capacity(divided.parts);
+        self.parallel(
+            divided.parts,
+            self.workers,
+            |part| {
+                divided
+                    .sorted(part)
+                    .chunks(block_rows)
+                    .map(|chunk| {
+                        let encoded = encode_block(&gather(&sources, chunk)?)?;
+                        let first = key_at(batches, chunk[0]).into();
+                        let last = key_at(batches, chunk[chunk.len() - 1]).into();
+                        Ok((encoded, chunk.len(), first, last, groups[part]))
+                    })
+                    .collect::<Result<Vec<_>, Error>>()
+            },
+            |encoded| {
+                for (encoded, rows, first, last, group) in encoded {
+                    blocks.push(RunBlock {
+                        first,
+                        last,
+                        group,
+                        bytes: rows * row_bytes,
+                        block: runs.spill.append(&encoded, rows)?,
+                    });
+                }
+                Ok(())
+            },
+        )?;
+        runs.blocks.push(blocks);
+        Ok(())
+    }
+
+    fn sort_in_memory(
+        &self,
+        batches: &[Keyed],
+        bytes: usize,
+        mut emit: impl FnMut(RecordBatch) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let output_rows = batch_rows(&self.schema);
+        let rows: usize = batches.iter().map(|keyed| keyed.batch.num_rows()).sum();
+        if rows <= SMALL_TABLE_ROWS && bytes <= SMALL_TABLE_BYTES {
+            let divided = Divided::new(batches, &[], self)?;
+            let sources: Vec<&RecordBatch> = batches.iter().map(|keyed| &keyed.batch).collect();
+            let sorted = gather(&sources, &divided.sorted(0))?;
+            return (0..rows).step_by(output_rows).try_for_each(|start| {
+                if self.cancel.load(Ordering::Relaxed) {
+                    return Err(Error::Cancelled);
+                }
+                emit(sorted.slice(start, output_rows.min(rows - start)))
+            });
+        }
+        let parts = bytes.div_ceil(self.limits.range_bytes).max(
+            (bytes / self.limits.block_bytes)
+                .min(self.workers * 4)
+                .max(1),
+        );
+        let cuts: Vec<Cut> = quantiles(batches, parts)
+            .into_iter()
+            .map(|(key, place)| Cut {
+                prefix: key_prefix(&key),
+                key,
+                place,
+                shared: false,
+            })
+            .collect();
+        let divided = Divided::new(batches, &cuts, self)?;
+        let mut rows = 0;
+        let starts: Vec<u64> = (0..divided.parts)
+            .map(|part| {
+                let start = rows;
+                rows += divided.rows(part) as u64;
+                start
+            })
+            .collect();
+        self.parallel(
+            divided.parts,
+            self.workers,
+            |part| gather_aligned(batches, &divided.sorted(part), starts[part], output_rows),
+            |sorted| sorted.into_iter().try_for_each(&mut emit),
+        )
+    }
+
+    fn merge_range(
+        &self,
+        runs: &Runs,
+        range: &Range<'_>,
+        number: usize,
+        tickets: &Tickets<'_>,
+        output_rows: usize,
+    ) -> Result<Vec<RecordBatch>, Error> {
+        let mut guard = CloseUnlessDone {
+            tickets,
+            done: false,
+        };
+        let mut batches = Vec::with_capacity(range.pieces.len());
+        let mut places = Vec::new();
+        for (batch, piece) in range.pieces.iter().enumerate() {
+            if self.cancel.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            let rows = runs.spill.read(runs.blocks[piece.run][piece.index].block)?;
+            let keyed = Keyed::new(rows, &self.converter, &self.plan)?;
+            let rows = keyed.batch.num_rows();
+            let before = |boundary: Option<Boundary<'_>>, otherwise: usize| {
+                boundary.map_or(otherwise, |boundary| {
+                    partition_point(rows, |row| {
+                        boundary.is_after(keyed.key(row as u32), piece.run, piece.index)
+                    })
+                })
+            };
+            let kept = before(range.start, 0)..before(range.end, rows);
+            places.extend(kept.map(|row| (batch as u32, row as u32)));
+            batches.push(keyed);
+        }
+        let start = tickets.take(number, places.len());
+        guard.done = true;
+        let Some(start) = start else {
+            return Ok(Vec::new());
+        };
+        let places = sort_places(&batches, places, true);
+        gather_aligned(&batches, &places, start, output_rows)
+    }
+
+    fn merge_runs(
+        &self,
+        runs: &Runs,
+        mut emit: impl FnMut(RecordBatch) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let ranges = plan_ranges(&runs.blocks, runs.limits.range_bytes);
+        let largest = ranges.iter().map(|range| range.bytes).max().unwrap_or(0);
+        let workers = (runs.limits.merge_bytes / (3 * largest).max(1)).clamp(1, self.workers);
+        let tickets = Tickets {
+            state: Mutex::default(),
+            changed: Condvar::new(),
+            cancel: self.cancel,
+        };
+        let output_rows = batch_rows(&self.schema);
+        self.parallel(
+            ranges.len(),
+            workers,
+            |number| self.merge_range(runs, &ranges[number], number, &tickets, output_rows),
+            |sorted| sorted.into_iter().try_for_each(&mut emit),
+        )
+    }
+}
+
+fn partition_point(rows: usize, before: impl Fn(usize) -> bool) -> usize {
+    let (mut low, mut high) = (0, rows);
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if before(middle) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    low
+}
+
+#[derive(Clone, Copy)]
 pub(crate) struct SortConfig<'a> {
     pub(crate) benchmark: Benchmark,
     pub(crate) table: &'static str,
@@ -527,27 +924,69 @@ pub(crate) struct SortConfig<'a> {
     pub(crate) spill_parent: &'a Path,
     pub(crate) workers: usize,
     pub(crate) window: usize,
+    pub(crate) sort_workers: usize,
     pub(crate) cancel: &'a AtomicBool,
 }
 
+#[derive(Clone, Copy)]
+struct Limits {
+    run_bytes: usize,
+    merge_bytes: usize,
+    range_bytes: usize,
+    block_bytes: usize,
+}
+
+impl Limits {
+    fn for_workers(workers: usize) -> Self {
+        Self {
+            run_bytes: RUN_BYTES,
+            merge_bytes: MERGE_BYTES,
+            range_bytes: Self::range_bytes(MERGE_BYTES, workers),
+            block_bytes: BLOCK_BYTES,
+        }
+    }
+
+    /// A range is held twice while it is gathered and once more while it waits its turn.
+    fn range_bytes(merge_bytes: usize, workers: usize) -> usize {
+        (merge_bytes / (3 * workers)).clamp(MIN_RANGE_BYTES, MAX_RANGE_BYTES)
+    }
+
+    fn grown_for(self, table_bytes: f64, workers: usize) -> Self {
+        let growth = (table_bytes / UNSCALED_TABLE_BYTES)
+            .sqrt()
+            .clamp(1.0, MAX_GROWTH);
+        if growth == 1.0 {
+            return self;
+        }
+        let merge_bytes = (self.merge_bytes as f64 * growth) as usize;
+        Self {
+            run_bytes: (self.run_bytes as f64 * growth) as usize,
+            merge_bytes,
+            range_bytes: Self::range_bytes(merge_bytes, workers),
+            ..self
+        }
+    }
+}
+
+/// Sends the rows of a table to `sink` in key order, ties in source order, with the total row
+/// count. The batches do not depend on the worker count or on the memory limits.
 pub(crate) fn sort_table_into<F>(config: &SortConfig<'_>, sink: F) -> Result<u64, Error>
 where
     F: FnMut(u64, RecordBatch) -> Result<(), Error>,
 {
-    sort_table_with_limits(config, DEFAULT_RUN_ROW_LIMIT, DEFAULT_RUN_BYTE_LIMIT, sink)
+    sort_table_with_limits(config, Limits::for_workers(config.sort_workers), sink)
 }
 
 fn sort_table_with_limits<F>(
     config: &SortConfig<'_>,
-    run_row_limit: usize,
-    run_byte_limit: usize,
+    limits: Limits,
     mut sink: F,
 ) -> Result<u64, Error>
 where
     F: FnMut(u64, RecordBatch) -> Result<(), Error>,
 {
     let schema = generate::schema(config.benchmark, config.table, config.options);
-    let (converter, key_indices) = build_row_converter(
+    let (converter, plan) = build_row_converter(
         config.table,
         &schema,
         config.partition_keys,
@@ -555,177 +994,130 @@ where
         config.sort_keys,
         config.clustering,
     )?;
-
-    let mut spill_dir: Option<SpillDir> = None;
-    let mut spill_runs: Vec<PathBuf> = Vec::new();
-    let mut pending: Vec<RecordBatch> = Vec::new();
-    let mut pending_rows = 0usize;
-    let mut pending_bytes = 0usize;
-    let mut total_input_rows = 0u64;
-
-    let flush_run = |pending: &mut Vec<RecordBatch>,
-                     pending_rows: &mut usize,
-                     pending_bytes: &mut usize,
-                     spill_dir: &mut Option<SpillDir>,
-                     spill_runs: &mut Vec<PathBuf>|
-     -> Result<(), Error> {
-        if *pending_rows == 0 {
-            return Ok(());
-        }
-        let merged = concat_batches(&schema, &*pending)
-            .map_err(|e| Error::Encode(format!("failed to concat run batches: {e}")))?;
-        pending.clear();
-        *pending_rows = 0;
-        *pending_bytes = 0;
-        let sorted = sort_batch(&merged, &converter, &key_indices)?;
-        let dir = match spill_dir {
-            Some(dir) => dir,
-            None => spill_dir.insert(SpillDir::create(config.spill_parent, config.table)?),
-        };
-        let run_path = dir.next_run_path();
-        spill_sorted_batch(&run_path, &schema, &sorted)?;
-        spill_runs.push(run_path);
-        Ok(())
+    let context = Context {
+        schema: schema.clone(),
+        converter,
+        plan,
+        limits,
+        workers: config.sort_workers,
+        cancel: config.cancel,
     };
 
+    let mut runs: Option<Runs> = None;
+    let mut buffer: Vec<Keyed> = Vec::new();
+    let mut buffered_bytes = 0;
+    let mut total_rows = 0u64;
+    let jobs = config.slices.count();
     pipeline::ordered(
-        config.slices.count(),
+        jobs,
         config.workers,
         config.window,
         config.cancel,
         Error::worker_failure,
-        |index| {
-            conformed(
+        |job| {
+            let batches = conformed(
                 config.benchmark,
                 config.table,
                 config.scale_factor,
                 config.options,
-                &config.slices.at(index),
+                &config.slices.at(job),
             )
-            .collect::<Result<Vec<RecordBatch>, _>>()
-            .map_err(|e| Error::Encode(format!("failed to generate batches for sort: {e}")))
+            .map(|batch| {
+                let batch = batch.map_err(|e| {
+                    Error::Encode(format!("failed to generate batches for sort: {e}"))
+                })?;
+                let bytes = batch_bytes(&batch)?;
+                let keyed = Keyed::new(batch, &context.converter, &context.plan)?;
+                Ok((keyed, bytes))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+            Ok((job, batches))
         },
-        |batches: Vec<RecordBatch>| {
-            for batch in batches {
-                if batch.num_rows() == 0 {
+        |(job, batches)| {
+            for (keyed, bytes) in batches {
+                if keyed.batch.num_rows() == 0 {
                     continue;
                 }
-                total_input_rows += batch.num_rows() as u64;
-                let row_bytes = batch
-                    .get_array_memory_size()
-                    .div_ceil(batch.num_rows())
-                    .max(1);
-                let mut offset = 0;
-                while offset < batch.num_rows() {
-                    let room = (run_row_limit - pending_rows)
-                        .min(run_byte_limit.saturating_sub(pending_bytes) / row_bytes);
-                    if room == 0 && pending_rows > 0 {
-                        flush_run(
-                            &mut pending,
-                            &mut pending_rows,
-                            &mut pending_bytes,
-                            &mut spill_dir,
-                            &mut spill_runs,
-                        )?;
-                        continue;
-                    }
-                    let len = (batch.num_rows() - offset).min(room.max(1));
-                    pending_rows += len;
-                    pending_bytes += len * row_bytes;
-                    pending.push(batch.slice(offset, len));
-                    offset += len;
+                total_rows += keyed.batch.num_rows() as u64;
+                buffered_bytes += bytes;
+                buffer.push(keyed);
+                let run_bytes = runs.as_ref().map_or(&limits, |runs| &runs.limits).run_bytes;
+                if buffered_bytes < run_bytes {
+                    continue;
                 }
+                let runs = match &mut runs {
+                    Some(runs) => runs,
+                    None => {
+                        let table_bytes = buffered_bytes as f64 * jobs as f64 / (job + 1) as f64;
+                        let limits = limits.grown_for(table_bytes, config.sort_workers);
+                        let parts = (table_bytes as usize / limits.range_bytes)
+                            .min(limits.run_bytes / MIN_PIECE_BYTES);
+                        let mut shared_cuts: Vec<Box<[u8]>> = quantiles(&buffer, parts)
+                            .into_iter()
+                            .map(|(key, _)| key)
+                            .collect();
+                        shared_cuts.dedup();
+                        runs.insert(Runs {
+                            limits,
+                            spill: SpillFile::create(
+                                config.spill_parent,
+                                config.table,
+                                schema.clone(),
+                            )?,
+                            blocks: Vec::new(),
+                            shared_cuts,
+                        })
+                    }
+                };
+                context.spill_run(&buffer, buffered_bytes, runs)?;
+                buffer.clear();
+                buffered_bytes = 0;
             }
             Ok(())
         },
     )?;
 
-    if spill_runs.is_empty() {
-        if pending_rows == 0 {
-            return Ok(0);
-        }
-        let merged = concat_batches(&schema, &pending)
-            .map_err(|e| Error::Encode(format!("failed to concat run batches: {e}")))?;
-        let sorted = sort_batch(&merged, &converter, &key_indices)?;
-        let mut total = 0u64;
-        let mut offset = 0;
-        let batch_size = batch_rows(&schema);
-        while offset < sorted.num_rows() {
-            if config.cancel.load(Ordering::Relaxed) {
-                return Err(Error::Cancelled);
+    let mut output = Rebatch::new(schema);
+    let mut sink = |batch| sink(total_rows, batch);
+    match &mut runs {
+        None if buffer.is_empty() => {}
+        None => context.sort_in_memory(&buffer, buffered_bytes, |batch| {
+            output.push(batch, &mut sink)
+        })?,
+        Some(runs) => {
+            if !buffer.is_empty() {
+                context.spill_run(&buffer, buffered_bytes, runs)?;
             }
-            let len = (sorted.num_rows() - offset).min(batch_size);
-            let piece = sorted.slice(offset, len);
-            total += piece.num_rows() as u64;
-            sink(total_input_rows, piece)?;
-            offset += len;
+            drop(buffer);
+            context.merge_runs(runs, |batch| output.push(batch, &mut sink))?;
         }
-        return Ok(total);
     }
-
-    if pending_rows > 0 {
-        flush_run(
-            &mut pending,
-            &mut pending_rows,
-            &mut pending_bytes,
-            &mut spill_dir,
-            &mut spill_runs,
-        )?;
-    }
-
-    let dir = spill_dir
-        .as_mut()
-        .expect("spill_dir exists whenever spill_runs is non-empty");
-    while spill_runs.len() > MERGE_FAN_IN {
-        let mut next_level = Vec::new();
-        for group in spill_runs.chunks(MERGE_FAN_IN) {
-            if config.cancel.load(Ordering::Relaxed) {
-                return Err(Error::Cancelled);
-            }
-            let out_path = dir.next_run_path();
-            let mut writer = spill_writer(&out_path, &schema)?;
-            merge_runs(
-                group,
-                &schema,
-                &converter,
-                &key_indices,
-                config.cancel,
-                |batch| {
-                    writer
-                        .write(&batch)
-                        .map_err(|e| Error::Encode(format!("{}: {e}", out_path.display())))
-                },
-            )?;
-            writer
-                .finish()
-                .map_err(|e| Error::Encode(format!("{}: {e}", out_path.display())))?;
-            for consumed in group {
-                let _ = fs::remove_file(consumed);
-            }
-            next_level.push(out_path);
-        }
-        spill_runs = next_level;
-    }
-
-    let emitted = merge_runs(
-        &spill_runs,
-        &schema,
-        &converter,
-        &key_indices,
-        config.cancel,
-        |batch| sink(total_input_rows, batch),
-    )?;
-    if emitted != total_input_rows {
+    output.flush(&mut sink)?;
+    if output.emitted != total_rows {
         return Err(Error::Encode(format!(
-            "incomplete external sort: expected {total_input_rows} rows, emitted {emitted}"
+            "incomplete external sort: expected {total_rows} rows, emitted {}",
+            output.emitted
         )));
     }
-    Ok(emitted)
+    Ok(total_rows)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cmp::Reverse;
+    use std::fs;
+
+    use arrow::array::{Date32Array, Int64Array};
+
     use super::*;
+
+    /// Small enough that every test table spills many runs and merges many ranges.
+    const TINY: Limits = Limits {
+        run_bytes: 64 << 10,
+        merge_bytes: 1 << 20,
+        range_bytes: 16 << 10,
+        block_bytes: 4 << 10,
+    };
 
     #[test]
     fn float_nan_follows_finite_values_and_precedes_nulls_in_both_directions() {
@@ -764,7 +1156,9 @@ mod tests {
             }];
             let (converter, key_indices) =
                 build_row_converter("t", &schema, &[], Partitions::Stream, &keys, None).unwrap();
-            let sorted = sort_batch(&batch, &converter, &key_indices).unwrap();
+            let keyed = [Keyed::new(batch.clone(), &converter, &key_indices).unwrap()];
+            let places = sort_places(&keyed, (0..7).map(|row| (0, row)).collect(), false);
+            let sorted = gather(&[&batch], &places).unwrap();
             let ids = sorted
                 .column(1)
                 .as_any()
@@ -803,44 +1197,6 @@ mod tests {
     }
 
     #[test]
-    fn spill_without_footer_is_not_a_complete_run() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("truncated.arrow");
-        let batch = RecordBatch::try_from_iter([(
-            "id",
-            Arc::new(UInt32Array::from(vec![1, 2])) as ArrayRef,
-        )])
-        .unwrap();
-        let schema = batch.schema();
-        let (converter, plan) = build_row_converter(
-            "t",
-            &schema,
-            &[],
-            Partitions::Stream,
-            &[SortKey::new("id")],
-            None,
-        )
-        .unwrap();
-        let mut writer = spill_writer(&path, &schema).unwrap();
-        writer.write(&batch).unwrap();
-        let first_end = fs::metadata(&path).unwrap().len();
-        writer.write(&batch).unwrap();
-        writer.finish().unwrap();
-        drop(writer);
-        RunCursor::open(&path, &converter, &plan).unwrap();
-        File::options()
-            .write(true)
-            .open(&path)
-            .unwrap()
-            .set_len(first_end)
-            .unwrap();
-        assert!(matches!(
-            RunCursor::open(&path, &converter, &plan),
-            Err(Error::Encode(_))
-        ));
-    }
-
-    #[test]
     fn external_merge_sort_spills_merges_and_cleans_up() {
         let dir = tempfile::tempdir().unwrap();
         let cancel = AtomicBool::new(false);
@@ -870,26 +1226,55 @@ mod tests {
             spill_parent: dir.path(),
             workers: 2,
             window: 4,
+            sort_workers: 2,
             cancel: &cancel,
         };
 
         let mut collected = Vec::new();
-        let total = sort_table_with_limits(&config, 500, usize::MAX, |_total, batch| {
+        let total = sort_table_with_limits(&config, TINY, |_total, batch| {
             collected.push(batch);
             Ok(())
         })
         .unwrap();
         assert_eq!(total, 15_000);
-        let schema = collected[0].schema();
-        let spilled = concat_batches(&schema, &collected).unwrap();
-        let mut in_memory = Vec::new();
-        sort_table_with_limits(&config, 20_000, usize::MAX, |_, batch| {
-            in_memory.push(batch);
-            Ok(())
-        })
-        .unwrap();
-        assert_eq!(spilled, concat_batches(&schema, &in_memory).unwrap());
-        let failed = sort_table_with_limits(&config, 500, usize::MAX, |_, _| {
+        let rows = |batch: &RecordBatch| {
+            let dates = batch.column_by_name("o_orderdate").unwrap();
+            let keys = batch.column_by_name("o_orderkey").unwrap();
+            let dates = dates.as_any().downcast_ref::<Date32Array>().unwrap();
+            let keys = keys.as_any().downcast_ref::<Int64Array>().unwrap();
+            let rows = dates.values().iter().zip(keys.values());
+            rows.map(|(&date, &key)| (Reverse(date), key))
+                .collect::<Vec<_>>()
+        };
+        let order: Vec<_> = collected.iter().flat_map(rows).collect();
+        assert!(order.is_sorted(), "ties must keep the source order");
+        for (sort_workers, limits) in [
+            (1, TINY),
+            (7, TINY),
+            (
+                3,
+                Limits {
+                    run_bytes: 300 << 10,
+                    range_bytes: 1 << 10,
+                    ..TINY
+                },
+            ),
+            (1, Limits::for_workers(1)),
+            (5, Limits::for_workers(5)),
+        ] {
+            let config = SortConfig {
+                sort_workers,
+                ..config
+            };
+            let mut batches = Vec::new();
+            sort_table_with_limits(&config, limits, |_, batch| {
+                batches.push(batch);
+                Ok(())
+            })
+            .unwrap();
+            assert!(batches == collected, "workers={sort_workers}");
+        }
+        let failed = sort_table_with_limits(&config, TINY, |_, _| {
             Err(Error::Write("sink failed".into()))
         });
         assert_eq!(failed, Err(Error::Write("sink failed".into())));
@@ -918,14 +1303,12 @@ mod tests {
             spill_parent: dir.path(),
             workers: 1,
             window: 1,
+            sort_workers: 1,
             cancel: &AtomicBool::new(false),
         };
         let mut ids = Vec::new();
-        let total = sort_table_with_limits(&config, 4, usize::MAX, |_, batch| {
-            assert!(
-                batch.num_rows() * dimensions * size_of::<f32>()
-                    <= DEFAULT_RUN_BYTE_LIMIT / MERGE_FAN_IN
-            );
+        let total = sort_table_with_limits(&config, TINY, |_, batch| {
+            assert!(batch.num_rows() * dimensions * size_of::<f32>() <= OUTPUT_BATCH_BYTES);
             let column = batch
                 .column(0)
                 .as_any()
@@ -967,10 +1350,11 @@ mod tests {
             spill_parent: dir.path(),
             workers: 1,
             window: 2,
+            sort_workers: 2,
             cancel: &cancel,
         };
 
-        let err = sort_table_with_limits(&config, 500, usize::MAX, |_total, _batch| {
+        let err = sort_table_with_limits(&config, TINY, |_total, _batch| {
             cancel.store(true, Ordering::Relaxed);
             Ok(())
         })

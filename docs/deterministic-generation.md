@@ -60,9 +60,11 @@ with pa.RecordBatchReader.from_stream(stream) as reader:
 
 Use `stream.layout_hash` for the normalized ordering identity (`None` for
 plain streams). Include the generator options separately in cache keys.
-The Rust sorter uses bounded runs, spilling Arrow IPC batches to the system
-temporary directory when necessary. It hands each output batch directly to
-the reader and stops when the reader is released. No output files are needed.
+The Rust sorter holds up to 128 MiB of rows in memory, or up to 384 MiB for tables
+larger than 2 GiB. When a table does not fit, it spills sorted runs to one private
+file in the system temporary directory and removes the file afterwards. It hands
+each output batch directly to the reader and stops when the reader is released.
+No output files are needed.
 `generate_table` is lazy. Exporting an ordered stream to a reader prepares the
 first sorted batch with Python's lock released. Another thread can call
 `stream.cancel()` during that wait. A foreground Ctrl-C raises `KeyboardInterrupt`;
