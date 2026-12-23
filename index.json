@@ -204,10 +204,15 @@
       "title": "Pin part boundaries in the output contract"
     },
     "release-0-4-10": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-24T22:27:13Z",
+        "generation": "a50ccc67b51d4f7da337d013e720d66e",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Release benchbox-datagen 0.4.10 with the parallel external sort"
     },
     "release-0-4-4": {
