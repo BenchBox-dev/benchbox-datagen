@@ -5,6 +5,17 @@
     "Tag v0.4.10 once at the merged commit; trusted publishing completes with every wheel, the sdist and the TPC-DI goldens; the published wheel is installed and verified.",
     "The released contract manifest lands by a reviewed PR, and the tag, run and artifacts are reported to BenchBox item native-organized-certified-evidence."
   ],
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-23T22:27:11Z",
+      "session": "5a808ff4ff7d4234959b67c14817d7e9",
+      "source": "Owner choice dialog, 2026-12-23 (finishing native generation delivery)",
+      "text": "Finish the faster sort, review it and release benchbox-datagen 0.4.10 to PyPI, adopt it in BenchBox, then certify all 44 cells."
+    }
+  ],
   "description": "Problem: 0.4.9 sorts organized output in runs of at most 122,880 rows, merges 16 at a time on one thread and spills uncompressed. On hosted Linux at SF 10, tpch takes 154 s against an 80 s limit and h2odb 1,114 s against 120 s. Outcome: #115 merged, v0.4.10 on PyPI, and its released contract manifest recorded, so BenchBox can adopt it and certify organized generation.\n\nGates: the owner approved this release on 2026-12-23 after checks and review. Output bytes must equal 0.4.9. Require green CI and a hosted SHIP at the final head. Tag once; never retag or bypass.",
   "sessions": [
     {
@@ -13,6 +24,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "9674f0163b9b420aa8af953410b30526",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-23T22:27:11Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "5ce640c312e5466ea5158545f0ca2e3a",
       "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
     }
   ]
