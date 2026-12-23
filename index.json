@@ -203,6 +203,13 @@
       "status": "done",
       "title": "Pin part boundaries in the output contract"
     },
+    "release-0-4-10": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Release benchbox-datagen 0.4.10 with the parallel external sort"
+    },
     "release-0-4-4": {
       "claim": null,
       "needs": [
