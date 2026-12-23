@@ -9,6 +9,7 @@
     "Only the omp section changes. Version is 19.8.9 or a later qualified stable, and the build and three digests equal those in BenchBox.",
     "The checker runs from the exact clean PR head with the tracked policy and overlay; the owner line is the whole, unedited comment and names that head."
   ],
+  "closing_note": "Merged as #113 (fce510d87d), pinning omp 19.8.9 with the same build and digests as BenchBox #5243. Hosted SHIP on head f8a01b0abc.",
   "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.\n\n22 Dec 2026: retargeted to 19.8.9; the lock must land first. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.\n\n2026-12-23: gateway restarted on 19.8.9. benchbox-datagen#113 opened from the clean qualified head; 32/32 checks on darwin-arm64, and on Linux x64 and arm64 in Theseus run 51235696305.",
   "description": "Pin the same build as BenchBox, changing only the omp section. This repository declares no fixtures of its own, so qualify with the fixtures from the pinned Theseus wheel. External gate: BenchBox gateway-restart-19-8-9-20261222 is done.",
   "sessions": [
@@ -76,6 +77,15 @@
       "generation": "8681af4514e7499da2f1f336efc4f69a",
       "op": "take",
       "op_id": "97a6316dcee84740a43f453daee51ee4",
+      "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c",
+      "at": "2026-12-23T20:27:37Z",
+      "client": "omp-coding-agent",
+      "generation": "8681af4514e7499da2f1f336efc4f69a",
+      "op": "finish",
+      "op_id": "0a955f5a948f4985950168e24c420c14",
       "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
     }
   ]
