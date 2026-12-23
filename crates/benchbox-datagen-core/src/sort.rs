@@ -947,6 +947,8 @@ struct Limits {
     merge_bytes: usize,
     range_bytes: usize,
     block_bytes: usize,
+    /// Runs are not cut into parts smaller than this.
+    piece_bytes: usize,
 }
 
 impl Limits {
@@ -956,6 +958,7 @@ impl Limits {
             merge_bytes: MERGE_BYTES,
             range_bytes: Self::range_bytes(MERGE_BYTES, workers),
             block_bytes: BLOCK_BYTES,
+            piece_bytes: MIN_PIECE_BYTES,
         }
     }
 
@@ -1065,7 +1068,7 @@ where
                         let table_bytes = buffered_bytes as f64 * jobs as f64 / (job + 1) as f64;
                         let limits = limits.grown_for(table_bytes, config.sort_workers);
                         let parts = (table_bytes as usize / limits.range_bytes)
-                            .min(limits.run_bytes / MIN_PIECE_BYTES);
+                            .min(limits.run_bytes / limits.piece_bytes);
                         let mut shared_cuts: Vec<Box<[u8]>> = quantiles(&buffer, parts)
                             .into_iter()
                             .map(|(key, _)| key)
@@ -1131,7 +1134,43 @@ mod tests {
         merge_bytes: 1 << 20,
         range_bytes: 16 << 10,
         block_bytes: 4 << 10,
+        piece_bytes: 1 << 10,
     };
+
+    fn sorted<'a>(
+        benchmark: Benchmark,
+        table: &'static str,
+        slices: &'a SlicePlan,
+        spill_parent: &'a Path,
+        cancel: &'a AtomicBool,
+    ) -> SortConfig<'a> {
+        SortConfig {
+            benchmark,
+            table,
+            scale_factor: 0.01,
+            options: &GeneratorOptions::Default,
+            slices,
+            partition_keys: &[],
+            partitions: Partitions::Stream,
+            sort_keys: &[],
+            clustering: None,
+            spill_parent,
+            workers: 2,
+            window: 4,
+            sort_workers: 2,
+            cancel,
+        }
+    }
+
+    fn collect(config: &SortConfig<'_>, limits: Limits) -> Vec<RecordBatch> {
+        let mut batches = Vec::new();
+        sort_table_with_limits(config, limits, |_, batch| {
+            batches.push(batch);
+            Ok(())
+        })
+        .unwrap();
+        batches
+    }
 
     #[test]
     fn float_nan_follows_finite_values_and_precedes_nulls_in_both_directions() {
@@ -1336,6 +1375,161 @@ mod tests {
         assert_eq!(total, expected);
         assert_eq!(ids.len() as u64, expected);
         assert!(ids.windows(2).all(|pair| pair[1] == pair[0] + 1));
+    }
+
+    #[test]
+    fn repeated_and_clustered_keys_spill_in_stable_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let slices = generate::plan(
+            Benchmark::Tpch,
+            "orders",
+            0.01,
+            None,
+            0,
+            &GeneratorOptions::Default,
+        );
+        let base = sorted(Benchmark::Tpch, "orders", &slices, dir.path(), &cancel);
+        let source = concat_batches(
+            &generate::schema(Benchmark::Tpch, "orders", &GeneratorOptions::Default),
+            &collect(&base, Limits::for_workers(1)),
+        )
+        .unwrap();
+        let columns = |names: [&str; 2]| names.map(str::to_owned).to_vec();
+        let hilbert = ClusteringSpec {
+            method: ClusteringMethod::Hilbert,
+            columns: columns(["o_orderdate", "o_custkey"]),
+        };
+        let z_order = ClusteringSpec {
+            method: ClusteringMethod::ZOrder,
+            columns: columns(["o_shippriority", "o_orderdate"]),
+        };
+        for (sort_keys, clustering) in [
+            (vec![SortKey::new("o_shippriority")], None),
+            (vec![SortKey::new("o_orderstatus")], None),
+            (vec![], Some(&hilbert)),
+            (vec![], Some(&z_order)),
+        ] {
+            let config = SortConfig {
+                sort_keys: &sort_keys,
+                clustering,
+                ..base
+            };
+            let (converter, plan) = build_row_converter(
+                "orders",
+                &source.schema(),
+                &[],
+                Partitions::Stream,
+                &sort_keys,
+                clustering,
+            )
+            .unwrap();
+            let keyed = Keyed::new(source.clone(), &converter, &plan).unwrap();
+            let mut order: Vec<u32> = (0..source.num_rows() as u32).collect();
+            order.sort_by(|&a, &b| keyed.key(a).cmp(keyed.key(b)));
+            let places: Vec<Place> = order.into_iter().map(|row| (0, row)).collect();
+            let expected = gather(&[&source], &places).unwrap();
+            for sort_workers in [1, 5] {
+                let config = SortConfig {
+                    sort_workers,
+                    ..config
+                };
+                let actual = concat_batches(&source.schema(), &collect(&config, TINY)).unwrap();
+                assert!(actual == expected, "{sort_keys:?} {clustering:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn nullable_columns_encode_to_the_same_bytes_under_any_limits() {
+        use benchbox_datagen_writers::{Compression, IncrementalParquetWriter};
+
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let slices = generate::plan(
+            Benchmark::Tpcds,
+            "store_sales",
+            0.01,
+            None,
+            0,
+            &GeneratorOptions::Default,
+        );
+        let sort_keys = [SortKey::new("ss_sold_date_sk")];
+        let config = SortConfig {
+            sort_keys: &sort_keys,
+            ..sorted(
+                Benchmark::Tpcds,
+                "store_sales",
+                &slices,
+                dir.path(),
+                &cancel,
+            )
+        };
+        let bytes = |limits| {
+            let batches = collect(&config, limits);
+            let mut writer =
+                IncrementalParquetWriter::new(Vec::new(), batches[0].schema(), Compression::Snappy)
+                    .unwrap();
+            for batch in &batches {
+                writer.write(batch).unwrap();
+            }
+            writer.finish().unwrap().0
+        };
+        let expected = bytes(TINY);
+        for range_bytes in [256 << 10, 3 << 20, 64 << 20] {
+            let limits = Limits {
+                run_bytes: 1 << 20,
+                merge_bytes: 256 << 20,
+                range_bytes,
+                ..TINY
+            };
+            assert!(bytes(limits) == expected, "range_bytes={range_bytes}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_spill_file_stops_the_merge_with_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let slices = generate::plan(
+            Benchmark::Tpch,
+            "orders",
+            0.01,
+            None,
+            0,
+            &GeneratorOptions::Default,
+        );
+        let sort_keys = [SortKey::new("o_orderdate")];
+        let config = SortConfig {
+            sort_keys: &sort_keys,
+            sort_workers: 4,
+            ..sorted(Benchmark::Tpch, "orders", &slices, dir.path(), &cancel)
+        };
+        let mut emitted = 0;
+        let result = sort_table_with_limits(&config, TINY, |_, batch| {
+            if emitted == 0 {
+                let scratch = fs::read_dir(dir.path()).unwrap().next().unwrap().unwrap();
+                let file = fs::read_dir(scratch.path())
+                    .unwrap()
+                    .next()
+                    .unwrap()
+                    .unwrap();
+                let file = fs::File::options().write(true).open(file.path()).unwrap();
+                file.set_len(0).unwrap();
+            }
+            emitted += batch.num_rows();
+            Ok(())
+        });
+        assert!(matches!(result, Err(Error::Write(_))), "{result:?}");
+        assert!(emitted < 15_000);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        let config = SortConfig {
+            spill_parent: &dir.path().join("missing"),
+            ..config
+        };
+        let result = sort_table_with_limits(&config, TINY, |_, _| Ok(()));
+        assert!(matches!(result, Err(Error::Write(_))), "{result:?}");
     }
 
     #[test]

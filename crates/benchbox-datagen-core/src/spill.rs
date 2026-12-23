@@ -475,6 +475,16 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_write_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let batch = sample();
+        let mut spill = SpillFile::create(dir.path(), "t", batch.schema()).unwrap();
+        spill.file = File::open(&spill.path).unwrap();
+        let encoded = encode_block(&batch).unwrap();
+        assert!(matches!(spill.append(&encoded, 100), Err(Error::Write(_))));
+    }
+
+    #[test]
     fn every_generated_column_type_can_be_spilled() {
         for benchmark in Benchmark::all() {
             for table in benchmark.tables() {
