@@ -153,12 +153,17 @@
       "title": "Pin omp 19.4.8 so the GPT-6.2 fallbacks resolve"
     },
     "omp-stable-pin-20261220": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-24T07:07:16Z",
+        "generation": "3ef2c196241b4810a52d424ad39b56ce",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c"
+      },
       "needs": [
         "theseus-lock-0-3-10-20261222"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Pin omp 19.8.9 or later in benchbox-datagen"
     },
     "ordered-native-batches": {
