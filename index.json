@@ -316,6 +316,13 @@
       "status": "blocked",
       "title": "Return tpcdsgen to the crates.io pin when upstream releases the Scaling override"
     },
+    "review-client-id-migration-20261224": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Pass the App client ID from benchbox-datagen's review workflows"
+    },
     "review-gate-publishing-proof": {
       "claim": null,
       "needs": [],
