@@ -391,7 +391,7 @@ Under the ADR's host rules memory budgets are strict on both hosts; a Linux miss
 blocks the default switch, not an opt-in backend. The SF 1 wall budget is 6.4x below the interim reference (193 s) and
 its memory budget is 3.1x below the reference's 4.72 GiB.
 
-The memory rows hold only for the bounded writer of §7.3; with whole row groups collected the model gives about 6.5 GiB at 10
+The memory rows hold only when batches are encoded as they arrive (§7.3); with whole row groups collected the model gives about 6.5 GiB at 10
 threads.
 
 **Decisions made with the budget rows (the owner approved the rows as written; decisions 2 and 3 became the discarding-sink
