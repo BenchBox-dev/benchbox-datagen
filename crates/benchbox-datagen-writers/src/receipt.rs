@@ -400,7 +400,7 @@ mod tests {
     use parquet::file::metadata::ParquetMetaDataReader;
 
     use super::*;
-    use crate::{Compression, IncrementalParquetWriter};
+    use crate::{Compression, EncoderThreads, ParallelParquetWriter};
 
     const ROWS: i64 = 2500;
     const GROUP: usize = 1000;
@@ -478,13 +478,14 @@ mod tests {
     }
 
     fn write(with_metadata: bool) -> (Vec<u8>, Option<ParquetMetaData>, u64, String) {
-        let mut writer = IncrementalParquetWriter::with_options_and_row_group_rows(
+        let mut writer = ParallelParquetWriter::new(
             DigestWriter::new(Vec::new()),
             schema(),
             Compression::Zstd,
             &[],
             None,
             Some(GROUP),
+            EncoderThreads::new(2).unwrap(),
         )
         .unwrap();
         for range in [0..700, 700..1800, 1800..ROWS] {
@@ -494,7 +495,7 @@ mod tests {
             let (sink, metadata) = writer.finish_with_metadata().unwrap();
             (sink, Some(metadata))
         } else {
-            (writer.finish().unwrap().0, None)
+            (writer.finish_counted().unwrap().0, None)
         };
         let (file, bytes, digest) = sink.into_parts();
         assert_eq!(bytes, file.len() as u64);

@@ -278,34 +278,30 @@ of the SF 1 reference file. With 3,000-row chunks, `W` is about 170 MiB at 10 wo
 totals on the maintainer host: about 0.8 GiB at SF 1, 0.95 GiB at SF 10 and 1.4 GiB at SF 100; on a 4-worker host about
 0.5 GiB at SF 1.
 
-### 7.2 Why the existing writer is not enough
+### 7.2 Why whole row groups are not collected
 
-`ParquetTableWriter` (`benchbox-datagen-writers/src/lib.rs:241-352`) concatenates batches into row groups of 122,880
-rows (`ROW_GROUP_ROWS`, `:24`) and keeps up to `threads + 1` groups in flight (`:273`). At 4.6 KB per row one row group
-is about 543 MiB of Arrow, so the writer alone would hold roughly `(threads + 2) x 543 MiB`: about 6.5 GiB at 10 threads,
-3.3 GiB at 4. That cannot meet any reasonable budget for a 715-column table.
+At 4.6 KB per row one row group of 122,880 rows (`ROW_GROUP_ROWS`) is about 543 MiB of Arrow, so a writer that
+collected whole row groups and encoded several at once would hold gigabytes. That cannot meet any reasonable budget for
+a 715-column table.
 
 ### 7.3 Bounded OBT writer
 
 The ADR already approves a bounded-memory writer provided it does not change values, schema, the 122,880-row row-group
-layout or the writer provenance. `BoundedParquetWriter` (`benchbox-datagen-writers`) keeps all of those and bounds memory
-differently: it opens one row group at a time through `ArrowRowGroupWriterFactory::create_column_writers`, feeds each
-arriving job batch to the per-column writers (leaf arrays from `compute_leaves`, columns spread across scoped threads),
-splits a batch at the 122,880-row boundary with a zero-copy slice, and closes the group when it is full. Only the
-compressed pages of the open group (about 30 MiB) and the in-flight job batches are resident. This is the multi-batch use
-of `ArrowColumnWriter` that the `parquet` crate documents for parallel writing. Compression and encoding stay parallel
-across columns instead of across row groups.
+layout or the writer provenance. `ParallelParquetWriter` (`benchbox-datagen-writers`) keeps all of those: it feeds each
+arriving job batch to the per-column writers of the open row group on a shared pool of encoder threads, splits a batch at
+the 122,880-row boundary with a zero-copy slice, and closes the group when it is full. Beside the compressed pages
+(about 30 MiB per group), `PartedParquetWriter` lets the encoders hold one job batch while the next arrives, and writes
+a closed group to the part before it starts another.
 
 Page boundaries follow the sequence of batches fed to a column writer: the `parquet` crate checks the page limits after
 each mini-batch of a `write` call, and the mini-batch length depends on the column's level representation. The batches are
 the jobs' outputs, whose boundaries are fixed by the chunk constant and the data, so the same rows give the same bytes at
-every thread count; the bytes would change with the chunk constant. A test asserts that the values, row groups, schema and
-provenance equal those of `ParquetTableWriter` for the same rows and that the bytes do not depend on the thread count.
+every thread count; the bytes would change with the chunk constant.
 
 **Part files.** A Parquet file keeps the column metadata of every row group (about 1.1 MB per group for 715 columns)
 until its footer is written, so a single file at SF 100 (about 4,100 row groups) holds several GiB of metadata. The
 OBT is therefore written as part files of at most 400 row groups (49,152,000 rows, about 440 MB of metadata) each:
-`PartedParquetWriter` opens a `BoundedParquetWriter` per part, breaks the part after exactly 400 whole row groups and
+`PartedParquetWriter` opens a `ParallelParquetWriter` per part, breaks the part after exactly 400 whole row groups and
 writes the footer and releases the metadata before the next part opens. The row groups (122,880 rows), column
 statistics, writer properties, schema, values and provenance are unchanged; only the file count differs, so resident
 memory no longer grows with the scale factor. A part holds a fixed number of row groups of a row sequence that does not
@@ -395,7 +391,7 @@ Under the ADR's host rules memory budgets are strict on both hosts; a Linux miss
 blocks the default switch, not an opt-in backend. The SF 1 wall budget is 6.4x below the interim reference (193 s) and
 its memory budget is 3.1x below the reference's 4.72 GiB.
 
-The memory rows hold only for the bounded writer of §7.3; with the existing writer the model gives about 6.5 GiB at 10
+The memory rows hold only when batches are encoded as they arrive (§7.3); with whole row groups collected the model gives about 6.5 GiB at 10
 threads.
 
 **Decisions made with the budget rows (the owner approved the rows as written; decisions 2 and 3 became the discarding-sink

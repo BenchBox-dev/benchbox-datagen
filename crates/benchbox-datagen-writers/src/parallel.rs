@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::thread;
 
+use arrow::compute::concat_batches;
 use arrow::datatypes::SchemaRef;
 use arrow::record_batch::RecordBatch;
 use parquet::arrow::ArrowWriter;
@@ -258,9 +259,12 @@ impl ClosedGroup {
     }
 }
 
-/// Writes the bytes [`crate::IncrementalParquetWriter`] writes for the same batches, but encodes
-/// the columns of each row group on [`EncoderThreads`]. Rows are encoded as they arrive, so the
-/// memory held for them does not depend on the size of a row group.
+/// Writes the bytes Arrow's `ArrowWriter` writes for the same batches, but encodes the columns of
+/// each row group on [`EncoderThreads`]. Rows are encoded as they arrive, so the memory held for them
+/// does not depend on the size of a row group or of the table: at most [`IN_FLIGHT_BYTES`] (or one
+/// larger piece) with the encoders and [`PIECE_BYTES`] plus one batch waiting for them, besides the
+/// encoded pages of the row groups that are not yet in the file. [`Self::whole_row_groups`] instead
+/// holds up to one row group of rows per waiting group, plus the one being collected.
 pub struct ParallelParquetWriter<W: Write + Send> {
     file: SerializedFileWriter<Sink<W>>,
     factory: ArrowRowGroupWriterFactory,
@@ -276,6 +280,9 @@ pub struct ParallelParquetWriter<W: Write + Send> {
     open_replies: Vec<mpsc::Receiver<EncodedColumn>>,
     open_rows: usize,
     closed: VecDeque<ClosedGroup>,
+    max_closed: usize,
+    collected: Option<Vec<RecordBatch>>,
+    collected_rows: usize,
     groups: usize,
     rows: u64,
     max_rows: usize,
@@ -298,6 +305,7 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
         let (file, factory) =
             ArrowWriter::try_new(Sink(Some(sink)), schema.clone(), Some(properties))?
                 .into_serialized_writer()?;
+        let max_closed = encoders.threads.len();
         Ok(Self {
             file,
             factory,
@@ -313,6 +321,9 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
             open_replies: Vec::new(),
             open_rows: 0,
             closed: VecDeque::new(),
+            max_closed,
+            collected: None,
+            collected_rows: 0,
             groups: 0,
             rows: 0,
             max_rows,
@@ -320,7 +331,51 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
         })
     }
 
+    /// Collects each row group and encodes it in one piece, so the bytes depend on the rows and not
+    /// on the batches written. At most `waiting` row groups that are not yet in the file are held;
+    /// with 0, a row group is in the file before the next one is collected.
+    pub fn whole_row_groups(mut self, waiting: usize) -> Self {
+        self.collected = Some(Vec::new());
+        self.max_closed = waiting;
+        self.in_flight_bytes = usize::MAX;
+        self
+    }
+
+    /// Lets the encoders hold one batch at a time and puts a row group in the file before the next
+    /// begins, for rows so wide that a larger window would not fit.
+    pub(crate) fn one_batch_at_a_time(mut self) -> Self {
+        self.piece_bytes = 1;
+        self.in_flight_bytes = 0;
+        self.max_closed = 0;
+        self
+    }
+
     pub fn write(&mut self, batch: &RecordBatch) -> Result<(), Error> {
+        let Some(collected) = &mut self.collected else {
+            return self.feed(batch);
+        };
+        collected.push(batch.clone());
+        self.collected_rows += batch.num_rows();
+        if self.collected_rows < self.max_rows {
+            return Ok(());
+        }
+        let merged = concat_batches(&self.schema, collected.iter())?;
+        collected.clear();
+        let mut offset = 0;
+        while merged.num_rows() - offset >= self.max_rows {
+            self.feed(&merged.slice(offset, self.max_rows))?;
+            offset += self.max_rows;
+        }
+        self.collected_rows = merged.num_rows() - offset;
+        if let Some(collected) = &mut self.collected
+            && self.collected_rows > 0
+        {
+            collected.push(merged.slice(offset, self.collected_rows));
+        }
+        Ok(())
+    }
+
+    fn feed(&mut self, batch: &RecordBatch) -> Result<(), Error> {
         let mut offset = 0;
         while offset < batch.num_rows() {
             let rows = (self.max_rows - self.open_rows).min(batch.num_rows() - offset);
@@ -342,6 +397,9 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
     }
 
     fn encode_pending(&mut self) -> Result<(), Error> {
+        while self.closed.front_mut().is_some_and(ClosedGroup::is_encoded) {
+            self.append_oldest()?;
+        }
         if self.open.is_empty() {
             self.open_group()?;
         }
@@ -392,7 +450,7 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
             columns: std::mem::take(&mut self.open_replies),
             encoded: Vec::new(),
         });
-        while self.closed.len() > self.encoders.threads.len()
+        while self.closed.len() > self.max_closed
             || self.closed.front_mut().is_some_and(ClosedGroup::is_encoded)
         {
             self.append_oldest()?;
@@ -415,13 +473,19 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
     }
 
     pub fn finish_counted(self) -> Result<(W, Written), Error> {
-        let rows = self.rows;
         let (sink, metadata) = self.finish_with_metadata()?;
-        let row_groups = metadata.num_row_groups() as u64;
-        Ok((sink, Written { rows, row_groups }))
+        let written = Written {
+            rows: metadata.file_metadata().num_rows() as u64,
+            row_groups: metadata.num_row_groups() as u64,
+        };
+        Ok((sink, written))
     }
 
     pub fn finish_with_metadata(mut self) -> Result<(W, ParquetMetaData), Error> {
+        if self.collected_rows > 0 {
+            let rest = self.collected.take().unwrap_or_default();
+            self.feed(&concat_batches(&self.schema, &rest)?)?;
+        }
         if self.open_rows > 0 {
             self.close_group()?;
         }
@@ -449,9 +513,27 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
 mod tests {
     use arrow::array::{ArrayRef, Int64Array, StringArray};
     use arrow::buffer::{Buffer, ScalarBuffer};
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
     use super::*;
-    use crate::IncrementalParquetWriter;
+
+    fn arrow_writer_bytes(
+        schema: &SchemaRef,
+        metadata: &[(String, String)],
+        row_group_rows: Option<usize>,
+        batches: &[RecordBatch],
+    ) -> (Vec<u8>, usize) {
+        let max_rows = effective_row_group_rows(schema, row_group_rows);
+        let properties = properties_with_rows(Compression::Zstd, max_rows, metadata, None);
+        let mut writer =
+            ArrowWriter::try_new(Vec::new(), schema.clone(), Some(properties)).unwrap();
+        for batch in batches {
+            writer.write(batch).unwrap();
+        }
+        writer.flush().unwrap();
+        let groups = writer.flushed_row_groups().len();
+        (writer.into_inner().unwrap(), groups)
+    }
 
     #[test]
     fn bytes_match_the_single_threaded_writer_across_row_group_splits() {
@@ -475,15 +557,7 @@ mod tests {
         let schema = batches[0].schema();
         let metadata = [("k".to_owned(), "v".to_owned())];
         for rows in [None, Some(1_000), Some(150)] {
-            let mut expected = IncrementalParquetWriter::with_options_and_row_group_rows(
-                Vec::new(),
-                schema.clone(),
-                Compression::Zstd,
-                &metadata,
-                None,
-                rows,
-            )
-            .unwrap();
+            let (expected, row_groups) = arrow_writer_bytes(&schema, &metadata, rows, &batches);
             let encoders = EncoderThreads::new(3).unwrap();
             let mut actual = ParallelParquetWriter::new(
                 Vec::new(),
@@ -498,14 +572,64 @@ mod tests {
             actual.piece_bytes = 20_000;
             actual.in_flight_bytes = 50_000;
             for batch in &batches {
-                expected.write(batch).unwrap();
                 actual.write(batch).unwrap();
             }
-            let (expected, expected_written) = expected.finish_counted().unwrap();
-            let (actual, actual_written) = actual.finish_counted().unwrap();
-            assert_eq!(actual_written, expected_written);
+            let (actual, written) = actual.finish_counted().unwrap();
+            assert_eq!(
+                written,
+                Written {
+                    rows: 6_300,
+                    row_groups: row_groups as u64
+                }
+            );
             assert!(actual == expected, "row_group_rows={rows:?}");
         }
+    }
+
+    #[test]
+    fn whole_row_groups_do_not_depend_on_batches_threads_or_waiting_groups() {
+        const ROWS: usize = 10_000;
+        let ids = Int64Array::from_iter((0..ROWS as i64).map(|row| (row % 13 != 0).then_some(row)));
+        let steady = Int64Array::from_iter_values(0..ROWS as i64);
+        let all = RecordBatch::try_from_iter_with_nullable([
+            ("id", Arc::new(ids) as ArrayRef, true),
+            ("steady", Arc::new(steady) as ArrayRef, true),
+        ])
+        .unwrap();
+        let schema = all.schema();
+        let groups: Vec<_> = (0..ROWS)
+            .step_by(4_000)
+            .map(|start| all.slice(start, 4_000.min(ROWS - start)))
+            .collect();
+        let (expected, _) = arrow_writer_bytes(&schema, &[], Some(4_000), &groups);
+        for (step, threads, waiting) in [(ROWS, 1, 0), (777, 4, 0), (1_500, 10, 3), (4_001, 4, 1)] {
+            let mut writer = ParallelParquetWriter::new(
+                Vec::new(),
+                schema.clone(),
+                Compression::Zstd,
+                &[],
+                None,
+                Some(4_000),
+                EncoderThreads::new(threads).unwrap(),
+            )
+            .unwrap()
+            .whole_row_groups(waiting);
+            for start in (0..ROWS).step_by(step) {
+                writer
+                    .write(&all.slice(start, step.min(ROWS - start)))
+                    .unwrap();
+            }
+            let (actual, written) = writer.finish_counted().unwrap();
+            assert_eq!((written.rows, written.row_groups), (ROWS as u64, 3));
+            assert!(actual == expected, "step={step} threads={threads}");
+        }
+        let read = ParquetRecordBatchReaderBuilder::try_new(bytes::Bytes::from(expected))
+            .unwrap()
+            .build()
+            .unwrap()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>();
+        assert_eq!(concat_batches(&schema, &read).unwrap(), all);
     }
 
     #[test]

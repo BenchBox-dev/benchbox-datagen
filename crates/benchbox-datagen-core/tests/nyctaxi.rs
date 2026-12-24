@@ -532,9 +532,11 @@ fn oversized_scales_saturate_and_invalid_scales_are_rejected() {
 }
 
 #[test]
-fn bounded_parquet_equals_the_buffered_table_writer_bytes() {
+fn bounded_parquet_equals_the_table_reader_written_in_whole_row_groups() {
     use arrow::record_batch::RecordBatchReader;
-    use benchbox_datagen_writers::{Compression, ParquetTableWriter, ROW_GROUP_ROWS};
+    use benchbox_datagen_writers::{
+        Compression, EncoderThreads, ParallelParquetWriter, ROW_GROUP_ROWS,
+    };
 
     for (table, scale_factor) in [("trips", 0.2), ("hvfhv_trips", 0.05)] {
         let dir = tempfile::tempdir().unwrap();
@@ -558,19 +560,27 @@ fn bounded_parquet_equals_the_buffered_table_writer_bytes() {
             options: GeneratorOptions::Default,
         })
         .unwrap();
-        let mut writer =
-            ParquetTableWriter::new(Vec::new(), reader.schema(), Compression::default(), 1)
-                .unwrap();
+        let mut writer = ParallelParquetWriter::new(
+            Vec::new(),
+            reader.schema(),
+            Compression::default(),
+            &[],
+            None,
+            None,
+            EncoderThreads::new(1).unwrap(),
+        )
+        .unwrap()
+        .whole_row_groups(0);
         let mut rows = 0;
         for batch in reader {
             let batch = batch.unwrap();
             rows += batch.num_rows();
-            writer.write(batch).unwrap();
+            writer.write(&batch).unwrap();
         }
         assert!(
             rows > ROW_GROUP_ROWS,
             "{table} needs more than one row group"
         );
-        assert!(writer.finish().unwrap().0 == written, "{table}");
+        assert!(writer.finish_counted().unwrap().0 == written, "{table}");
     }
 }

@@ -190,10 +190,10 @@ do not have to open the file. Both are `None` for delimited files. Pass
 `digests=True` to get each file's `sha256`, computed as it is written. The file's
 `created_by` carries the same `benchbox-datagen-<major>` identity, so Parquet bytes
 stay stable across releases that do not change generation. Neither
-format's bytes depend on the thread count. For fixed-width float vectors written
-through the incremental Parquet writer, the row ceiling also keeps each group at
-an estimated 128 MiB, calculated using the uncompressed vector width plus a
-128-byte allowance per row. Files record the limit as
+format's bytes depend on the thread count. For tables with fixed-width float
+vectors, the row ceiling also keeps each group at an estimated 128 MiB, unless the
+layout sets `row_group_rows`. The estimate uses the uncompressed vector width plus
+a 128-byte allowance per row. Files record the limit as
 `benchbox.parquet_row_group_bytes` when it changes the row-group layout.
 Files whose row groups stay under the cap are unchanged.
 
