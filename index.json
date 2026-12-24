@@ -208,6 +208,13 @@
       "status": "done",
       "title": "Pin part boundaries in the output contract"
     },
+    "record-contracts-in-release-pr": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Record released output contracts without a second pull request"
+    },
     "release-0-4-10": {
       "claim": null,
       "needs": [],

@@ -1,0 +1,16 @@
+{
+  "acceptance": [
+    "A release leaves no follow-up record pull request, and a deliberately changed old contract still fails CI."
+  ],
+  "description": "Each release needs a second pull request to add its contract record to a file that is now 2.9 MB (review finding, 2026-12-24). The checking tool can already read old tags. Decision gate: change this only if the check still fails when an old contract changes. Guardrail: do not weaken the frozen contract check.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-24T13:54:34Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "685dc00838c546b9a8cf27ffaf3c30e9",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    }
+  ]
+}
