@@ -5,7 +5,11 @@
     "Tag v0.4.10 once at the merged commit; trusted publishing completes with every wheel, the sdist and the TPC-DI goldens; the published wheel is installed and verified.",
     "The released contract manifest lands by a reviewed PR, and the tag, run and artifacts are reported to BenchBox item native-organized-certified-evidence."
   ],
-  "context": "2026-12-23 hosted Linux timings at SF 10 of the unreleased build at 1bfa0a1 (d40af07 only adds the version bump); not certification evidence. Median organized seconds against the limit, then peak RSS MiB: tpch 48.9/80, 1209; tpcds 49.8/80, 1011; h2odb 69.5/120, 784; tpch_skew 102.6/200, 1086; coffeeshop 31.1/120, 804; ssb 36.4/120, 702; clickbench 33.4/120, 900; joinorder_synthetic 35.0/200, 588. All eight are within time and memory limits. BenchBox runs 51435996609, 51436002387, 51436110713, 51436007627, 51436012719, 51458160436, 51458164928, 51458169108. Not measured with this build: amplab, tsbs_devops and vector_search at SF 10, and Linux memory at SF 1, where clickbench and vector_search are forecast near 830 MiB against 1,024 MiB.",
+  "acceptance_met": [
+    "#115 merges with green CI and a successful review of its final head; contract, licence and golden checks pass, and output bytes equal 0.4.9.",
+    "Hosted Linux SF 10 runs of the merged code meet twice the plain budgets for tpch, tpcds and h2odb, with peak memory recorded."
+  ],
+  "context": "2026-12-23 hosted Linux timings at SF 10 of the unreleased build at 1bfa0a1 (d40af07 only adds the version bump); not certification evidence. Median organized seconds against the limit, then peak RSS MiB: tpch 48.9/80, 1209; tpcds 49.8/80, 1011; h2odb 69.5/120, 784; tpch_skew 102.6/200, 1086; coffeeshop 31.1/120, 804; ssb 36.4/120, 702; clickbench 33.4/120, 900; joinorder_synthetic 35.0/200, 588. All eight are within time and memory limits. BenchBox runs 51435996609, 51436002387, 51436110713, 51436007627, 51436012719, 51458160436, 51458164928, 51458169108. Not measured with this build: amplab, tsbs_devops and vector_search at SF 10, and Linux memory at SF 1, where clickbench and vector_search are forecast near 830 MiB against 1,024 MiB.\n\n2026-12-24: #115 merged as 762bab9c29a8569f1402d66362ed07ab318f8e6e at reviewed head d40af072c2 (hosted verdict SHIP, no open findings; no failing check). main has the same tree as that head, version 0.4.10. Not tagged yet: two hosted Linux SF 1 memory runs of the unreleased build come first, clickbench (BenchBox run 51470975885) and vector_search (51470979596), limit 1,024 MiB, because a published version cannot be replaced. If both pass, tag v0.4.10 once at the merge commit.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
@@ -50,6 +54,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "f68ac51cc0ab4042a3db32078dbc5db0",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-24T00:43:14Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "42e9efc4f2bb4daea8937a6194ad9a5a",
       "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
     }
   ]
