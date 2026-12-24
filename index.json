@@ -67,12 +67,17 @@
       "title": "Implement remaining dynamic benchmark parameter draws in Rust"
     },
     "hosted-routes-20261220": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-25T09:18:43Z",
+        "generation": "5ac3e0f4516545fbaa36e0ef41893bb9",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c"
+      },
       "needs": [
         "omp-stable-pin-20261220"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Switch benchbox-datagen hosted reviews to Claude 5.6"
     },
     "layout-hive-partitioning": {
