@@ -7,6 +7,17 @@
     "Guardrail: adopt one repository first (Theseus) and confirm its review before merging the next. On failure stop and ask the owner."
   ],
   "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.\n\n24 Dec 2026: this repository's Claude 5.6 review evidence may come from the lock or adoption PR, so this item no longer waits for hosted-routes-20261220 to close. \n\n24 Dec 2026: adopt Theseus 0.3.13, not 0.3.12. Independent reviews of 0.3.12 found four defects, fixed by theseus #202 (tracker item release-0-3-13-20261224). Every lock or review-policy pull request in the Theseus repository also needs a recorded independent review of its exact final head before it merges.\n\n\nBatch later reviewer-tool pin updates into one pull request where the gate allows.",
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-24T16:10:10Z",
+      "session": "ecfcdc4d46a74b8c8ebc863fd648f3d2",
+      "source": "Owner decision form, answered 24 December 2026",
+      "text": "Accept the risk in PR 118 finding D1: a BenchBox settings change reaches this repository without a review here. Post the ruling to withdraw D1 from the owner's account."
+    }
+  ],
   "description": "In one PR, or two if the gate requires the lock first, update the Theseus lock, name BenchBox develop as the shared source, and delete the local overlay and omp section.",
   "sessions": [
     {
@@ -40,6 +51,14 @@
       "op": "update",
       "op_id": "b4d9b30e47764f8782e361a818591093",
       "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c",
+      "at": "2026-12-24T16:10:10Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "5e1da75f25884efbb175ed11f12767de",
+      "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
     }
   ]
 }
