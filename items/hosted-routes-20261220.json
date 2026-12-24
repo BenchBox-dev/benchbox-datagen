@@ -12,6 +12,7 @@
     "Verify: every role and chain in the merged .github/review-omp-config.yml equals the approved chains.",
     "Guardrail: do not trigger extra reviews or force a fallback to obtain that evidence."
   ],
+  "closing_note": "Merged as #114 (55e9e2cdc4) with a hosted SHIP. The overlay matches the approved chains and is byte-identical in all four repositories. First ordinary review on the new settings: #117, run 51549653130, large, answered by claude-opus-5-6 at medium with a valid SHIP.",
   "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.\n\n20 Dec baseline: isolated gateway-only omp 19.4.8 with current shared overlay and review-datagen scoped credential; exclude Anthropic for resolver, @review at 200k selected gpt-6.2-sol:high. Exact nonce d870e3d4e609 returned by openai-codex/gpt-6.2-sol, exit 0, stop. Additional review-ci @default gpt-6.2-sol:medium control 18637c945ad1 passed. Client receipts, not independent gateway logs or midrun failover. No route winner; no new grants. Qualification failed through 19.8.6; re-prove after pin changes.\n\n22 Dec 2026: retargeted from the Astra 6.3 evaluation, which stays held, to the approved Claude 5.6 chains. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.\n\n23 Dec 2026: the BenchBox pilot condition is replaced by the decision gate in the acceptance list. Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.\n\n24 Dec 2026: the BenchBox decision gate is met: gateway grants refreshed and Opus 5.6, Sonnet 5.6 and GPT-6.3 Astra each answered a direct request as themselves.\n\n24 Dec 2026: #114 merged as 55e9e2cdc4 with a hosted SHIP (owner ruling WITHDRAW D1) and green required checks. The merged overlay is byte-identical in benchbox-datagen and benchbox-sqlglot and holds the approved chains. Remaining: the next ordinary medium or larger review on a Claude 5.6 model.",
   "decisions": [
     {
@@ -130,6 +131,15 @@
       "generation": "5ac3e0f4516545fbaa36e0ef41893bb9",
       "op": "take",
       "op_id": "e2d2351ccf6d462aab007f0ad94023b1",
+      "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c",
+      "at": "2026-12-24T09:18:46Z",
+      "client": "omp-coding-agent",
+      "generation": "5ac3e0f4516545fbaa36e0ef41893bb9",
+      "op": "finish",
+      "op_id": "ce1c39363b18414395cc95a84c1f19fc",
       "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
     }
   ]
