@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "PyPI serves 0.4.11 for all platforms plus the source package, and a clean install generates h2odb SF 1.",
+    "Every output contract recorded for 0.4.10 has the same value in 0.4.11.",
+    "The 0.4.11 contract record is merged and required CI is green."
+  ],
+  "description": "Owner approved publishing to PyPI on 2026-12-24 once checks and review pass. Follow the 0.4.10 procedure: version bump in the feature pull request, tag the reviewed merge, publish by workflow, then record the released contracts.\nDecision gates: tag only when every criterion of one-parallel-parquet-writer is met. A failed or missing platform build publishes nothing.\nGuardrails: a published version cannot be replaced; never reuse a tag; one release for all of this work.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-24T13:54:31Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "c106ed3ccf7646ef85315b13d311e03f",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    }
+  ]
+}

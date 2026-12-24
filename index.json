@@ -215,6 +215,15 @@
       "status": "done",
       "title": "Release benchbox-datagen 0.4.10 with the parallel external sort"
     },
+    "release-0-4-11": {
+      "claim": null,
+      "needs": [
+        "one-parallel-parquet-writer"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Release benchbox-datagen 0.4.11 with the single parallel writer"
+    },
     "release-0-4-4": {
       "claim": null,
       "needs": [
