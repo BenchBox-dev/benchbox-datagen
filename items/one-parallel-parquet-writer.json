@@ -8,6 +8,15 @@
     "The duplicated part-file code is one helper. Each superseded writer is deleted, or the caller that still needs it is recorded.",
     "Hosted review SHIP and required CI on the final head; merged."
   ],
+  "acceptance_met": [
+    "Frozen golden and output-contract checks pass unchanged, and files are byte-identical with 1, 4 and 10 threads.",
+    "All Rust and Python suites pass in CI on every supported platform.",
+    "In one hosted Linux job, 0.4.10 and the release build of the final head run alternately, three times each. Medians are recorded for the eleven plain Parquet cases at SF 1 and 10 and for sorted h2odb trips as Delta at SF 1. h2odb and clickbench Parquet and h2odb Delta are at least 1.5 times faster.",
+    "Hosted Linux peak RSS is within the limits above for the eleven plain cases at SF 1 and 10, and within existing limits for tpcds_obt, nyctaxi and flightdata at each scale that has one. Peak RSS of sorted h2odb and lineitem as Delta at SF 1 is recorded beside 0.4.10. Table recorded here.",
+    "The same pull request raises the SF 1 Parquet memory limit from 512 to 768 MiB in tools/synthetic_configs/clickbench.py and vector_search.py, with the tests that pin it. No other limit changes.",
+    "The duplicated part-file code is one helper. Each superseded writer is deleted, or the caller that still needs it is recorded.",
+    "Hosted review SHIP and required CI on the final head; merged."
+  ],
   "context": "Closed: the Python vector row-group rule stays, because removing it needs new library API to save 27 lines. BenchBox reads the memory limits from the library's release tag, so the new limit must be merged before 0.4.11 is tagged.\n\n\nMeasured on hosted Linux, 4 cores, 0.4.10 against benchbox-datagen #119, alternating, medians of three; all files byte-identical.\nSF 1 s: h2odb 7.07 to 2.57, clickbench 3.02 to 1.18, vector_search 3.60 to 1.50, amplab 2.37 to 1.21, h2odb trips Delta 13.71 to 7.74, lineitem Delta 8.11 to 5.22. SF 10 s: h2odb 65.3 to 27.2, clickbench 64.7 to 20.0, vector_search 34.3 to 18.8, amplab 25.5 to 10.6, tpcds_obt 312 to 293.\nPeak MiB, SF 1 / SF 10: clickbench 343 / 426, vector_search 595 / 639, h2odb 294 / 395, amplab 292 / 775, tpcds_obt 717 / 1,341, nyctaxi 162 / 173, flightdata 190 / 267. Delta SF 1: h2odb trips 235 to 349, lineitem 537 to 676.\nSlower case: tsbs_devops SF 10, 4% (14.13 to 14.62 s over eight pairs) with 5% more CPU, in every pair. One more waiting row group does not change it, so the likely cause is handing each column to the encoder pool as its own task [inferred]. Accepted: 0.5 s. coffeeshop is within 1%.",
   "description": "Problem: plain h2odb, clickbench, amplab and vector_search use one CPU core, and Delta and Iceberg staging encodes on one thread, because each memory problem got its own writer. Root cause: when the parallel writer arrived in 0.4.10, only sorted output used it. Outcome: ParallelParquetWriter serves plain files, parts, and Delta and Iceberg staging; writers nothing uses are deleted; the two copies of the part-file open and close code become one helper.\nDecision gates: (1) If any output byte or frozen contract changes, stop: the change is wrong. (2) Plain SF 1 peak RSS on hosted Linux may reach 768 MiB for clickbench and vector_search only (owner, 2026-12-24); every other existing limit holds. (3) A table still over its limit gets fewer generator workers; only if that fails does it keep its current writer, recorded here. (4) Delete a writer only when nothing calls it.\n(5) If a case named in the speed criterion is under 1.5 times, or another case is slower in all three pairs, find the cause before merging and record it; ask the owner before releasing without the gain.\nGuardrails: no Python API change; no new scheduler, option or output format; partition transforms and the unfinished layout options stay (owner decision); measure on hosted Linux, not only on a Mac; heavy local runs only under the lock.",
   "sessions": [
@@ -51,6 +60,14 @@
       "generation": "72ad6e30221f4e2db855ae6a4523e6c7",
       "op": "renew",
       "op_id": "dae1824f926e43bd942df9425dca6c2f",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-24T18:12:34Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "e144f3f59dc9449f8b3499ad28d8b087",
       "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
     }
   ]
