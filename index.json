@@ -179,9 +179,9 @@
     },
     "one-parallel-parquet-writer": {
       "claim": {
-        "expires_at": "2026-12-25T16:57:24Z",
+        "expires_at": "2026-12-25T17:51:22Z",
         "generation": "72ad6e30221f4e2db855ae6a4523e6c7",
-        "renewals": 0,
+        "renewals": 1,
         "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f"
       },
       "needs": [],
