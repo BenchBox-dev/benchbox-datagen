@@ -1,6 +1,7 @@
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
@@ -8,9 +9,10 @@ use crate::layout::digest;
 use arrow::array::ArrayRef;
 use arrow::record_batch::RecordBatch;
 use arrow::row::{RowConverter, SortField};
-use benchbox_datagen_writers::{DigestWriter, IncrementalParquetWriter, file_metrics};
+use benchbox_datagen_writers::{DigestWriter, EncoderThreads, ParallelParquetWriter, file_metrics};
 use serde_json::{Value, json};
 
+use crate::output::thread_counts;
 use crate::physical::PhysicalSchema;
 use crate::sort::{Partitions, SortConfig, sort_table_into};
 use crate::{
@@ -44,7 +46,7 @@ fn encode_error(error: impl std::fmt::Display) -> Error {
     Error::Encode(error.to_string())
 }
 
-type Writer = IncrementalParquetWriter<DigestWriter<BufWriter<File>>>;
+type Writer = ParallelParquetWriter<DigestWriter<BufWriter<File>>>;
 
 struct ActiveFile {
     name: String,
@@ -59,6 +61,7 @@ struct Output<'a> {
     physical: PhysicalSchema,
     compression: Compression,
     group_rows: Option<usize>,
+    encoders: Arc<EncoderThreads>,
     files: Vec<Value>,
     active: Option<ActiveFile>,
 }
@@ -67,13 +70,14 @@ impl Output<'_> {
     fn open(&mut self, ordinal: u64, partition: Vec<Value>) -> Result<(), Error> {
         let name = format!("part-{ordinal:08}.parquet");
         let file = File::create_new(self.dir.join(&name)).map_err(write_error)?;
-        let writer = IncrementalParquetWriter::with_options_and_row_group_rows(
+        let writer = ParallelParquetWriter::new(
             DigestWriter::new(BufWriter::new(file)),
             self.physical.schema.clone(),
             self.compression,
             &[],
             None,
             self.group_rows,
+            self.encoders.clone(),
         )
         .map_err(encode_error)?;
         self.active = Some(ActiveFile {
@@ -406,11 +410,13 @@ pub fn stage_table(
         return Err(Error::Cancelled);
     }
     let (id, directory) = data_directory(&request.output_dir)?;
+    let (workers, buffered) = thread_counts(request.threads);
     let mut output = Output {
         dir: directory.path(),
         physical,
         compression,
         group_rows,
+        encoders: EncoderThreads::new(workers).map_err(write_error)?,
         files: Vec::new(),
         active: None,
     };
@@ -423,7 +429,6 @@ pub fn stage_table(
             seed,
             &source.options,
         );
-        let workers = request.threads.map_or(2, |count| count.get().min(4));
         let config = SortConfig {
             benchmark: source.benchmark,
             table,
@@ -439,8 +444,8 @@ pub fn stage_table(
             sort_keys: &layout.sort,
             clustering: layout.clustering.as_ref(),
             spill_parent: directory.path(),
-            workers,
-            window: workers,
+            workers: buffered,
+            window: buffered,
             sort_workers: workers,
             cancel,
         };

@@ -1442,7 +1442,7 @@ mod tests {
 
     #[test]
     fn nullable_columns_encode_to_the_same_bytes_under_any_limits() {
-        use benchbox_datagen_writers::{Compression, IncrementalParquetWriter};
+        use benchbox_datagen_writers::{Compression, EncoderThreads, ParallelParquetWriter};
 
         let dir = tempfile::tempdir().unwrap();
         let cancel = AtomicBool::new(false);
@@ -1467,13 +1467,20 @@ mod tests {
         };
         let bytes = |limits| {
             let batches = collect(&config, limits);
-            let mut writer =
-                IncrementalParquetWriter::new(Vec::new(), batches[0].schema(), Compression::Snappy)
-                    .unwrap();
+            let mut writer = ParallelParquetWriter::new(
+                Vec::new(),
+                batches[0].schema(),
+                Compression::Snappy,
+                &[],
+                None,
+                None,
+                EncoderThreads::new(2).unwrap(),
+            )
+            .unwrap();
             for batch in &batches {
                 writer.write(batch).unwrap();
             }
-            writer.finish().unwrap().0
+            writer.finish_counted().unwrap().0
         };
         let expected = bytes(TINY);
         for range_bytes in [256 << 10, 3 << 20, 64 << 20] {

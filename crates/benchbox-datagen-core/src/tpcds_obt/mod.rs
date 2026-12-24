@@ -18,7 +18,9 @@ use std::path::Path;
 use std::str::FromStr;
 use std::sync::atomic::AtomicBool;
 
-use benchbox_datagen_writers::{Compression, Error as WriterError, PartedParquetWriter};
+use benchbox_datagen_writers::{
+    Compression, EncoderThreads, Error as WriterError, PartedParquetWriter,
+};
 
 use self::dims::Dimensions;
 use self::job::{Chunk, Context, Data};
@@ -385,10 +387,12 @@ fn generate(
                     bytes: sink.bytes,
                 })
             });
+            let encoders =
+                EncoderThreads::new(threads).map_err(|error| writer_error(&data_path, error))?;
             Output::Parquet(Box::new(PartedParquetWriter::new(
                 schema,
                 options.compression,
-                threads,
+                encoders,
                 PART_ROW_GROUPS,
                 open,
                 close,

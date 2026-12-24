@@ -28,15 +28,16 @@ acceptance config. The registry needs no broader dispatch changes.
    are the default-size forms. Part slicing, the header (first part only),
    `warm` and the single-file chunking all follow the declared size. Changing
    block size does not itself change Parquet row groups. The default is 122,880
-   rows, with a byte cap for fixed-width float vectors using incremental Parquet
-   output; a buffered writer still holds a row group of wide rows. The block
+   rows, with a byte cap for fixed-width float vectors. The block
    size affects the generated data through what `block(index)` derives from the index (for example
    per-block random streams), so changing it on an existing table changes its
    data unless the table derives values from the row number.
    For a wide table whose measured default-thread peak exceeds its budget,
-   override `Generator::bounded_output(table)` for that table. This streams one
-   block at a time and serializes parts; Parquet uses a single incremental encoder
-   with the same row-group size and writer properties. Existing tables should not
+   override `Generator::bounded_output(table)` for that table. Parquet then encodes
+   each block as it arrives instead of collecting a whole row group first, at most
+   four blocks are generated at once and parts are written one at a time, with the
+   same row-group size and writer properties. Delimited output uses at most two
+   workers. Existing tables should not
    opt in without validating their output identity and memory budgets.
 
    **Row counts and key ranges are closed-form functions of the scale

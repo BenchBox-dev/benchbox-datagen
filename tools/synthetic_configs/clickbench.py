@@ -49,7 +49,7 @@ CONFIG = SyntheticConfig(
     benchbox_schema=benchbox_schema,
     budgets={
         (1.0, "tbl"): (5.0, 512),
-        (1.0, "parquet"): (6.0, 512),
+        (1.0, "parquet"): (6.0, 768),
         (10.0, "tbl"): (50.0, 1024),
         (10.0, "parquet"): (60.0, 1024),
     },

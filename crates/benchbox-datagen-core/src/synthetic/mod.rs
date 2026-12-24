@@ -319,7 +319,7 @@ mod tests {
             Float64Array, Int32Array, Int64Array, TimestampMicrosecondArray,
         };
         use arrow::datatypes::{DataType, Field, TimeUnit};
-        use benchbox_datagen_writers::{Compression, ParquetTableWriter};
+        use benchbox_datagen_writers::{Compression, EncoderThreads, ParallelParquetWriter};
         use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
         use super::super::*;
@@ -674,13 +674,21 @@ mod tests {
                 .map(Result::unwrap)
                 .collect();
             let file = tempfile::tempfile().unwrap();
-            let mut writer =
-                ParquetTableWriter::new(file, table.schema(), Compression::None, 1).unwrap();
+            let mut writer = ParallelParquetWriter::new(
+                file,
+                table.schema(),
+                Compression::None,
+                &[],
+                None,
+                None,
+                EncoderThreads::new(1).unwrap(),
+            )
+            .unwrap();
             for batch in &batches {
-                writer.write(batch.clone()).unwrap();
+                writer.write(batch).unwrap();
             }
-            let (file, rows) = writer.finish().unwrap();
-            assert_eq!(rows, ROWS);
+            let (file, written) = writer.finish_counted().unwrap();
+            assert_eq!(written.rows, ROWS);
             let read: Vec<RecordBatch> = ParquetRecordBatchReaderBuilder::try_new(file)
                 .unwrap()
                 .build()

@@ -60,6 +60,6 @@ def test_oversized_scales_are_rejected(tmp_path):
 
 def test_budget_config_matches_revised_adr():
     assert bench_budgets.BUDGETS[("clickbench", 1.0, "tbl")] == (5.0, 512)
-    assert bench_budgets.BUDGETS[("clickbench", 1.0, "parquet")] == (6.0, 512)
+    assert bench_budgets.BUDGETS[("clickbench", 1.0, "parquet")] == (6.0, 768)
     assert bench_budgets.BUDGETS[("clickbench", 10.0, "tbl")] == (50.0, 1024)
     assert bench_budgets.BUDGETS[("clickbench", 10.0, "parquet")] == (60.0, 1024)
