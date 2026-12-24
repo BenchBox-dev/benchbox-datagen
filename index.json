@@ -168,6 +168,13 @@
       "status": "done",
       "title": "Pin omp 19.8.9 or later in benchbox-datagen"
     },
+    "one-parallel-parquet-writer": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Write every Parquet path with the one parallel writer"
+    },
     "ordered-native-batches": {
       "claim": null,
       "needs": [

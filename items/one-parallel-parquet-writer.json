@@ -1,0 +1,21 @@
+{
+  "acceptance": [
+    "Frozen golden and output-contract checks pass unchanged, and files are byte-identical with 1, 4 and 10 threads.",
+    "All Rust and Python suites pass in CI on every supported platform.",
+    "Hosted Linux, median of three against 0.4.10 on the same runner type: h2odb SF 1 and 10 and clickbench SF 1 plain Parquet and h2odb trips Delta are at least 1.5 times faster, and no other plain case is more than 10% slower.",
+    "Hosted Linux peak RSS of all eleven plain cases at SF 1 and 10 is within the limits above; table recorded here.",
+    "The pull request removes at least one superseded writer and the duplicated file code, or records which caller still needs each writer.",
+    "Hosted review SHIP and required CI on the final head; merged."
+  ],
+  "description": "Problem: plain h2odb, clickbench, amplab and vector_search use one CPU core, and Delta and Iceberg staging encodes on one thread, because each memory problem got its own writer. Root cause: when the parallel writer arrived in 0.4.10, only sorted output used it. Outcome: ParallelParquetWriter serves plain files, parts, and Delta and Iceberg staging; writers nothing uses are deleted; the two copies of the part-file open and close code become one helper.\nDecision gates: (1) If any output byte or frozen contract changes, stop: the change is wrong. (2) Plain SF 1 peak RSS on hosted Linux may reach 768 MiB for clickbench and vector_search only (owner, 2026-12-24); every other existing limit holds. (3) A table still over its limit gets fewer generator workers; only if that fails does it keep its current writer, recorded here. (4) Delete a writer only when nothing calls it.\nGuardrails: no Python API change; no new scheduler, option or output format; partition transforms and the unfinished layout options stay (owner decision); measure on hosted Linux, not only on a Mac; heavy local runs only under the lock.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-24T13:54:29Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "2d6036e8c6f84868a50270b12a07b8e3",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    }
+  ]
+}
