@@ -232,17 +232,12 @@
       "title": "Release benchbox-datagen 0.4.10 with the parallel external sort"
     },
     "release-0-4-11": {
-      "claim": {
-        "expires_at": "2026-12-25T23:05:19Z",
-        "generation": "f4930586bcbc42d482b5ca59d0184d31",
-        "renewals": 1,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f"
-      },
+      "claim": null,
       "needs": [
         "one-parallel-parquet-writer"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Release benchbox-datagen 0.4.11 with the single parallel writer"
     },
     "release-0-4-4": {
