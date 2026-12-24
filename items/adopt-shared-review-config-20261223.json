@@ -6,7 +6,11 @@
     "Verify: after merging, one gate and one review sweep pass, and one ordinary review records the BenchBox commit it used and a valid verdict.",
     "Guardrail: adopt one repository first (Theseus) and confirm its review before merging the next. On failure stop and ask the owner."
   ],
-  "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.\n\n24 Dec 2026: this repository's Claude 5.6 review evidence may come from the lock or adoption PR, so this item no longer waits for hosted-routes-20261220 to close. \n\n24 Dec 2026: adopt Theseus 0.3.13, not 0.3.12. Independent reviews of 0.3.12 found four defects, fixed by theseus #202 (tracker item release-0-3-13-20261224). Every lock or review-policy pull request in the Theseus repository also needs a recorded independent review of its exact final head before it merges.\n\n\nBatch later reviewer-tool pin updates into one pull request where the gate allows.",
+  "acceptance_met": [
+    "Verify: no local overlay or omp pin remains, and nothing still refers to the deleted file.",
+    "Guardrail: adopt one repository first (Theseus) and confirm its review before merging the next. On failure stop and ask the owner."
+  ],
+  "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.\n\n24 Dec 2026: this repository's Claude 5.6 review evidence may come from the lock or adoption PR, so this item no longer waits for hosted-routes-20261220 to close. \n\n24 Dec 2026: adopt Theseus 0.3.13, not 0.3.12. Independent reviews of 0.3.12 found four defects, fixed by theseus #202 (tracker item release-0-3-13-20261224). Every lock or review-policy pull request in the Theseus repository also needs a recorded independent review of its exact final head before it merges.\n\n\nBatch later reviewer-tool pin updates into one pull request where the gate allows.\n\n24 Dec 2026: PR 118 is open and ready: hosted SHIP on head af7149031f after the recorded owner ruling on D1, all required checks green. The settings read from BenchBox equal the deleted ones, and Theseus has proven an ordinary review on them (run 51562440686). It must not merge before BenchBox PR 5298. Check the settings against BenchBox develop again just before merging.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c",
@@ -58,6 +62,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "5e1da75f25884efbb175ed11f12767de",
+      "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c",
+      "at": "2026-12-24T19:18:09Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "8df92d9048ea4949b61c8ae1ea851256",
       "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
     }
   ]
