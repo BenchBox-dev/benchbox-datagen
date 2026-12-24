@@ -473,10 +473,12 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
     }
 
     pub fn finish_counted(self) -> Result<(W, Written), Error> {
-        let rows = self.rows;
         let (sink, metadata) = self.finish_with_metadata()?;
-        let row_groups = metadata.num_row_groups() as u64;
-        Ok((sink, Written { rows, row_groups }))
+        let written = Written {
+            rows: metadata.file_metadata().num_rows() as u64,
+            row_groups: metadata.num_row_groups() as u64,
+        };
+        Ok((sink, written))
     }
 
     pub fn finish_with_metadata(mut self) -> Result<(W, ParquetMetaData), Error> {
