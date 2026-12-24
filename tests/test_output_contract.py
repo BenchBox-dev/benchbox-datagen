@@ -163,7 +163,7 @@ def test_the_manifest_regenerates_at_a_tag():
 
 def test_every_release_since_0_4_0_is_recorded_and_only_vector_search_changed_between_them():
     released = benchbox_datagen.released_output_contracts()
-    versions = list(released)
+    versions = sorted(released, key=output_contracts.version_key)
     assert versions[:5] == ["0.4.0", "0.4.1", "0.4.2", "0.4.3", "0.4.4"]
     changed = set()
     for old, new in zip(versions, versions[1:]):
