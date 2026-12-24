@@ -441,6 +441,7 @@ pub fn stage_table(
             spill_parent: directory.path(),
             workers,
             window: workers,
+            sort_workers: workers,
             cancel,
         };
         ordered_output(&config, layout, converter, request.parts, &mut output)?;

@@ -161,6 +161,7 @@ impl OrderedReader {
                     spill_parent: &std::env::temp_dir(),
                     workers: 2,
                     window: 2,
+                    sort_workers: 2,
                     cancel: &cancel,
                 };
                 sort_table_into(&config, |_, batch| {

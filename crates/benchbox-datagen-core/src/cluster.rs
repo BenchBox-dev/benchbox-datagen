@@ -202,9 +202,27 @@ fn extract_ordered_coord(col: &ArrayRef, row: usize, col_name: &str) -> Result<O
     Ok(Some(coord))
 }
 
+/// Moves bit `i` of `value` to bit `2 * i`.
+fn spread_bits(value: u64) -> u128 {
+    let half = |half: u64| {
+        let mut bits = half & 0xffff_ffff;
+        bits = (bits | (bits << 16)) & 0x0000_ffff_0000_ffff;
+        bits = (bits | (bits << 8)) & 0x00ff_00ff_00ff_00ff;
+        bits = (bits | (bits << 4)) & 0x0f0f_0f0f_0f0f_0f0f;
+        bits = (bits | (bits << 2)) & 0x3333_3333_3333_3333;
+        (bits | (bits << 1)) & 0x5555_5555_5555_5555
+    };
+    u128::from(half(value)) | (u128::from(half(value >> 32)) << 64)
+}
+
 pub fn z_order_bytes(coords: &[u64], out: &mut [u8]) {
     let dims = coords.len();
     debug_assert_eq!(out.len(), dims * 8);
+    if let &[low, high] = coords {
+        let key = spread_bits(low) | (spread_bits(high) << 1);
+        out.copy_from_slice(&key.to_be_bytes());
+        return;
+    }
     out.fill(0);
     let total_bits = 64 * dims;
     for bit in 0..64 {
@@ -250,6 +268,11 @@ pub fn hilbert_index_bytes(coords: &[u64], out: &mut [u8]) {
     }
     for item in &mut x {
         *item ^= t;
+    }
+    if let &[high, low] = x.as_slice() {
+        let key = spread_bits(low) | (spread_bits(high) << 1);
+        out.copy_from_slice(&key.to_be_bytes());
+        return;
     }
     out.fill(0);
     let mut bit_pos = 0_usize;
@@ -334,6 +357,27 @@ mod tests {
         assert_eq!(u128::from_be_bytes(b), 1);
         assert_eq!(u128::from_be_bytes(c), 2);
         assert_eq!(u128::from_be_bytes(d), 3);
+    }
+
+    #[test]
+    fn two_column_keys_match_the_bitwise_definition() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        for _ in 0..200 {
+            let mut next = || {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state
+            };
+            let (a, b) = (next(), next());
+            let expected = (0..64).fold(0_u128, |key, bit| {
+                key | (u128::from((a >> bit) & 1) << (2 * bit))
+                    | (u128::from((b >> bit) & 1) << (2 * bit + 1))
+            });
+            let mut out = [0; 16];
+            z_order_bytes(&[a, b], &mut out);
+            assert_eq!(u128::from_be_bytes(out), expected);
+        }
     }
 
     #[test]

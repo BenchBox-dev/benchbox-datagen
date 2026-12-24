@@ -1,5 +1,6 @@
 //! Parquet and delimited file writers for benchbox-datagen table streams.
 
+mod parallel;
 mod receipt;
 mod text;
 
@@ -40,6 +41,7 @@ pub fn parquet_writer_identity() -> String {
     format!("benchbox-datagen-{}", env!("CARGO_PKG_VERSION_MAJOR"))
 }
 
+pub use parallel::{EncoderThreads, ParallelParquetWriter};
 pub use receipt::{DigestWriter, file_metrics};
 pub use text::{TextCodec, TextCompression, TextEncoder};
 
