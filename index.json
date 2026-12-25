@@ -127,12 +127,17 @@
       "title": "Commit local Delta and Iceberg v2 tables from Rust Parquet receipts"
     },
     "layout-zorder-hilbert-clustering": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-26T21:56:50Z",
+        "generation": "1839cfd9e9eb4f5d8f11b95e598e9b40",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f"
+      },
       "needs": [
         "layout-sorted-output"
       ],
       "priority": "medium",
-      "status": "open",
+      "status": "active",
       "title": "Cluster Parquet output by z-order or Hilbert curve over several columns"
     },
     "multipart-deterministic-parity": {
