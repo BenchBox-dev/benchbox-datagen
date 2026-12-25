@@ -9,6 +9,7 @@
     "Tag v0.4.7 pushed; wheels run publishes nine files; their SHA-256 recorded here. Released-wheel TPC-DI check passes on all 8 platforms (rerun only a job that failed on PyPI mirror lag).",
     "0.4.7 manifests recorded with tools/output_contracts.py --record in a merged PR, so the next release has a baseline. BenchBox native-organized-wheel is told the version and hashes."
   ],
+  "closing_note": "0.4.7 released 2026-12-21: #94 (e733c5e6e2), tag v0.4.7, wheels run 50773951491, nine files on PyPI. Released-wheel TPC-DI check: run 50781020537, 8 of 8 platforms pass. Manifests recorded in #95 (9a80b2d75d). SHA-256: macos_x86_64 d092ec7b1764f3de4fc14281df5d4ae10161456e30b167f59caf838a8696d3f8; macos_arm64 d3b92482b16fc4cf9dbb284c8bdc352137d9903d89a7f84ffe0e8034bb508f4d; manylinux_aarch64 0f28ce718dce85fd339a75d0f6dbeb1711c4698fbe529a041016cb761c968a62; manylinux_x86_64 632cb33226408e97f702eb819c3bf574f1211496a2273526c992bc635cc1a85c; musllinux_aarch64 afcf0a9f741b9ef23c315ff2332cbe5ae4f93bdc209374ec0d5e6e887b768cbd; musllinux_x86_64 51f122fb5c2e16ee5e90798c3b280f37002ea754a7e21a4b7dd018b40cb5c2c8; win_amd64 b61c3944b6b7780aaafa40aa16166c8f6e8c250363b81f0594dfaf4b67ab5e8c; win_arm64 dc8c349c564f9dad33f3d5a3b258a10fbb8bf0a260d466e34d9e9281c912ef65; sdist e0c628e2db878b62630d60e36d98125965a709fce3ff8b4958db5f0ec602a027. BenchBox adopted it, and later releases, since.",
   "context": "Consumer: BenchBox native-organized-wheel. 0.4.5 and 0.4.6 each missed one post-release step (manifest recording; mirror-lag rerun); the third criterion exists for that.",
   "description": "## Problem\nBenchBox organized generation needs write_tables(layout=) from a published wheel. The layout features (layout-sorted-output, layout-zorder-hilbert-clustering) are not released.\n\n## Outcome\n0.4.7 on PyPI with nine files, default output unchanged, and the release's manifests recorded.\n\n## Decision gates\n- The owner authorized this compatible release on 2026-12-20 (BenchBox native-organized-bounded-defaults decision). A changed or removed existing contract case digest makes it a minor release: stop and ask.\n- Do not tag while another release is in progress.\n\n## Guardrails\nRelease PR bumps version, lock and licence list only; tag after merge; no force push; no stand-in review unless the owner names the head.",
   "sessions": [
@@ -35,6 +36,15 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "07dbf8913a634174add057f291b8c601",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-25T21:57:07Z",
+      "client": "omp-coding-agent",
+      "generation": "e904a943f18141c49ddd46ee5edaa9b6",
+      "op": "finish",
+      "op_id": "52eec8b8a7134b559605edb1362c4cc8",
       "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
     }
   ]
