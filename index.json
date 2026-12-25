@@ -271,12 +271,17 @@
       "title": "Release benchbox-datagen 0.4.6 with part selection and boundary cases"
     },
     "release-0-4-7": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-26T21:57:03Z",
+        "generation": "e904a943f18141c49ddd46ee5edaa9b6",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f"
+      },
       "needs": [
         "ordered-native-batches"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Release 0.4.7 with sorted and clustered layout output"
     },
     "release-0-4-9": {
