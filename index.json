@@ -296,12 +296,17 @@
       "title": "Reconsider release-check gaps dropped from #103 only if one occurs"
     },
     "released-plain-tpc-wall-budgets": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-26T21:57:09Z",
+        "generation": "bf04753c55e840a8adcad9f979c69230",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f"
+      },
       "needs": [
         "release-0-4-4"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Meet released TPC-H and TPC-DS plain-output wall budgets without changing data"
     },
     "remove-carried-scaling-patches": {
