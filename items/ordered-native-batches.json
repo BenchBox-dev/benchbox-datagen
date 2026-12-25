@@ -11,6 +11,7 @@
     "Existing released output contracts and wheel tests unchanged. Merge after required Rust/Python, wheel and independent review checks. Coordinate next compatible tag through BenchBox native-organized-wheel only.",
     "Representative sorted and clustered output-contract cases are added to the contract manifest (tools/output_contracts.py), so a later patch release cannot change organized bytes unnoticed; existing cases unchanged."
   ],
+  "closing_note": "Qualified by #67 (da20a8bec5, sorting) and #93 (568b20c910, clustering), released in 0.4.7. Sorted, Z-order and Hilbert cases are in tests/data/released_output_contracts.json from 0.4.7 on and are unchanged in 0.4.11. BenchBox organized generation uses them since #5271; 33 of 33 certification cells measured so far with 0.4.10 pass rows, order and layout checks.",
   "context": "Native organized generation only. Owner decisions 2026-12-20 on BenchBox native-organized-bounded-defaults and native-organized-certified-evidence supersede earlier migration requirements. No legacy inputs, existing-data transforms, SSB rebaseline, mandatory companions, plain contract drift or distributed global shuffle. Verify exact revision, checks and review before merging. Record evidence or exact failure; never certify omissions.\n\n2026-12-20: repurposed. It was filed before the existing layout items and PR #67 were found; it no longer asks for a new sorter. BenchBox native-organized-engine-selection records the qualification outcome here.\n\n2026-12-21: BenchBox native-organized-wheel starts only after this item is done; record the merged SHAs of PR #67 and the clustering PR here and there. Next: library release-0-4-7.",
   "decisions": [
     {
@@ -80,6 +81,15 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "4e2f234a65d0469b97ec87fa4590fb25",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-25T21:57:01Z",
+      "client": "omp-coding-agent",
+      "generation": "21afd6bb841e4ab1b5580e0c3730afad",
+      "op": "finish",
+      "op_id": "440f106061164abb91ead6d264ca2764",
       "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
     }
   ]
