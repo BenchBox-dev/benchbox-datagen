@@ -6,6 +6,17 @@
     "Guardrail: change only the lock, its pins, and the tests and documents that state them."
   ],
   "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-preflight, pr-open, pr-arm from a worktree). Never bypass a gate, admin-merge, edit a ruleset, weaken a check, use a stand-in approval or reset a backoff. Commit as Joe Harris with no agent trailers. Put no credentials or raw logs in trackers or PRs. If a review keeps a finding after one evidenced dispute, an unexpected model answers, or a check fails twice for the same cause, stop and ask the owner. Do not roll back without an answer.\n\n24 Dec 2026: prepared locally as 4786f7c on chore/theseus-0.3.14, on top of PR 118; Theseus's lock check passes against the published files. Not pushed: it waits for BenchBox's proof on 0.3.14.\n\n2026-12-25: PR 121 is open and its lock is verified against the published files. Do not merge it before BenchBox adopt-theseus-0-3-14-20261224 is done (its review sweep on 0.3.14 is pending).\n\n2026-12-25: PR 121 merged as 3faa6f2d88. Its own review ran on 0.3.13, the version trusted before the merge, so an ordinary review on 0.3.14 is still needed, plus the two sweeps. No pull request is open here now.\n\n2026-12-25: both sweeps passed on 0.3.14 after the merge: review 51725001734, gate 51725001773. Only the ordinary review on 0.3.14 is missing. The owner has been asked whether to drop that requirement, because BenchBox has already completed an ordinary review on the same build (run 51703020430); do not close this item without that answer or the review.",
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-25T13:52:24Z",
+      "session": "ecfcdc4d46a74b8c8ebc863fd648f3d2",
+      "source": "Owner decision form, answered 25 December 2026",
+      "text": "Drop the requirement for an ordinary review on 0.3.14 in this repository. BenchBox completed one on the same build (run 51703020430, PR 5329). Accepted risk: a fault specific to this repository would first show on its next pull request, where a failed review blocks the merge."
+    }
+  ],
   "description": "Adopt the released fix in benchbox-datagen in one small pull request, the way BenchBox PR 5283 did. Leave verify_invisible_claims off, as the owner decided.",
   "links": [
     "https://github.com/BenchBox-dev/BenchBox/pull/5283"
@@ -49,6 +60,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "625f4897c66640f5a7d0d82f4ac4afc8",
+      "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c",
+      "at": "2026-12-25T13:52:24Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "3dc223253d0246c6a607eb2170e5e266",
       "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
     }
   ]
