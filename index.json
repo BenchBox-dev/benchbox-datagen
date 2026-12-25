@@ -2,10 +2,15 @@
   "batches": {},
   "items": {
     "adopt-shared-review-config-20261223": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-26T04:31:36Z",
+        "generation": "e292856b30b5481b8996b8a399c79f98",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Move benchbox-datagen to the new Theseus release and the shared review setting"
     },
     "adopt-theseus-0-3-14-20261224": {
