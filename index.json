@@ -406,6 +406,13 @@
       "status": "done",
       "title": "Scale Vector Search row count by modeled row size so every width has similar output size"
     },
+    "wide-text-output-threads-20261225": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Use all generator threads for delimited output of wide tables"
+    },
     "write-part-selection": {
       "claim": null,
       "needs": [],
