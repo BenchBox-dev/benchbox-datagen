@@ -1,4 +1,12 @@
 {
+  "acceptance": [
+    "Decision gate: the owner says whether the idea is still wanted before any spike. The stepped lock upgrades it waited for are finished, and all four repositories run Theseus 0.3.14.",
+    "Verify, if wanted: a spike runs the gate and one review from a container on the owner's Mac for one pull request and posts only a check that is not required.",
+    "Verify: the result compares setup effort, waiting time and what happens when the Mac is off with the current per-repository locks, and the owner chooses.",
+    "Guardrail: the hosted review and gate stay the required checks throughout. No credential leaves its current store, and the local check can never satisfy a merge rule.",
+    "If not wanted: drop the item with the owner's reason."
+  ],
+  "context": "25 Dec 2026: the main cost it aimed at is smaller now. Model settings and the omp pin come from BenchBox, so only the Theseus version is still changed in each repository.",
   "description": "Promoted from deferral 1 on theseus-lock-0-3-7-20261211: Owner deferred on 2026-12-15 in favour of landing the stepped lock upgrades first. A spike would run gate/review from a container on the Mac against one PR, posting a non-required check.",
   "sessions": [
     {
@@ -8,6 +16,14 @@
       "op": "promote",
       "op_id": "c03567b0817945cc9c7ce5bd0645ae91",
       "session_id": "e7c01bc894554fb48b33118568df62ac"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c",
+      "at": "2026-12-25T18:13:56Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "126ee4d99b2f4a4986aab4899ad3a23b",
+      "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
     }
   ]
 }
