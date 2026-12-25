@@ -3,6 +3,10 @@
     "BenchBox #5059 (wheel-budget-linux-delimited-budgets) merged.",
     "A released 0.4.4 budget run in BenchBox passes the strict Linux and memory budgets; run URL in the closing note."
   ],
+  "acceptance_met": [
+    "BenchBox #5059 (wheel-budget-linux-delimited-budgets) merged.",
+    "A released 0.4.4 budget run in BenchBox passes the strict Linux and memory budgets; run URL in the closing note."
+  ],
   "context": "49016535692: TPC-H TBL SF1 3.602s >3. TPC-DS TBL SF1 4.672s >3, SF10 43.286s >30, Parquet SF1 4.313s >4. Peak memory inside limits. Artifact 16635440915. Not evidence of an organized output regression.\n\nBenchBox #5036 c184b0883a: Linux run 49061036222 artifact 16653793461 (four CPUs, default threads N=3) all eight peak RSS within caps. Repeated wall misses: SF1 TPC-H TBL 3.603/3 s, TPC-DS TBL 4.713/3 s and Parquet 4.279/4 s, SF10 TPC-DS TBL 43.346/30 s. Legacy converter passed on separate job 150912499067; not a same-host comparison. No waiver or certification.\n\n 2026-12-15: superseded approach. Hosted Linux delimited budgets are SF1 <= 4 s, SF10 <= 60 s (owner decision); strict; implemented by BenchBox #5059. Close when #5059 merges and a 0.4.4 released-wheel run passes.",
   "decisions": [
     {
@@ -144,6 +148,14 @@
       "generation": "bf04753c55e840a8adcad9f979c69230",
       "op": "take",
       "op_id": "7b4d76d7d8a94f4bbd7ae45f9239ef6e",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-25T21:57:11Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "7d31eb99bb974d1b8f3e265dd019ccb2",
       "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
     }
   ]
