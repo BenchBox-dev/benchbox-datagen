@@ -13,6 +13,7 @@
     "Verify: after merging, one gate and one review sweep pass, and one ordinary review records the BenchBox commit it used and a valid verdict.",
     "Guardrail: adopt one repository first (Theseus) and confirm its review before merging the next. On failure stop and ask the owner."
   ],
+  "closing_note": "PR 118 merged as 384b9e30e4 at its approved head. Before merging, the pin and overlay resolved from BenchBox develop equalled the previous local ones; no local overlay or omp pin remains. After the merge: review sweep 51704778272 and gate sweep 51704778299 passed, and ordinary review 51716270326 on PR 121 logged 'omp/19.8.9 (pin from BenchBox-dev/BenchBox@4ff1c89cf)' and anthropic/claude-opus-5-6 answered SHIP.",
   "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.\n\n24 Dec 2026: this repository's Claude 5.6 review evidence may come from the lock or adoption PR, so this item no longer waits for hosted-routes-20261220 to close. \n\n24 Dec 2026: adopt Theseus 0.3.13, not 0.3.12. Independent reviews of 0.3.12 found four defects, fixed by theseus #202 (tracker item release-0-3-13-20261224). Every lock or review-policy pull request in the Theseus repository also needs a recorded independent review of its exact final head before it merges.\n\n\nBatch later reviewer-tool pin updates into one pull request where the gate allows.\n\n24 Dec 2026: PR 118 is open and ready: hosted SHIP on head af7149031f after the recorded owner ruling on D1, all required checks green. The settings read from BenchBox equal the deleted ones, and Theseus has proven an ordinary review on them (run 51562440686). It must not merge before BenchBox PR 5298. Check the settings against BenchBox develop again just before merging.\n\n2026-12-25: PR 118 merged as 384b9e30e4 after BenchBox adopt-shared-review-config-20261223 closed. Immediately before merging, the real 0.3.13 code resolved BenchBox develop 0e4ee4c92 (omp 19.8.9) and its pin and overlay equalled this repository's previous ones. Remaining: one gate sweep, one review sweep and one ordinary review that records the BenchBox commit it used.\n\n2026-12-25: after the merge the review sweep (51704778272) and gate sweep (51704778299) passed. Sweeps run no reviewer, so the ordinary review that records the BenchBox commit is expected from this repository's 0.3.14 pull request.",
   "decisions": [
     {
@@ -114,6 +115,15 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "3de4da4b87e048469466a5568c0ad6f4",
+      "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:66692810cb085e7b48e4f02c",
+      "at": "2026-12-25T04:31:42Z",
+      "client": "omp-coding-agent",
+      "generation": "e292856b30b5481b8996b8a399c79f98",
+      "op": "finish",
+      "op_id": "c517357822e64a8f8eb8368977024977",
       "session_id": "ecfcdc4d46a74b8c8ebc863fd648f3d2"
     }
   ]
