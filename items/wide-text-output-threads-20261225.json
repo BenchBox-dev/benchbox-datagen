@@ -6,9 +6,7 @@
     "Pull request merged with required CI and hosted review, or the item is closed under its gate with the numbers recorded."
   ],
   "acceptance_met": [
-    "All released output contracts are unchanged, and output is byte-identical across thread and part counts (existing identity tests).",
-    "Before and after time and peak memory on hosted Linux are recorded for the four benchmarks at SF 1 and h2odb at SF 10; vector_search SF 1 text stays within 512 MiB.",
-    "Four parts of h2odb SF 1 are not slower than one part."
+    "Pull request merged with required CI and hosted review, or the item is closed under its gate with the numbers recorded."
   ],
   "context": "Measured on the Mac with 0.4.10 by a reviewer: h2odb SF 1 2.75 s with 2 workers, 1.44 s with 4; 2.79 s for one part, 5.13 s for four. Code confirmed on main 2026-12-25: crates/benchbox-datagen-core/src/output.rs:1103-1105 (cap of 2) and :630 (one per part). Low demand: BenchBox reads Parquet directly now, so weigh this against other work.\n\nPaired Linux gate: https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/51980408716 compares 0.4.11 to 9bc09e8 on four cores (three alternating runs, byte identity checked). SF 1 text median seconds / max MiB: H2ODB 2.229/104.8 to 1.917/145.9, Vector Search 5.960/218.5 to 1.674/261.5, AMPLab 0.783/127.0 to 0.466/150.7, ClickBench 0.803/91.6 to 0.587/136.8. Clears the 20% gate within memory. Separate same-runner H2ODB one vs four parts: 2.135 vs 2.290 s; four parts still slower. Vector Search Parquet 528.8 MiB still above 512. PR #123 tightens the incremental pipeline and keeps sorted results charged through emission. Verify on the final head before closing.\n\nRun 51981208802 on PR #123 at 8fbf41daff (hosted Linux, 4 cores; median seconds / peak MiB for three runs). SF1 Vector Search Parquet 1.273/516.5 to 1.380/419.5; 1536 dimensions 1.051/566.9 to 1.226/434.6; zstd 1.380/580.9 to 1.671/418.4. ClickBench Parquet 1.583/356.2 to 1.637/252.1; TPC-H 3.032/710.7 to 3.015/720. H2ODB four parts 4.904 to 2.376 s but still slower than 2.179 for one, so schedule generation by block rather than file. Run 51980408716 also measured SF10 H2ODB 38.157/105.9 to 32.404/140.5 on inherited revision.\n\n8fbf41daff passed hosted review (51981634521) and the paired byte comparison (51981208802), but split output was still slower. H2ODB SF10 53.100/112.3 → 52.433/215.9 on this runner, both over the 50-second target. b159075bcb schedules blocks across part boundaries, with explicit parity against selected parts. Local fmt, clippy, contract patch check, 37 unit and 2 integration tests passed. Measuring on bench/native-writer-comparison at 56bc803538, including 1/2/8/16 Parquet threads, SF10, and all signed f32 bit patterns. Require current-head review and CI before merge.\n\n51983525893 at b159075bcb: all 2^32 f32 encodings passed the reference check; SF10 H2ODB 37.946 to 31.680 seconds, peak 148.8 MiB. SF1 H2ODB four parts 7.398 to 3.130 s, still 5 ms slower than one part at 3.125. Vector Search Parquet peaks at 1/2/8/16 workers: 231/328/533/689 MiB. Generation is bounded but per-encoder memory still grows. Cap incremental encoders at the buffered count and avoid allocating sliced batches on split boundaries, then verify fresh measurements.\n\nHosted Linux, 0.4.11 vs candidate, three alternating runs, median s / max MiB, matching file bytes. Run 51985459269 on 61e6ff9622 (unchanged single-file paths in 6ab86b25eb): SF1 text H2ODB 3.775/98.6 → 3.139/136.4, Vector Search 9.975/220.6 → 2.504/260.6, AMPLab 1.145/120.3 → 0.690/150.7, ClickBench 1.165/85.3 → 0.928/128.6. H2ODB SF10 53.089/112.3 → 52.096/215.7; both over the unchanged 50 s limit on that host. Vector Search SF1 Parquet max MiB for 1,2,4,8,16 threads: 252.3/339.7/398.4/421.6/433.8 versus 258.4/363.1/589.8/581.8/667.2. Time at 16 threads 1.121 → 1.352 s. At 16 threads, 1536 dims 453.8 MiB and Zstd 427.4 MiB. Run 51986833575 at 6ab86b25eb (five interleaved runs): SF1 H2ODB one file 2.1883/98.8 → 1.7558/146.8, four files 4.2156/70.5 → 1.7511/157.9. Four parts now match one in practice. SF1 four parts Vector Search 10.476/85.7 → 1.614/260.8, AMPLab 1.144/66.8 → 0.445/180.1, ClickBench 1.345/74.8 → 0.604/131.1. Unchanged formatter checked for all 2^32 inputs in run 51983525893. PR #123 has SHIP on 6ab86b25eb; wait for all required checks before merging. No release.",
   "decisions": [
@@ -104,6 +102,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "1d2dc1d5cfb24426bff2f6fd50df7c0f",
+      "session_id": "e23ba22dac3b4f8499df88de1249f0a9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9c09cf67d6ab8af8011ee488",
+      "at": "2026-12-26T23:16:03Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "f10f05d1db6543859b2ccfb991ac59c4",
       "session_id": "e23ba22dac3b4f8499df88de1249f0a9"
     }
   ]
