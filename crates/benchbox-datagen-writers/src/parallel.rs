@@ -24,6 +24,8 @@ use crate::{
 const PIECE_BYTES: usize = 8 << 20;
 /// Uncompressed rows the encoder threads may hold, whatever the size of a row group.
 const IN_FLIGHT_BYTES: usize = 64 << 20;
+/// Uncompressed bytes of closed row groups that may wait before being written to the file.
+const MAX_CLOSED_BYTES: usize = 96 << 20;
 
 type Task = Box<dyn FnOnce() + Send>;
 
@@ -236,6 +238,7 @@ impl Drop for CloseOnPanic<'_> {
 struct ClosedGroup {
     columns: Vec<mpsc::Receiver<EncodedColumn>>,
     encoded: Vec<EncodedColumn>,
+    bytes: usize,
 }
 
 impl ClosedGroup {
@@ -279,8 +282,11 @@ pub struct ParallelParquetWriter<W: Write + Send> {
     open: Vec<Arc<Column>>,
     open_replies: Vec<mpsc::Receiver<EncodedColumn>>,
     open_rows: usize,
+    open_bytes: usize,
     closed: VecDeque<ClosedGroup>,
+    closed_bytes: usize,
     max_closed: usize,
+    max_closed_bytes: usize,
     collected: Option<Vec<RecordBatch>>,
     collected_rows: usize,
     groups: usize,
@@ -320,8 +326,11 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
             open: Vec::new(),
             open_replies: Vec::new(),
             open_rows: 0,
+            open_bytes: 0,
             closed: VecDeque::new(),
+            closed_bytes: 0,
             max_closed,
+            max_closed_bytes: MAX_CLOSED_BYTES,
             collected: None,
             collected_rows: 0,
             groups: 0,
@@ -338,6 +347,12 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
         self.collected = Some(Vec::new());
         self.max_closed = waiting;
         self.in_flight_bytes = usize::MAX;
+        self
+    }
+
+    /// Caps the uncompressed bytes held by the encoder threads.
+    pub fn in_flight_bytes(mut self, bytes: usize) -> Self {
+        self.in_flight_bytes = bytes;
         self
     }
 
@@ -380,9 +395,12 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
         while offset < batch.num_rows() {
             let rows = (self.max_rows - self.open_rows).min(batch.num_rows() - offset);
             let slice = batch.slice(offset, rows);
+            let mut slice_bytes = 0;
             for column in slice.columns() {
-                self.pending_bytes += column.to_data().get_slice_memory_size()?;
+                slice_bytes += column.to_data().get_slice_memory_size()?;
             }
+            self.pending_bytes += slice_bytes;
+            self.open_bytes += slice_bytes;
             self.pending.push(slice);
             self.open_rows += rows;
             offset += rows;
@@ -446,11 +464,15 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
             column.push(Work::Close, &self.encoders)?;
         }
         self.open_rows = 0;
+        let bytes = std::mem::take(&mut self.open_bytes);
+        self.closed_bytes += bytes;
         self.closed.push_back(ClosedGroup {
             columns: std::mem::take(&mut self.open_replies),
             encoded: Vec::new(),
+            bytes,
         });
         while self.closed.len() > self.max_closed
+            || self.closed_bytes > self.max_closed_bytes
             || self.closed.front_mut().is_some_and(ClosedGroup::is_encoded)
         {
             self.append_oldest()?;
@@ -462,6 +484,7 @@ impl<W: Write + Send> ParallelParquetWriter<W> {
         let Some(closed) = self.closed.pop_front() else {
             return Ok(());
         };
+        self.closed_bytes = self.closed_bytes.saturating_sub(closed.bytes);
         let mut group = self.file.next_row_group()?;
         for column in closed.wait() {
             for chunk in column? {
@@ -702,5 +725,50 @@ mod tests {
             writer.write(&batch).unwrap();
         }
         assert!(writer.finish_counted().is_err());
+    }
+
+    #[test]
+    fn closed_row_groups_stay_within_the_byte_budget() {
+        const ROWS: usize = 500;
+        const GROUPS: usize = 6;
+        let batch = RecordBatch::try_from_iter([(
+            "id",
+            Arc::new(Int64Array::from_iter_values(0..ROWS as i64)) as ArrayRef,
+        )])
+        .unwrap();
+        let schema = batch.schema();
+        let batches = vec![batch; GROUPS];
+        let (expected, row_groups) = arrow_writer_bytes(&schema, &[], Some(ROWS), &batches);
+        let group_bytes = ROWS * size_of::<i64>();
+        let mut writer = ParallelParquetWriter::new(
+            Vec::new(),
+            schema,
+            Compression::Zstd,
+            &[],
+            None,
+            Some(ROWS),
+            EncoderThreads::new(16).unwrap(),
+        )
+        .unwrap()
+        .in_flight_bytes(group_bytes);
+        writer.max_closed_bytes = group_bytes + group_bytes / 2;
+        for batch in &batches {
+            writer.write(batch).unwrap();
+            assert!(
+                writer.closed.len() <= 1,
+                "expected at most 1 closed group, got {}",
+                writer.closed.len()
+            );
+            assert!(writer.closed_bytes <= writer.max_closed_bytes);
+        }
+        let (actual, written) = writer.finish_counted().unwrap();
+        assert_eq!(
+            written,
+            Written {
+                rows: (ROWS * GROUPS) as u64,
+                row_groups: row_groups as u64,
+            }
+        );
+        assert_eq!(actual, expected);
     }
 }

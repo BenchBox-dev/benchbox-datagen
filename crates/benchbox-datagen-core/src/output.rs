@@ -1063,7 +1063,9 @@ impl TableJob<'_> {
                 let mut writer = self
                     .parquet_writer(table, file, schema, sorting, None, encoders)
                     .map_err(|e| writer_error(path, e))?;
-                if !self.incremental(table) {
+                if self.incremental(table) {
+                    writer = writer.in_flight_bytes(32 << 20);
+                } else {
                     writer = writer.whole_row_groups(0);
                 }
                 for batch in reader {
@@ -1161,6 +1163,7 @@ impl TableJob<'_> {
                     .parquet_writer(table, file, schema, sorting, None, encoders.as_ref())
                     .map_err(|e| writer_error(&path, e))?;
                 if incremental {
+                    writer = writer.in_flight_bytes(32 << 20);
                     generate::warm(&slices.at(0), self.cancel)?;
                 } else {
                     let waiting = if self.bounded(table) {
