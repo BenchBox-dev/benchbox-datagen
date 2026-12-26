@@ -532,6 +532,50 @@ pub(crate) fn encode_header(
     out.push(b'\n');
 }
 
+pub(crate) struct PartBlock {
+    pub bytes: Vec<u8>,
+    pub cuts: Vec<(usize, u64)>,
+}
+
+pub(crate) fn encode_part_block(
+    batch: &RecordBatch,
+    format: &TextFormat,
+    start: u64,
+    rows: u64,
+    parts: i32,
+) -> io::Result<PartBlock> {
+    let first = if start == 0 {
+        1
+    } else {
+        (u128::from(start + 1) * parts as u128).div_ceil(u128::from(rows)) as i32
+    };
+    let mut bytes = Vec::new();
+    let mut cuts = Vec::new();
+    let mut offset = 0;
+    for part in first..parts {
+        let boundary = super::part_rows(rows, part, parts).1;
+        if boundary > start + batch.num_rows() as u64 {
+            break;
+        }
+        let stop = (boundary - start) as usize;
+        if stop > offset {
+            encode(&batch.slice(offset, stop - offset), format, &mut bytes)?;
+        }
+        cuts.push((bytes.len(), boundary));
+        offset = stop;
+    }
+    if offset == 0 {
+        encode(batch, format, &mut bytes)?;
+    } else if offset < batch.num_rows() {
+        encode(
+            &batch.slice(offset, batch.num_rows() - offset),
+            format,
+            &mut bytes,
+        )?;
+    }
+    Ok(PartBlock { bytes, cuts })
+}
+
 pub(crate) fn encode(
     batch: &RecordBatch,
     format: &TextFormat,
@@ -1070,12 +1114,12 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "exhaustive 2^31 f32 equivalence check"]
+    #[ignore = "exhaustive comparison of all f32 bit patterns"]
     fn general_float_fast_path_matches_std_formatter_for_all_f32_values() {
         let threads = std::thread::available_parallelism()
             .map(std::num::NonZeroUsize::get)
             .unwrap_or(4);
-        let total = 1_u64 << 31;
+        let total = 1_u64 << 32;
         let chunk = total.div_ceil(threads as u64);
         std::thread::scope(|scope| {
             for worker in 0..threads as u64 {
