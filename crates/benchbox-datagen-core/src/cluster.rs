@@ -281,14 +281,9 @@ fn hilbert_in_place(x: &mut [u64], out: &mut [u8]) {
 pub fn hilbert_index_bytes(coords: &[u64], out: &mut [u8]) {
     let n = coords.len();
     debug_assert_eq!(out.len(), n * 8);
-    if n <= MAX_CLUSTERING_COLUMNS {
-        let mut stack = [0_u64; MAX_CLUSTERING_COLUMNS];
-        stack[..n].copy_from_slice(coords);
-        hilbert_in_place(&mut stack[..n], out);
-    } else {
-        let mut heap = coords.to_vec();
-        hilbert_in_place(&mut heap, out);
-    }
+    let mut stack = [0_u64; MAX_CLUSTERING_COLUMNS];
+    stack[..n].copy_from_slice(coords);
+    hilbert_in_place(&mut stack[..n], out);
 }
 
 pub(crate) fn compute_clustering_keys(
@@ -310,14 +305,10 @@ pub(crate) fn compute_clustering_keys(
 
     let mut keys_buf = vec![0_u8; num_rows * key_bytes];
     let mut coords_stack = [0_u64; MAX_CLUSTERING_COLUMNS];
-    let mut coords_heap = (dims > MAX_CLUSTERING_COLUMNS).then(|| vec![0_u64; dims]);
+    let coords = &mut coords_stack[..dims];
 
     let null_array: ArrayRef = if !any_nulls {
         for row in 0..num_rows {
-            let coords = match &mut coords_heap {
-                Some(heap) => heap.as_mut_slice(),
-                None => &mut coords_stack[..dims],
-            };
             for (dim, col) in cols.iter().enumerate() {
                 coords[dim] = col.value(row);
             }
@@ -331,10 +322,6 @@ pub(crate) fn compute_clustering_keys(
     } else {
         let mut null_flags = BooleanBuilder::with_capacity(num_rows);
         for row in 0..num_rows {
-            let coords = match &mut coords_heap {
-                Some(heap) => heap.as_mut_slice(),
-                None => &mut coords_stack[..dims],
-            };
             let mut has_null = false;
             for (dim, col) in cols.iter().enumerate() {
                 if col.is_null(row) {

@@ -502,26 +502,16 @@ fn route(keyed: &Keyed, batch: u32, cuts: &[Cut], shared: usize) -> Routed {
     let parts: Vec<u32> = (0..rows)
         .map(|row| {
             let key = keyed.key(row);
-            let part = if cuts.is_empty() {
-                0
-            } else if shared > 0 {
-                match key[..key.len().min(shared)].cmp(shared_prefix) {
-                    std::cmp::Ordering::Less => 0,
-                    std::cmp::Ordering::Greater => cuts.len(),
-                    std::cmp::Ordering::Equal => {
-                        let prefix = key_prefix(&key[shared..]);
-                        let low = cuts.partition_point(|cut| cut.prefix < prefix);
-                        let equal = cuts[low..].partition_point(|cut| cut.prefix == prefix);
-                        low + cuts[low..low + equal]
-                            .partition_point(|cut| (&*cut.key, cut.place) <= (key, (batch, row)))
-                    }
+            let part = match key[..key.len().min(shared)].cmp(shared_prefix) {
+                std::cmp::Ordering::Less => 0,
+                std::cmp::Ordering::Greater => cuts.len(),
+                std::cmp::Ordering::Equal => {
+                    let prefix = key_prefix(&key[shared..]);
+                    let low = cuts.partition_point(|cut| cut.prefix < prefix);
+                    let equal = cuts[low..].partition_point(|cut| cut.prefix == prefix);
+                    low + cuts[low..low + equal]
+                        .partition_point(|cut| (&*cut.key, cut.place) <= (key, (batch, row)))
                 }
-            } else {
-                let prefix = key_prefix(key);
-                let low = cuts.partition_point(|cut| cut.prefix < prefix);
-                let equal = cuts[low..].partition_point(|cut| cut.prefix == prefix);
-                low + cuts[low..low + equal]
-                    .partition_point(|cut| (&*cut.key, cut.place) <= (key, (batch, row)))
             };
             offsets[part + 1] += 1;
             part as u32
@@ -729,71 +719,14 @@ impl Tickets<'_> {
     }
 }
 
-/// Admits merge ranges in strict range order while keeping active merge memory within `limit`.
-struct MergeBudget<'a> {
-    state: Mutex<MergeBudgetState>,
-    changed: Condvar,
-    limit: usize,
-    cancel: &'a AtomicBool,
-}
-
-#[derive(Default)]
-struct MergeBudgetState {
-    next_admit: usize,
-    used: usize,
-    closed: bool,
-}
-
-struct MergePermit<'a, 'b> {
-    budget: &'a MergeBudget<'b>,
-    bytes: usize,
-}
-
-impl Drop for MergePermit<'_, '_> {
-    fn drop(&mut self) {
-        let mut state = self.budget.lock();
-        state.used = state.used.saturating_sub(self.bytes);
-        self.budget.changed.notify_all();
-    }
-}
-
-impl<'a> MergeBudget<'a> {
-    fn acquire(&self, range: usize, bytes: usize) -> Option<MergePermit<'_, 'a>> {
-        let mut state = self.lock();
-        while state.next_admit != range || (state.used > 0 && state.used + bytes > self.limit) {
-            if state.closed || self.cancel.load(Ordering::Relaxed) {
-                return None;
-            }
-            state = self
-                .changed
-                .wait_timeout(state, pipeline::CANCEL_POLL)
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .0;
-        }
-        state.next_admit += 1;
-        state.used += bytes;
-        self.changed.notify_all();
-        Some(MergePermit {
-            budget: self,
-            bytes,
-        })
-    }
-
-    fn close(&self) {
-        self.lock().closed = true;
-        self.changed.notify_all();
-    }
-
-    fn lock(&self) -> MutexGuard<'_, MergeBudgetState> {
-        self.state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
+fn merge_window_fits(ranges: &[Range<'_>], workers: usize, limit: usize) -> bool {
+    ranges.len() == 1
+        || (ranges.len() <= workers
+            && ranges.iter().map(|range| range.bytes).sum::<usize>() <= limit / 3)
 }
 
 struct CloseUnlessDone<'a, 'b> {
     tickets: &'a Tickets<'b>,
-    budget: &'a MergeBudget<'b>,
     done: bool,
 }
 
@@ -802,7 +735,6 @@ impl Drop for CloseUnlessDone<'_, '_> {
         if !self.done {
             self.tickets.lock().closed = true;
             self.tickets.changed.notify_all();
-            self.budget.close();
         }
     }
 }
@@ -969,17 +901,11 @@ impl Context<'_> {
         range: &Range<'_>,
         number: usize,
         tickets: &Tickets<'_>,
-        budget: &MergeBudget<'_>,
         output_rows: usize,
     ) -> Result<Vec<RecordBatch>, Error> {
         let mut guard = CloseUnlessDone {
             tickets,
-            budget,
             done: false,
-        };
-        let Some(_permit) = budget.acquire(number, range.bytes.saturating_mul(3)) else {
-            guard.done = true;
-            return Ok(Vec::new());
         };
         let mut batches = Vec::with_capacity(range.pieces.len());
         let mut places = Vec::new();
@@ -1021,25 +947,22 @@ impl Context<'_> {
             changed: Condvar::new(),
             cancel: self.cancel,
         };
-        let budget = MergeBudget {
-            state: Mutex::default(),
-            changed: Condvar::new(),
-            limit: runs.limits.merge_bytes,
-            cancel: self.cancel,
-        };
         let output_rows = batch_rows(&self.schema);
-        self.parallel(
-            ranges.len(),
+        pipeline::ordered_with_window(
+            ranges.len() as u64,
             self.workers,
-            |number| {
-                self.merge_range(
-                    runs,
-                    &ranges[number],
-                    number,
-                    &tickets,
-                    &budget,
-                    output_rows,
+            |first, next| {
+                merge_window_fits(
+                    &ranges[first as usize..=next as usize],
+                    self.workers,
+                    runs.limits.merge_bytes,
                 )
+            },
+            self.cancel,
+            Error::worker_failure,
+            |job| {
+                let number = job as usize;
+                self.merge_range(runs, &ranges[number], number, &tickets, output_rows)
             },
             |sorted| sorted.into_iter().try_for_each(&mut emit),
         )
@@ -1683,46 +1606,31 @@ mod tests {
             changed: Condvar::new(),
             cancel: &cancel,
         };
-        let budget = MergeBudget {
-            state: Mutex::default(),
-            changed: Condvar::new(),
-            limit: 100,
-            cancel: &cancel,
-        };
         assert_eq!(tickets.take(0, 5), Some(0));
-        let permit = budget.acquire(0, 100).unwrap();
         std::thread::scope(|scope| {
-            let waiting_ticket = scope.spawn(|| tickets.take(2, 1));
-            let waiting_budget = scope.spawn(|| budget.acquire(1, 50).is_some());
+            let waiting = scope.spawn(|| tickets.take(2, 1));
             drop(CloseUnlessDone {
                 tickets: &tickets,
-                budget: &budget,
                 done: false,
             });
-            assert_eq!(waiting_ticket.join().unwrap(), None);
-            assert!(!waiting_budget.join().unwrap());
+            assert_eq!(waiting.join().unwrap(), None);
         });
-        drop(permit);
     }
 
     #[test]
-    fn merge_budget_admits_in_order_and_allows_an_oversized_range() {
-        let cancel = AtomicBool::new(false);
-        let budget = MergeBudget {
-            state: Mutex::default(),
-            changed: Condvar::new(),
-            limit: 100,
-            cancel: &cancel,
-        };
-        let p0 = budget.acquire(0, 40).unwrap();
-        let p1 = budget.acquire(1, 60).unwrap();
-        assert_eq!(budget.lock().used, 100);
-        drop(p0);
-        drop(p1);
-        let oversized = budget.acquire(2, 500).unwrap();
-        assert_eq!(budget.lock().used, 500);
-        drop(oversized);
-        assert_eq!(budget.lock().used, 0);
+    fn merge_window_counts_unconsumed_ranges_and_admits_oversized_ranges_alone() {
+        let ranges = [20, 10, 5, 40].map(|bytes| Range {
+            start: None,
+            end: None,
+            pieces: Vec::new(),
+            bytes,
+        });
+        assert!(merge_window_fits(&ranges[..2], 4, 90));
+        assert!(!merge_window_fits(&ranges[..3], 4, 90));
+        assert!(merge_window_fits(&ranges[1..3], 4, 90));
+        assert!(!merge_window_fits(&ranges[2..], 4, 90));
+        assert!(merge_window_fits(&ranges[3..], 4, 90));
+        assert!(!merge_window_fits(&ranges[..2], 1, 90));
     }
 
     #[test]

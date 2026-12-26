@@ -53,6 +53,26 @@ pub(crate) fn ordered<T: Send, E: Send>(
     cancel: &AtomicBool,
     failure: impl Fn(Option<std::io::Error>) -> E,
     produce: impl Fn(u64) -> Result<T, E> + Sync,
+    consume: impl FnMut(T) -> Result<(), E>,
+) -> Result<(), E> {
+    ordered_with_window(
+        jobs,
+        workers,
+        |first, next| next - first < window as u64,
+        cancel,
+        failure,
+        produce,
+        consume,
+    )
+}
+
+pub(crate) fn ordered_with_window<T: Send, E: Send>(
+    jobs: u64,
+    workers: usize,
+    admits: impl Fn(u64, u64) -> bool + Sync,
+    cancel: &AtomicBool,
+    failure: impl Fn(Option<std::io::Error>) -> E,
+    produce: impl Fn(u64) -> Result<T, E> + Sync,
     mut consume: impl FnMut(T) -> Result<(), E>,
 ) -> Result<(), E> {
     let shared = Shared {
@@ -67,6 +87,7 @@ pub(crate) fn ordered<T: Send, E: Send>(
     };
     let shared = &shared;
     let produce = &produce;
+    let admits = &admits;
     thread::scope(|scope| {
         let _guard = AbortOnPanic(shared);
         for _ in 0..(workers as u64).min(jobs).max(1) {
@@ -82,7 +103,7 @@ pub(crate) fn ordered<T: Send, E: Send>(
                             {
                                 return;
                             }
-                            if state.next_job < state.next_output.saturating_add(window as u64) {
+                            if admits(state.next_output, state.next_job) {
                                 break;
                             }
                             state = shared
