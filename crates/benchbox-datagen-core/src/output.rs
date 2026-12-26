@@ -661,10 +661,11 @@ impl TableJob<'_> {
         }
         let mut part = 1;
         let mut part_start = 0;
+        let window_with_file_rollover = self.buffered + 1;
         pipeline::ordered(
             rows.div_ceil(block_rows),
             self.buffered,
-            self.buffered,
+            window_with_file_rollover,
             self.cancel,
             Error::worker_failure,
             |index| {
