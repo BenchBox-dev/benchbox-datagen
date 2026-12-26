@@ -408,9 +408,9 @@
     },
     "wide-text-output-threads-20261225": {
       "claim": {
-        "expires_at": "2026-12-27T17:05:22Z",
-        "generation": "df1c21ded4d44858973795944b4cfe15",
-        "renewals": 0,
+        "expires_at": "2026-12-27T17:32:11Z",
+        "generation": "38993c4197244e2e867117c169330cf2",
+        "renewals": 1,
         "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9c09cf67d6ab8af8011ee488"
       },
       "needs": [],
