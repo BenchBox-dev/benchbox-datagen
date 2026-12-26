@@ -35,5 +35,14 @@ python3 tools/output_contracts.py --check-released
 ```
 
 After publication, install the published wheel and [record its manifests](validation-and-goldens.md#output-contracts).
+
+Then record scale evidence in the BenchBox repository. `pip` gives BenchBox
+users the new version at once, and without evidence BenchBox skips its row-count
+checks at larger scales. The person who pushed the release tag does this:
+
+1. Dispatch BenchBox's `datagen-contract.yml` workflow with the new version.
+2. After it passes, follow "scale evidence" in BenchBox's
+   `docs/internal/release-guide.md` and open a pull request there.
+
 The PyPI project description comes from [README.md](../README.md) via
 [pyproject.toml](../pyproject.toml); keep package-facing information there.
