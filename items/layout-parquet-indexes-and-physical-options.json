@@ -2,7 +2,8 @@
   "acceptance": [
     "Each option is visible in the written file's metadata as read by pyarrow or parquet-rs (tests per option).",
     "Bloom filters answer membership with no false negatives on sampled keys (test).",
-    "Defaults leave golden hashes unchanged (CI)."
+    "Defaults leave golden hashes unchanged (CI).",
+    "max_open_files is removed or documented as having no effect; a test shows that every other accepted option changes the output."
   ],
   "context": "2026-12-20: needs corrected. layout-spec-api-and-identity was dropped on 2026-12-15 and its spec, validation and identity moved into layout-sorted-output, so that item is now the prerequisite.\n\n2026-12-25: max_open_files is accepted and included in the layout hash, but no writer reads it (core layout.rs:289, :577-592, :610; py lib.rs:727). Decide here: remove it in the next minor release, or document that one file is open at a time. Add a test that every accepted option changes the output or is documented as having no effect.",
   "decisions": [
@@ -48,6 +49,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "a92ba6828ad248c2bbbbae7d37874efc",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-26T02:23:53Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "d3664fd7dd114d1e84a5fadaa78ba771",
       "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
     }
   ]
