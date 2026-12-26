@@ -465,24 +465,54 @@ fn quantiles(batches: &[Keyed], count: usize) -> Vec<(Box<[u8]>, Place)> {
         .collect()
 }
 
+/// Builds sorted cuts and the byte length of the prefix shared by all cuts.
+fn build_cuts(mut raw: Vec<(Box<[u8]>, Place, bool)>) -> (Vec<Cut>, usize) {
+    raw.sort_unstable_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+    let shared = match (raw.first(), raw.last()) {
+        (Some(first), Some(last)) => first
+            .0
+            .iter()
+            .zip(last.0.iter())
+            .take_while(|(a, b)| a == b)
+            .count(),
+        _ => 0,
+    };
+    let cuts = raw
+        .into_iter()
+        .map(|(key, place, is_shared)| Cut {
+            prefix: key_prefix(&key[shared..]),
+            key,
+            place,
+            shared: is_shared,
+        })
+        .collect();
+    (cuts, shared)
+}
+
 /// The rows of one batch grouped by part: part `p` is `order[offsets[p]..offsets[p + 1]]`.
 struct Routed {
     order: Vec<u32>,
     offsets: Vec<u32>,
 }
 
-fn route(keyed: &Keyed, batch: u32, cuts: &[Cut]) -> Routed {
+fn route(keyed: &Keyed, batch: u32, cuts: &[Cut], shared: usize) -> Routed {
     let rows = keyed.batch.num_rows() as u32;
     let mut offsets = vec![0u32; cuts.len() + 2];
+    let shared_prefix = cuts.first().map_or(&[][..], |cut| &cut.key[..shared]);
     let parts: Vec<u32> = (0..rows)
         .map(|row| {
             let key = keyed.key(row);
-            let prefix = key_prefix(key);
-            let low = cuts.partition_point(|cut| cut.prefix < prefix);
-            let equal = cuts[low..].partition_point(|cut| cut.prefix == prefix);
-            let part = low
-                + cuts[low..low + equal]
-                    .partition_point(|cut| (&*cut.key, cut.place) <= (key, (batch, row)));
+            let part = match key[..key.len().min(shared)].cmp(shared_prefix) {
+                std::cmp::Ordering::Less => 0,
+                std::cmp::Ordering::Greater => cuts.len(),
+                std::cmp::Ordering::Equal => {
+                    let prefix = key_prefix(&key[shared..]);
+                    let low = cuts.partition_point(|cut| cut.prefix < prefix);
+                    let equal = cuts[low..].partition_point(|cut| cut.prefix == prefix);
+                    low + cuts[low..low + equal]
+                        .partition_point(|cut| (&*cut.key, cut.place) <= (key, (batch, row)))
+                }
+            };
             offsets[part + 1] += 1;
             part as u32
         })
@@ -508,12 +538,17 @@ struct Divided<'a> {
 }
 
 impl<'a> Divided<'a> {
-    fn new(batches: &'a [Keyed], cuts: &[Cut], context: &Context<'_>) -> Result<Self, Error> {
+    fn new(
+        batches: &'a [Keyed],
+        cuts: &[Cut],
+        shared: usize,
+        context: &Context<'_>,
+    ) -> Result<Self, Error> {
         let mut routed = Vec::with_capacity(batches.len());
         context.parallel(
             batches.len(),
             context.workers,
-            |index| Ok(route(&batches[index], index as u32, cuts)),
+            |index| Ok(route(&batches[index], index as u32, cuts, shared)),
             |batch| {
                 routed.push(batch);
                 Ok(())
@@ -684,6 +719,12 @@ impl Tickets<'_> {
     }
 }
 
+fn merge_window_fits(ranges: &[Range<'_>], workers: usize, limit: usize) -> bool {
+    ranges.len() == 1
+        || (ranges.len() <= workers
+            && ranges.iter().map(|range| range.bytes).sum::<usize>() <= limit / 3)
+}
+
 struct CloseUnlessDone<'a, 'b> {
     tickets: &'a Tickets<'b>,
     done: bool,
@@ -736,29 +777,41 @@ impl Context<'_> {
     /// Sorts `batches` and appends them to the spill file as one run.
     fn spill_run(&self, batches: &[Keyed], bytes: usize, runs: &mut Runs) -> Result<(), Error> {
         let local = quantiles(batches, LOCAL_PARTS);
-        let mut cuts: Vec<Cut> = local
+        let (shared_lo, active_shared) = if runs.shared_cuts.is_empty() {
+            (0, &[][..])
+        } else {
+            let mut bounds: Option<(&[u8], &[u8])> = None;
+            for keyed in batches {
+                for row in 0..keyed.batch.num_rows() as u32 {
+                    let key = keyed.key(row);
+                    bounds = Some(match bounds {
+                        None => (key, key),
+                        Some((min, max)) => (min.min(key), max.max(key)),
+                    });
+                }
+            }
+            match bounds {
+                None => (0, &[][..]),
+                Some((min_key, max_key)) => {
+                    let lo = runs.shared_cuts.partition_point(|k| &**k <= min_key);
+                    let hi = runs.shared_cuts.partition_point(|k| &**k <= max_key);
+                    (lo, &runs.shared_cuts[lo..hi])
+                }
+            }
+        };
+        let raw_cuts: Vec<(Box<[u8]>, Place, bool)> = local
             .into_iter()
             .map(|(key, place)| (key, place, false))
-            .chain(
-                runs.shared_cuts
-                    .iter()
-                    .map(|key| (key.clone(), (0, 0), true)),
-            )
-            .map(|(key, place, shared)| Cut {
-                prefix: key_prefix(&key),
-                key,
-                place,
-                shared,
-            })
+            .chain(active_shared.iter().map(|key| (key.clone(), (0, 0), true)))
             .collect();
-        cuts.sort_unstable_by(|a, b| (&a.key, a.place).cmp(&(&b.key, b.place)));
-        let divided = Divided::new(batches, &cuts, self)?;
+        let (cuts, shared) = build_cuts(raw_cuts);
+        let divided = Divided::new(batches, &cuts, shared, self)?;
         let rows: usize = batches.iter().map(|keyed| keyed.batch.num_rows()).sum();
         let row_bytes = bytes.div_ceil(rows).max(1);
         let block_rows = (runs.limits.block_bytes / row_bytes).max(1);
         let sources: Vec<&RecordBatch> = batches.iter().map(|keyed| &keyed.batch).collect();
-        let groups: Vec<usize> = std::iter::once(0)
-            .chain(cuts.iter().scan(0, |group, cut| {
+        let groups: Vec<usize> = std::iter::once(shared_lo)
+            .chain(cuts.iter().scan(shared_lo, |group, cut| {
                 *group += usize::from(cut.shared);
                 Some(*group)
             }))
@@ -805,7 +858,7 @@ impl Context<'_> {
         let output_rows = batch_rows(&self.schema);
         let rows: usize = batches.iter().map(|keyed| keyed.batch.num_rows()).sum();
         if is_small_table(batches) {
-            let divided = Divided::new(batches, &[], self)?;
+            let divided = Divided::new(batches, &[], 0, self)?;
             let sources: Vec<&RecordBatch> = batches.iter().map(|keyed| &keyed.batch).collect();
             let sorted = gather(&sources, &divided.sorted(0))?;
             return (0..rows).step_by(output_rows).try_for_each(|start| {
@@ -820,16 +873,12 @@ impl Context<'_> {
                 .min(self.workers * 4)
                 .max(1),
         );
-        let cuts: Vec<Cut> = quantiles(batches, parts)
+        let raw_cuts: Vec<(Box<[u8]>, Place, bool)> = quantiles(batches, parts)
             .into_iter()
-            .map(|(key, place)| Cut {
-                prefix: key_prefix(&key),
-                key,
-                place,
-                shared: false,
-            })
+            .map(|(key, place)| (key, place, false))
             .collect();
-        let divided = Divided::new(batches, &cuts, self)?;
+        let (cuts, shared) = build_cuts(raw_cuts);
+        let divided = Divided::new(batches, &cuts, shared, self)?;
         let mut rows = 0;
         let starts: Vec<u64> = (0..divided.parts)
             .map(|part| {
@@ -878,12 +927,12 @@ impl Context<'_> {
             places.extend(kept.map(|row| (batch as u32, row as u32)));
             batches.push(keyed);
         }
+        let places = sort_places(&batches, places, true);
         let start = tickets.take(number, places.len());
         guard.done = true;
         let Some(start) = start else {
             return Ok(Vec::new());
         };
-        let places = sort_places(&batches, places, true);
         gather_aligned(&batches, &places, start, output_rows)
     }
 
@@ -893,18 +942,28 @@ impl Context<'_> {
         mut emit: impl FnMut(RecordBatch) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let ranges = plan_ranges(&runs.blocks, runs.limits.range_bytes);
-        let largest = ranges.iter().map(|range| range.bytes).max().unwrap_or(0);
-        let workers = (runs.limits.merge_bytes / (3 * largest).max(1)).clamp(1, self.workers);
         let tickets = Tickets {
             state: Mutex::default(),
             changed: Condvar::new(),
             cancel: self.cancel,
         };
         let output_rows = batch_rows(&self.schema);
-        self.parallel(
-            ranges.len(),
-            workers,
-            |number| self.merge_range(runs, &ranges[number], number, &tickets, output_rows),
+        pipeline::ordered_with_window(
+            ranges.len() as u64,
+            self.workers,
+            |first, next| {
+                merge_window_fits(
+                    &ranges[first as usize..=next as usize],
+                    self.workers,
+                    runs.limits.merge_bytes,
+                )
+            },
+            self.cancel,
+            Error::worker_failure,
+            |job| {
+                let number = job as usize;
+                self.merge_range(runs, &ranges[number], number, &tickets, output_rows)
+            },
             |sorted| sorted.into_iter().try_for_each(&mut emit),
         )
     }
@@ -1556,6 +1615,22 @@ mod tests {
             });
             assert_eq!(waiting.join().unwrap(), None);
         });
+    }
+
+    #[test]
+    fn merge_window_counts_unconsumed_ranges_and_admits_oversized_ranges_alone() {
+        let ranges = [20, 10, 5, 40].map(|bytes| Range {
+            start: None,
+            end: None,
+            pieces: Vec::new(),
+            bytes,
+        });
+        assert!(merge_window_fits(&ranges[..2], 4, 90));
+        assert!(!merge_window_fits(&ranges[..3], 4, 90));
+        assert!(merge_window_fits(&ranges[1..3], 4, 90));
+        assert!(!merge_window_fits(&ranges[2..], 4, 90));
+        assert!(merge_window_fits(&ranges[3..], 4, 90));
+        assert!(!merge_window_fits(&ranges[..2], 1, 90));
     }
 
     #[test]

@@ -2,7 +2,7 @@ import random
 import re
 from pathlib import Path
 
-from synthetic_configs.base import SyntheticConfig
+from synthetic_configs.base import SyntheticConfig, load_plain_budgets
 
 USERVISITS_KEY = [
     "sourceIP",
@@ -57,10 +57,5 @@ CONFIG = SyntheticConfig(
     queries=queries,
     legacy_generate=legacy_generate,
     benchbox_schema=benchbox_schema,
-    budgets={
-        (1.0, "tbl"): (8.0, 512),
-        (1.0, "parquet"): (10.0, 512),
-        (10.0, "tbl"): (80.0, 1024),
-        (10.0, "parquet"): (100.0, 1024),
-    },
+    budgets=load_plain_budgets("amplab"),
 )

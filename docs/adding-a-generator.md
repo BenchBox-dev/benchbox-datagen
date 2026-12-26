@@ -33,12 +33,12 @@ acceptance config. The registry needs no broader dispatch changes.
    per-block random streams), so changing it on an existing table changes its
    data unless the table derives values from the row number.
    For a wide table whose measured default-thread peak exceeds its budget,
-   override `Generator::bounded_output(table)` for that table. Parquet then encodes
-   each block as it arrives instead of collecting a whole row group first, at most
-   four blocks are generated at once and parts are written one at a time, with the
-   same row-group size and writer properties. Delimited output uses at most two
-   workers. Existing tables should not
-   opt in without validating their output identity and memory budgets.
+   override `Generator::bounded_output(table)` for that table. Incremental Parquet
+   generation keeps at most two blocks in the pipeline and uses up to four
+   encoder threads. Parquet parts are written one at a time, with the same
+   row-group size and writer properties. Delimited
+   output uses up to four workers, whether writing blocks or independent parts.
+   Validate output identity and memory budgets before opting in an existing table.
 
    **Row counts and key ranges are closed-form functions of the scale
    factor, not of the seed**: `row_count`, `key_ranges` and `table_scales` take
@@ -65,8 +65,10 @@ acceptance config. The registry needs no broader dispatch changes.
 4. **Config.** Add `tools/synthetic_configs/<name>.py` that defines `CONFIG =
    SyntheticConfig(...)`: tables, primary and foreign keys, `expected_rows`,
    the queries (a JSON `{id: sql}` file path or a callable), the legacy
-   generator, `benchbox_schema` (for the schema dump tool), the budgets used by
-   `tools/bench_budgets.py`, and the exclusions. Config files are discovered by
+   generator, `benchbox_schema` (for the schema dump tool), and the exclusions.
+   Add the wall-time and memory limits to `plain` in `tools/budgets.json` and set
+   `budgets=load_plain_budgets("<name>")` in the config unless it uses a budget
+   class. Config files are discovered by
    file name, so no list needs editing. Every exclusion (column, whole table or
    data-dependent) needs a written reason; a blank reason raises.
    `budget_class` (`"tpch"` or `"tpcds"`, default none) judges the benchmark

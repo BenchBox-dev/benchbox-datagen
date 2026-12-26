@@ -28,7 +28,11 @@ from pathlib import Path
 from typing import Any
 
 MIB = 1 << 20
-MEMORY_BUDGET_MIB = {3: 512, 10: 1024, 100: 10 * 1024}
+BUDGETS_FILE = Path(__file__).resolve().parent / "budgets.json"
+MEMORY_BUDGET_MIB = {
+    int(scale): int(limit)
+    for scale, limit in json.loads(BUDGETS_FILE.read_text())["tpcdi_memory_mib"].items()
+}
 
 NATIVE_CHILD = """
 import json, os, resource, sys, time

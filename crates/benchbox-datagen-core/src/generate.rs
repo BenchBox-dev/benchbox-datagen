@@ -66,9 +66,24 @@ pub(crate) fn write_delimited<W: Write>(
             tpcds::write_delimited(table, scale_factor, range.clone(), sink)
         }
         (Benchmark::Synthetic(id), slice @ Slice::Synthetic { .. }) => {
-            write_synthetic(id.generator(), table, slice, sink)
+            write_synthetic(id.generator(), table, slice, &mut Vec::new(), Some(sink))
         }
         _ => unreachable!("slices are built for their own benchmark"),
+    }
+}
+
+pub(crate) fn encode_delimited_into(
+    benchmark: Benchmark,
+    table: &str,
+    scale_factor: f64,
+    slice: &Slice,
+    out: &mut Vec<u8>,
+) -> io::Result<u64> {
+    match (benchmark, slice) {
+        (Benchmark::Synthetic(id), slice @ Slice::Synthetic { .. }) => {
+            write_synthetic(id.generator(), table, slice, out, None)
+        }
+        _ => write_delimited(benchmark, table, scale_factor, slice, out),
     }
 }
 
@@ -113,11 +128,12 @@ pub(crate) fn part_slice(
     }
 }
 
-pub(crate) fn write_synthetic<W: Write>(
+pub(crate) fn write_synthetic(
     generator: &dyn Generator,
     table: &str,
     slice: &Slice,
-    sink: &mut W,
+    bytes: &mut Vec<u8>,
+    sink: Option<&mut dyn Write>,
 ) -> io::Result<u64> {
     let Slice::Synthetic {
         table: source,
@@ -129,7 +145,7 @@ pub(crate) fn write_synthetic<W: Write>(
     };
     let mut format = generator.text_format(table);
     format.header &= *header;
-    synthetic::write_delimited(source, &format, rows.start, rows.end, sink)
+    synthetic::write_delimited(source, &format, rows.start, rows.end, bytes, sink)
 }
 
 pub(crate) fn synthetic_part(

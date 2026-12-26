@@ -2,7 +2,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
-from synthetic_configs.base import SyntheticConfig
+from synthetic_configs.base import SyntheticConfig, load_plain_budgets
 
 ZONES = 265
 SAMPLE_DIVISOR = 10.0
@@ -76,12 +76,7 @@ CONFIG = SyntheticConfig(
     queries=queries,
     legacy_generate=legacy_generate,
     benchbox_schema=benchbox_schema,
-    budgets={
-        (1.0, "tbl"): (5.0, 512),
-        (1.0, "parquet"): (6.0, 512),
-        (10.0, "tbl"): (50.0, 1024),
-        (10.0, "parquet"): (60.0, 1024),
-    },
+    budgets=load_plain_budgets("nyctaxi"),
     legacy_suffix="csv",
     legacy_delimiter=",",
     legacy_header=True,

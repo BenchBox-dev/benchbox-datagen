@@ -1,7 +1,7 @@
 import random
 from pathlib import Path
 
-from synthetic_configs.base import SharedDomain, SyntheticConfig, log2_floor, scaled
+from synthetic_configs.base import SharedDomain, SyntheticConfig, load_plain_budgets, log2_floor, scaled
 
 PART_ROWS_REASON = "part row count follows 200,000 x floor(1 + log2 SF)"
 ORDER_STRUCTURE_REASON = "order structure is 1-7 lines per order (legacy: geometric)"
@@ -71,12 +71,7 @@ CONFIG = SyntheticConfig(
     queries=queries,
     legacy_generate=legacy_generate,
     benchbox_schema=benchbox_schema,
-    budgets={
-        (1.0, "tbl"): (5.0, 512),
-        (1.0, "parquet"): (6.0, 512),
-        (10.0, "tbl"): (50.0, 1024),
-        (10.0, "parquet"): (60.0, 1024),
-    },
+    budgets=load_plain_budgets("ssb"),
     exclusions={
         ("lineorder", "lo_orderkey"): ORDER_STRUCTURE_REASON,
         ("lineorder", "lo_linenumber"): ORDER_STRUCTURE_REASON,

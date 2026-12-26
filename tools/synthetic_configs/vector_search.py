@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from synthetic_configs.base import SyntheticConfig, scaled
+from synthetic_configs.base import SyntheticConfig, load_plain_budgets, scaled
 
 DOT = "sum(x * y)"
 COSINE = f"{DOT} / (sqrt(sum(x * x)) * sqrt(sum(y * y)))"
@@ -55,12 +55,7 @@ CONFIG = SyntheticConfig(
     queries=queries,
     legacy_generate=legacy_generate,
     benchbox_schema=benchbox_schema,
-    budgets={
-        (1.0, "tbl"): (5.0, 512),
-        (1.0, "parquet"): (6.0, 768),
-        (10.0, "tbl"): (50.0, 1024),
-        (10.0, "parquet"): (60.0, 1024),
-    },
+    budgets=load_plain_budgets("vector_search"),
     legacy_suffix="csv",
     legacy_delimiter="|",
     legacy_header=True,

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from synthetic_configs.base import SyntheticConfig
+from synthetic_configs.base import SyntheticConfig, load_plain_budgets
 
 LOCATIONS = 1000
 PRODUCTS = 26
@@ -63,10 +63,5 @@ CONFIG = SyntheticConfig(
     legacy_delimiter=",",
     legacy_header=False,
     verify_scales=(0.01, 0.1, 1.0),
-    budgets={
-        (1.0, "tbl"): (5.0, 512),
-        (1.0, "parquet"): (6.0, 512),
-        (10.0, "tbl"): (50.0, 1024),
-        (10.0, "parquet"): (60.0, 1024),
-    },
+    budgets=load_plain_budgets("coffeeshop"),
 )

@@ -318,24 +318,18 @@ fn push_fixed(out: &mut Vec<u8>, scratch: &mut Scratch, value: f64, scale: usize
     out.extend_from_slice(scratch.text.as_bytes());
 }
 
-fn push_general(out: &mut Vec<u8>, scratch: &mut Scratch, value: f32) {
-    let value = f64::from(value);
-    if push_non_finite(out, value) {
-        return;
-    }
-    scratch.text.clear();
-    scratch
-        .text
-        .write_fmt(format_args!(
-            "{value:.precision$e}",
-            precision = FLOAT_SIGNIFICANT_DIGITS - 1
-        ))
-        .expect("writing to a String cannot fail");
-    let (negative, exponent) = split_scientific(&scratch.text, &mut scratch.digits);
-    let digits = &mut scratch.digits;
-    while digits.len() > 1 && digits.last() == Some(&b'0') {
-        digits.pop();
-    }
+const POW10_F64: [f64; 13] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12,
+];
+
+const DEC_PAIRS: &[u8; 200] = b"\
+    0001020304050607080910111213141516171819\
+    2021222324252627282930313233343536373839\
+    4041424344454647484950515253545556575859\
+    6061626364656667686970717273747576777879\
+    8081828384858687888990919293949596979899";
+
+fn push_general_digits(out: &mut Vec<u8>, negative: bool, digits: &[u8], exponent: i32) {
     if negative {
         out.push(b'-');
     }
@@ -367,6 +361,79 @@ fn push_general(out: &mut Vec<u8>, scratch: &mut Scratch, value: f32) {
     }
 }
 
+fn push_general_slow(out: &mut Vec<u8>, scratch: &mut Scratch, value: f64) {
+    if push_non_finite(out, value) {
+        return;
+    }
+    scratch.text.clear();
+    scratch
+        .text
+        .write_fmt(format_args!(
+            "{value:.precision$e}",
+            precision = FLOAT_SIGNIFICANT_DIGITS - 1
+        ))
+        .expect("writing to a String cannot fail");
+    let (negative, exponent) = split_scientific(&scratch.text, &mut scratch.digits);
+    let digits = &mut scratch.digits;
+    while digits.len() > 1 && digits.last() == Some(&b'0') {
+        digits.pop();
+    }
+    push_general_digits(out, negative, digits, exponent);
+}
+
+fn push_general(out: &mut Vec<u8>, scratch: &mut Scratch, value: f32) {
+    let bits = value.to_bits();
+    let abs_bits = bits & 0x7fff_ffff;
+    if abs_bits == 0 {
+        if bits != 0 {
+            out.push(b'-');
+        }
+        out.push(b'0');
+        return;
+    }
+    if abs_bits >= 0x7f80_0000 {
+        push_non_finite(out, f64::from(value));
+        return;
+    }
+    let abs = f64::from(f32::from_bits(abs_bits));
+    // For 1e-7 <= abs < 1e6, scaling by 10^(5 - exp10) multiplies an exact 24-bit
+    // significand by an exact 5^s (s <= 12, <= 28 bits), so the product fits in 52 < 53
+    // significand bits of f64 with zero rounding error before round_ties_even().
+    if (1e-7..1e6).contains(&abs) {
+        let exp2 = ((abs_bits >> 23) as i32) - 127;
+        let mut exp10 = ((exp2 * 78_913) >> 18).clamp(-7, 5);
+        let mut scaled = abs * POW10_F64[(5 - exp10) as usize];
+        if scaled >= 1_000_000.0 {
+            exp10 += 1;
+            scaled = abs * POW10_F64[(5 - exp10) as usize];
+        }
+        let mut n = scaled.round_ties_even() as u32;
+        if n == 1_000_000 {
+            n = 100_000;
+            exp10 += 1;
+        }
+        let hi = (n / 10_000) as usize;
+        let rem = n % 10_000;
+        let mid = (rem / 100) as usize;
+        let lo = (rem % 100) as usize;
+        let digits = [
+            DEC_PAIRS[hi * 2],
+            DEC_PAIRS[hi * 2 + 1],
+            DEC_PAIRS[mid * 2],
+            DEC_PAIRS[mid * 2 + 1],
+            DEC_PAIRS[lo * 2],
+            DEC_PAIRS[lo * 2 + 1],
+        ];
+        let mut len = 6;
+        while len > 1 && digits[len - 1] == b'0' {
+            len -= 1;
+        }
+        push_general_digits(out, bits != abs_bits, &digits[..len], exp10);
+    } else {
+        push_general_slow(out, scratch, f64::from(value));
+    }
+}
+
 fn push_vector(
     out: &mut Vec<u8>,
     scratch: &mut Scratch,
@@ -374,19 +441,25 @@ fn push_vector(
     row: usize,
     length: usize,
 ) -> io::Result<()> {
-    out.push(b'[');
-    for index in 0..length {
-        let position = row * length + index;
-        if values.is_null(position) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "a vector element is null",
-            ));
+    let start = row * length;
+    let end = start + length;
+    if let Some(nulls) = values.nulls() {
+        for position in start..end {
+            if nulls.is_null(position) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "a vector element is null",
+                ));
+            }
         }
+    }
+    let slice = &values.values()[start..end];
+    out.push(b'[');
+    for (index, &value) in slice.iter().enumerate() {
         if index > 0 {
             out.push(b',');
         }
-        push_general(out, scratch, values.value(position));
+        push_general(out, scratch, value);
     }
     out.push(b']');
     Ok(())
@@ -439,7 +512,7 @@ fn upper_bound(columns: &[Column<'_>], rows: usize, format: &TextFormat) -> usiz
             Column::Decimal(array, _)
             | Column::IntegralDecimal(array, _)
             | Column::TrimmedDecimal(array, _) => rows * (array.precision() as usize + 6),
-            Column::Vector(_, _, length) => rows * (length * 14 + 4),
+            Column::Vector(_, _, length) => rows * (length * 13 + 4),
         })
         .sum();
     values + rows * columns.len()
@@ -459,6 +532,41 @@ pub(crate) fn encode_header(
     out.push(b'\n');
 }
 
+pub(crate) struct PartBlock {
+    pub bytes: Vec<u8>,
+    pub cuts: Vec<(usize, u64)>,
+}
+
+pub(crate) fn encode_part_block(
+    batch: &RecordBatch,
+    format: &TextFormat,
+    start: u64,
+    rows: u64,
+    parts: i32,
+) -> io::Result<PartBlock> {
+    let first = if start == 0 {
+        1
+    } else {
+        (u128::from(start + 1) * parts as u128).div_ceil(u128::from(rows)) as i32
+    };
+    let columns = columns(batch, format.native_tpc)?;
+    let mut bytes = Vec::with_capacity(upper_bound(&columns, batch.num_rows(), format));
+    let mut cuts = Vec::new();
+    let mut offset = 0;
+    for part in first..parts {
+        let boundary = super::part_rows(rows, part, parts).1;
+        if boundary > start + batch.num_rows() as u64 {
+            break;
+        }
+        let stop = (boundary - start) as usize;
+        encode_rows(&columns, offset..stop, format, &mut bytes)?;
+        cuts.push((bytes.len(), boundary));
+        offset = stop;
+    }
+    encode_rows(&columns, offset..batch.num_rows(), format, &mut bytes)?;
+    Ok(PartBlock { bytes, cuts })
+}
+
 pub(crate) fn encode(
     batch: &RecordBatch,
     format: &TextFormat,
@@ -466,9 +574,18 @@ pub(crate) fn encode(
 ) -> io::Result<()> {
     let columns = columns(batch, format.native_tpc)?;
     out.reserve(upper_bound(&columns, batch.num_rows(), format));
+    encode_rows(&columns, 0..batch.num_rows(), format, out)
+}
+
+fn encode_rows(
+    columns: &[Column<'_>],
+    rows: std::ops::Range<usize>,
+    format: &TextFormat,
+    out: &mut Vec<u8>,
+) -> io::Result<()> {
     let mut digits = itoa::Buffer::new();
     let mut scratch = Scratch::new();
-    for row in 0..batch.num_rows() {
+    for row in rows {
         for (index, column) in columns.iter().enumerate() {
             if index > 0 {
                 out.push(format.delimiter);
@@ -925,5 +1042,109 @@ mod tests {
         out.clear();
         encode_header(&schema, &TextFormat::csv(b'|', true), &mut out);
         assert_eq!(out, b"id|a,b\n");
+    }
+
+    #[test]
+    fn general_float_fast_path_matches_std_formatter_on_boundaries_and_samples() {
+        let mut fast = Vec::new();
+        let mut slow = Vec::new();
+        let mut scratch = Scratch::new();
+        let mut check = |value: f32| {
+            fast.clear();
+            slow.clear();
+            push_general(&mut fast, &mut scratch, value);
+            push_general_slow(&mut slow, &mut scratch, f64::from(value));
+            assert_eq!(
+                fast,
+                slow,
+                "value={value:?} bits={:#010x} fast={:?} slow={:?}",
+                value.to_bits(),
+                String::from_utf8_lossy(&fast),
+                String::from_utf8_lossy(&slow),
+            );
+        };
+        let boundaries = [
+            0.0_f32,
+            -0.0,
+            f32::MIN_POSITIVE,
+            f32::from_bits(1),
+            f32::MAX,
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            1e-8,
+            1e-7,
+            1e-6,
+            1e-5,
+            1e-4,
+            1e-3,
+            1e-2,
+            1e-1,
+            1.0,
+            10.0,
+            100.0,
+            1e3,
+            1e4,
+            1e5,
+            1e6,
+            1e7,
+            9.999_995e-8,
+            9.999_995e-5,
+            9.999_995e-1,
+            9.999_995e5,
+            100_000.5,
+            100_001.5,
+            999_999.5,
+        ];
+        for base in boundaries {
+            let bits = base.to_bits();
+            for delta in -8_i32..=8 {
+                let candidate = f32::from_bits(bits.wrapping_add_signed(delta));
+                check(candidate);
+                check(-candidate);
+            }
+        }
+        let mut state = 0x9e37_79b9_u32;
+        for _ in 0..200_000 {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            check(f32::from_bits(state));
+        }
+    }
+
+    #[test]
+    #[ignore = "exhaustive comparison of all f32 bit patterns"]
+    fn general_float_fast_path_matches_std_formatter_for_all_f32_values() {
+        let threads = std::thread::available_parallelism()
+            .map(std::num::NonZeroUsize::get)
+            .unwrap_or(4);
+        let total = 1_u64 << 32;
+        let chunk = total.div_ceil(threads as u64);
+        std::thread::scope(|scope| {
+            for worker in 0..threads as u64 {
+                let start = worker * chunk;
+                let end = ((worker + 1) * chunk).min(total);
+                scope.spawn(move || {
+                    let mut fast = Vec::with_capacity(32);
+                    let mut slow = Vec::with_capacity(32);
+                    let mut scratch = Scratch::new();
+                    for bits in start..end {
+                        let value = f32::from_bits(bits as u32);
+                        fast.clear();
+                        slow.clear();
+                        push_general(&mut fast, &mut scratch, value);
+                        push_general_slow(&mut slow, &mut scratch, f64::from(value));
+                        assert_eq!(
+                            fast,
+                            slow,
+                            "mismatch at bits={bits:#010x} ({value:?}): fast={} slow={}",
+                            String::from_utf8_lossy(&fast),
+                            String::from_utf8_lossy(&slow),
+                        );
+                    }
+                });
+            }
+        });
     }
 }

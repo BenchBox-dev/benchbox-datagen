@@ -143,3 +143,15 @@ def test_budget_report_records_dimensions(monkeypatch, capsys, tmp_path, dimensi
     assert seen == [dimensions]
     assert report["dimensions"] == dimensions
     assert [row["dimensions"] for row in report["results"]] == [dimensions]
+
+
+def test_unified_budgets_cover_every_benchmark_and_scale():
+    for benchmark in ("tpch", "tpcds", *NAMES):
+        for scale in (1.0, 10.0):
+            for fmt in ("tbl", "parquet"):
+                wall, rss = bench_budgets.BUDGETS[(benchmark, scale, fmt)]
+                assert wall > 0 and rss > 0
+    assert bench_budgets.BUDGETS[("vector_search", 1.0, "parquet")] == (6.0, 512)
+    assert bench_budgets.BUDGETS[("clickbench", 1.0, "parquet")] == (6.0, 512)
+    assert bench_budgets.BUDGETS[("flightdata", 10.0, "tbl")] == (450.0, 1024)
+    assert bench_budgets.BUDGETS[("flightdata", 10.0, "parquet")] == (600.0, 1024)

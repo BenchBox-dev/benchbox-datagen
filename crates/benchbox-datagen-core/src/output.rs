@@ -429,6 +429,14 @@ fn write_with(
                     row_group_rows,
                     &mut stats,
                 )?;
+            } else if split
+                && selection.is_none()
+                && job.format == Format::Tbl
+                && job.text.is_none()
+                && let Benchmark::Synthetic(id) = job.benchmark
+                && id.generator().bounded_output(table)
+            {
+                job.write_text_blocks(table, id.generator(), request.parts, &mut stats)?;
             } else if split {
                 let all: Vec<i32>;
                 let wanted = match selection {
@@ -499,7 +507,7 @@ impl<'a> PartFiles<'a> {
             schema,
             sorting,
             row_group_rows,
-            encoders: job.encoders()?,
+            encoders: job.encoders(table)?,
             text_format: generate::text_format(job.benchmark, table),
         })
     }
@@ -620,6 +628,89 @@ impl TableJob<'_> {
         })
     }
 
+    fn write_text_blocks(
+        &self,
+        table: &'static str,
+        generator: &dyn synthetic::Generator,
+        parts: i32,
+        stats: &mut Vec<FileStats>,
+    ) -> Result<(), Error> {
+        let source = generator.open(table, self.scale_factor, self.seed, self.options);
+        let rows = source.rows();
+        let block_rows = source.block_rows();
+        let format = generator.text_format(table);
+        let schema = source.schema();
+        synthetic::delimited::check(&schema).map_err(|e| io_error(self.dir, e))?;
+        let open = |part| {
+            let path = file_path(
+                self.dir,
+                self.benchmark,
+                table,
+                Some(part),
+                Format::Tbl,
+                None,
+            );
+            let file = self.create(&path)?;
+            Ok::<_, Error>((path, file))
+        };
+        let (mut path, mut file) = open(1)?;
+        if format.header {
+            let mut header = Vec::new();
+            synthetic::delimited::encode_header(&schema, &format, &mut header);
+            file.write_all(&header).map_err(|e| io_error(&path, e))?;
+        }
+        let mut part = 1;
+        let mut part_start = 0;
+        let window_with_file_rollover = self.buffered + 1;
+        pipeline::ordered(
+            rows.div_ceil(block_rows),
+            self.buffered,
+            window_with_file_rollover,
+            self.cancel,
+            Error::worker_failure,
+            |index| {
+                if !source.warm(index, self.cancel) {
+                    return Err(Error::Cancelled);
+                }
+                synthetic::delimited::encode_part_block(
+                    &source.block(index),
+                    &format,
+                    index * block_rows,
+                    rows,
+                    parts,
+                )
+                .map_err(|e| io_error(self.dir, e))
+            },
+            |block| {
+                let bytes = block.bytes;
+                let mut offset = 0;
+                for (stop, boundary) in block.cuts {
+                    file.write_all(&bytes[offset..stop])
+                        .map_err(|e| io_error(&path, e))?;
+                    part += 1;
+                    let (next_path, next_file) = open(part)?;
+                    stats.push(self.stats(
+                        table,
+                        std::mem::replace(&mut path, next_path),
+                        boundary - part_start,
+                        std::mem::replace(&mut file, next_file),
+                    )?);
+                    offset = stop;
+                    part_start = boundary;
+                }
+                file.write_all(&bytes[offset..])
+                    .map_err(|e| io_error(&path, e))
+            },
+        )?;
+        stats.push(self.stats(table, path, rows - part_start, file)?);
+        while part < parts {
+            part += 1;
+            let (path, file) = open(part)?;
+            stats.push(self.stats(table, path, 0_u64, file)?);
+        }
+        Ok(())
+    }
+
     fn write_parts(
         &self,
         table: &'static str,
@@ -627,8 +718,16 @@ impl TableJob<'_> {
         wanted: &[i32],
         stats: &mut Vec<FileStats>,
     ) -> Result<(), Error> {
-        let workers = if self.bounded(table) { 1 } else { self.workers };
-        let encoders = self.encoders()?;
+        let workers = if self.bounded(table) {
+            if self.format == Format::Tbl {
+                self.buffered
+            } else {
+                1
+            }
+        } else {
+            self.workers
+        };
+        let encoders = self.encoders(table)?;
         pipeline::ordered(
             wanted.len() as u64,
             workers,
@@ -684,9 +783,16 @@ impl TableJob<'_> {
             .and_then(|layout| parquet_sorting_columns(schema, &layout.effective_sort()))
     }
 
-    fn encoders(&self) -> Result<Option<Arc<EncoderThreads>>, Error> {
+    fn encoders(&self, table: &str) -> Result<Option<Arc<EncoderThreads>>, Error> {
         (self.format == Format::Parquet)
-            .then(|| EncoderThreads::new(self.workers))
+            .then(|| {
+                let threads = if self.incremental(table) {
+                    self.buffered
+                } else {
+                    self.workers
+                };
+                EncoderThreads::new(threads)
+            })
             .transpose()
             .map_err(|e| Error::Write(format!("could not start Parquet encoders: {e}")))
     }
@@ -1063,7 +1169,9 @@ impl TableJob<'_> {
                 let mut writer = self
                     .parquet_writer(table, file, schema, sorting, None, encoders)
                     .map_err(|e| writer_error(path, e))?;
-                if !self.incremental(table) {
+                if self.incremental(table) {
+                    writer = writer.in_flight_bytes(32 << 20);
+                } else {
                     writer = writer.whole_row_groups(0);
                 }
                 for batch in reader {
@@ -1101,8 +1209,7 @@ impl TableJob<'_> {
         let (counts, sink): (Counts, Sink) = match self.format {
             Format::Tbl => {
                 let (workers, window) = if self.bounded(table) {
-                    let bounded = self.buffered.min(2);
-                    (bounded, bounded)
+                    (self.buffered, self.buffered)
                 } else {
                     (self.workers, self.buffered * 2)
                 };
@@ -1117,7 +1224,7 @@ impl TableJob<'_> {
                     Error::worker_failure,
                     |index| {
                         let mut bytes = Vec::new();
-                        let rows = generate::write_delimited(
+                        let rows = generate::encode_delimited_into(
                             self.benchmark,
                             table,
                             self.scale_factor,
@@ -1148,7 +1255,8 @@ impl TableJob<'_> {
             Format::Parquet => {
                 let incremental = self.incremental(table);
                 let (workers, window) = if incremental {
-                    (self.buffered, self.buffered)
+                    let blocks = self.buffered.min(2);
+                    (blocks, blocks)
                 } else if self.bounded(table) {
                     (1, 2)
                 } else {
@@ -1156,11 +1264,12 @@ impl TableJob<'_> {
                 };
                 let schema = generate::schema(self.benchmark, table, self.options);
                 let sorting = self.sorting_columns(table, &schema);
-                let encoders = self.encoders()?;
+                let encoders = self.encoders(table)?;
                 let mut writer = self
                     .parquet_writer(table, file, schema, sorting, None, encoders.as_ref())
                     .map_err(|e| writer_error(&path, e))?;
                 if incremental {
+                    writer = writer.in_flight_bytes(32 << 20);
                     generate::warm(&slices.at(0), self.cancel)?;
                 } else {
                     let waiting = if self.bounded(table) {
@@ -1278,6 +1387,29 @@ mod tests {
                 rows
             );
             assert!(!bytes.windows(2).any(|pair| pair == b"|\n"), "{table}");
+        }
+    }
+
+    #[test]
+    fn bounded_text_matches_independent_parts_across_block_boundaries() {
+        let whole = tempfile::tempdir().unwrap();
+        let selected = tempfile::tempdir().unwrap();
+        for (name, scale, parts) in [("h2odb", 0.007, 3), ("vector_search", 0.0001, 111)] {
+            let mut job = request(whole.path(), Format::Tbl, 4, parts, scale);
+            job.benchmark = name.parse().unwrap();
+            job.digests = true;
+            let files = write_benchmark(&job).unwrap();
+            job.output_dir = selected.path().to_path_buf();
+            job.threads = NonZeroUsize::new(1);
+            let wanted: Vec<_> = (1..=parts).collect();
+            let expected =
+                write_parts_cancellable(&job, None, &wanted, &AtomicBool::new(false)).unwrap();
+            assert_eq!(files.len(), expected.len());
+            for (file, reference) in files.iter().zip(expected) {
+                assert_eq!(file.path.file_name(), reference.path.file_name());
+                assert_eq!(file.rows, reference.rows);
+                assert_eq!(file.sha256, reference.sha256);
+            }
         }
     }
 

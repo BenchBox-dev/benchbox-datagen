@@ -180,7 +180,7 @@ fn pack_column(out: &mut Vec<u8>, data: &ArrayData) -> Result<(), Error> {
 
 /// Encodes `batch` on the calling thread, so only the append is serial.
 pub(crate) fn encode_block(batch: &RecordBatch) -> Result<Vec<u8>, Error> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(batch_bytes(batch)? / 2 + 64);
     for column in batch.columns() {
         pack_column(&mut out, &column.to_data())?;
     }
