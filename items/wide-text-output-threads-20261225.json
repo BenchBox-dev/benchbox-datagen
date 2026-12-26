@@ -5,7 +5,7 @@
     "Four parts of h2odb SF 1 are not slower than one part.",
     "Pull request merged with required CI and hosted review, or the item is closed under its gate with the numbers recorded."
   ],
-  "context": "Measured on the Mac with 0.4.10 by a reviewer: h2odb SF 1 2.75 s with 2 workers, 1.44 s with 4; 2.79 s for one part, 5.13 s for four. Code confirmed on main 2026-12-25: crates/benchbox-datagen-core/src/output.rs:1103-1105 (cap of 2) and :630 (one per part). Low demand: BenchBox reads Parquet directly now, so weigh this against other work.\n\nPaired Linux gate: https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/51980408716 compares 0.4.11 to 9bc09e8 on four cores (three alternating runs, byte identity checked). SF 1 text median seconds / max MiB: H2ODB 2.229/104.8 to 1.917/145.9, Vector Search 5.960/218.5 to 1.674/261.5, AMPLab 0.783/127.0 to 0.466/150.7, ClickBench 0.803/91.6 to 0.587/136.8. Clears the 20% gate within memory. Separate same-runner H2ODB one vs four parts: 2.135 vs 2.290 s; four parts still slower. Vector Search Parquet 528.8 MiB still above 512. PR #123 tightens the incremental pipeline and keeps sorted results charged through emission. Verify on the final head before closing.",
+  "context": "Measured on the Mac with 0.4.10 by a reviewer: h2odb SF 1 2.75 s with 2 workers, 1.44 s with 4; 2.79 s for one part, 5.13 s for four. Code confirmed on main 2026-12-25: crates/benchbox-datagen-core/src/output.rs:1103-1105 (cap of 2) and :630 (one per part). Low demand: BenchBox reads Parquet directly now, so weigh this against other work.\n\nPaired Linux gate: https://github.com/BenchBox-dev/benchbox-datagen/actions/runs/51980408716 compares 0.4.11 to 9bc09e8 on four cores (three alternating runs, byte identity checked). SF 1 text median seconds / max MiB: H2ODB 2.229/104.8 to 1.917/145.9, Vector Search 5.960/218.5 to 1.674/261.5, AMPLab 0.783/127.0 to 0.466/150.7, ClickBench 0.803/91.6 to 0.587/136.8. Clears the 20% gate within memory. Separate same-runner H2ODB one vs four parts: 2.135 vs 2.290 s; four parts still slower. Vector Search Parquet 528.8 MiB still above 512. PR #123 tightens the incremental pipeline and keeps sorted results charged through emission. Verify on the final head before closing.\n\nRun 51981208802 on PR #123 at 8fbf41daff (hosted Linux, 4 cores; median seconds / peak MiB for three runs). SF1 Vector Search Parquet 1.273/516.5 to 1.380/419.5; 1536 dimensions 1.051/566.9 to 1.226/434.6; zstd 1.380/580.9 to 1.671/418.4. ClickBench Parquet 1.583/356.2 to 1.637/252.1; TPC-H 3.032/710.7 to 3.015/720. H2ODB four parts 4.904 to 2.376 s but still slower than 2.179 for one, so schedule generation by block rather than file. Run 51980408716 also measured SF10 H2ODB 38.157/105.9 to 32.404/140.5 on inherited revision.",
   "description": "Problem: delimited output for h2odb, clickbench, amplab and vector_search uses at most two generator threads, and one per part, so splitting a table into parts makes it slower. 0.4.11 fixed Parquet, Delta and Iceberg only. Outcome: text output uses the same thread budget as the other paths, with identical bytes.\nDecision gates: measure on hosted Linux first. Go ahead only if one scale 1 case gets at least 20% faster within today's memory limits; otherwise record the numbers and close. A change to any released output contract stops the work.\nGuardrails: work in a ~/Developer/worktrees/benchbox-datagen.wt-<slug> worktree; CI builds and tests; no new thread pool; no budget change; no release without the owner's approval.",
   "sessions": [
     {
@@ -39,6 +39,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "bee287ff99624002a3f4e87bd1933da6",
+      "session_id": "e23ba22dac3b4f8499df88de1249f0a9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9c09cf67d6ab8af8011ee488",
+      "at": "2026-12-26T17:28:04Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "ee7670f8b69448a1a74515f2c0a8407e",
       "session_id": "e23ba22dac3b4f8499df88de1249f0a9"
     }
   ]
