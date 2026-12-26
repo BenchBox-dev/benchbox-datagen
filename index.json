@@ -17,6 +17,13 @@
       "status": "done",
       "title": "Move benchbox-datagen to Theseus 0.3.14"
     },
+    "adopt-theseus-0-3-15-20261226": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Move the Theseus lock from 0.3.14 to 0.3.15"
+    },
     "bounded-synthetic-writer-release": {
       "claim": null,
       "needs": [],
