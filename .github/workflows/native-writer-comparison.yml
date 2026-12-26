@@ -11,14 +11,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [text, parts, parquet, sort, large]
+        group: [parts, workers, large, floats]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 8fbf41daff03838111b9152f45401f7a916e1a5d
+          ref: b159075bcb8fd033640044f58b0edb61387ac7ac
           persist-credentials: false
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - name: Compare every signed f32 encoding with the standard formatter
+        if: matrix.group == 'floats'
+        run: cargo test --locked --release -p benchbox-datagen-core --lib -- general_float_fast_path_matches_std_formatter_for_all_f32_values --ignored
       - name: Build and check the candidate against the released manifests
+        if: matrix.group != 'floats'
         run: |
           for env in base build; do uv venv --python 3.11 "$RUNNER_TEMP/$env"; done
           uv pip install --python "$RUNNER_TEMP/base/bin/python" --only-binary :all: benchbox-datagen==0.4.11
@@ -28,6 +32,7 @@ jobs:
           "$RUNNER_TEMP/build/bin/python" tools/output_contracts.py --check-patch
           df -h "$RUNNER_TEMP"
       - name: Compare alternating pairs
+        if: matrix.group != 'floats'
         env:
           GROUP: ${{ matrix.group }}
         run: |
@@ -52,27 +57,32 @@ jobs:
           tmp = os.environ['RUNNER_TEMP']
           wide = ['h2odb', 'vector_search', 'amplab', 'clickbench']
           cases = {
-              'text': [(b, 1, dict(format='tbl')) for b in wide],
-              'parts': [('h2odb', 1, dict(format='tbl'))] + [(b, 1, dict(format='tbl', parts=4)) for b in wide],
-              'parquet': [(b, 1, dict(format='parquet')) for b in ['vector_search', 'clickbench', 'tpch']] + [
-                  ('vector_search', 1, dict(format='parquet', options={'dimensions': 1536})),
-                  ('vector_search', 1, dict(format='parquet', compression='zstd'))],
-              'sort': [
-                  ('tpch_skew', 1, dict(format='parquet', compression='zstd', layout={'lineitem': {'clustering': {'method': 'hilbert', 'columns': ['l_shipdate', 'l_partkey']}}})),
-                  ('coffeeshop', 1, dict(format='parquet', compression='zstd', options={'order_time_unit': 'ms'}, layout={'order_lines': {'partition_by': ['region'], 'hive_partitioning': True, 'sort': ['order_date', 'order_id']}})),
-                  ('tpch', 1, dict(format='parquet', compression='zstd', layout={'lineitem': {'partition_by': ['l_returnflag', 'l_linestatus'], 'hive_partitioning': True, 'sort': ['l_shipdate']}}))],
+              'parts': [(b, 1, dict(format='tbl', parts=4)) for b in wide[1:]],
+              'workers': [('vector_search', 1, dict(format='parquet', threads=t)) for t in (1, 2, 8, 16)],
               'large': [('h2odb', 10, dict(format='tbl'))],
           }
+          def run(env, spec):
+              with tempfile.TemporaryDirectory(dir=tmp) as out:
+                  row = json.loads(subprocess.check_output([f'{tmp}/{env}/bin/python', f'{tmp}/run.py', json.dumps(spec), out]))
+              print(env, spec, row)
+              return row
+          def metrics(runs):
+              return statistics.median(r[0] for r in runs), max(r[1] for r in runs)
           print('cores', os.cpu_count())
+          if os.environ['GROUP'] == 'parts':
+              results = {(env, parts): [] for env in ('base', 'build') for parts in (1, 4)}
+              for turn in range(5):
+                  for env, parts in (list(results) if turn % 2 == 0 else reversed(results)):
+                      results[env, parts].append(run(env, ('h2odb', 1, dict(format='tbl', parts=parts))))
+              for parts in (1, 4):
+                  assert len({r[2] for env in ('base', 'build') for r in results[env, parts]}) == 1, 'output changed'
+                  print('RESULT', json.dumps([['h2odb', 1, parts], metrics(results['base', parts]), metrics(results['build', parts])]))
           for spec in cases[os.environ['GROUP']]:
               print('CASE', json.dumps(spec))
               results = {'base': [], 'build': []}
               for turn in range(3):
                   for env in (['base', 'build'] if turn % 2 == 0 else ['build', 'base']):
-                      with tempfile.TemporaryDirectory(dir=tmp) as out:
-                          row = json.loads(subprocess.check_output([f'{tmp}/{env}/bin/python', f'{tmp}/run.py', json.dumps(spec), out]))
-                      print(env, row)
-                      results[env].append(row)
+                      results[env].append(run(env, spec))
               assert len({r[2] for runs in results.values() for r in runs}) == 1, 'output changed'
-              print('RESULT', json.dumps([spec, *((statistics.median(r[0] for r in runs), max(r[1] for r in runs)) for runs in results.values())]))
+              print('RESULT', json.dumps([spec, *(metrics(runs) for runs in results.values())]))
           PY
