@@ -1157,7 +1157,8 @@ impl TableJob<'_> {
             Format::Parquet => {
                 let incremental = self.incremental(table);
                 let (workers, window) = if incremental {
-                    (self.buffered, self.buffered)
+                    let blocks = self.buffered.min(2);
+                    (blocks, blocks)
                 } else if self.bounded(table) {
                     (1, 2)
                 } else {

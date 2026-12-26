@@ -264,10 +264,9 @@ impl ClosedGroup {
 
 /// Writes the bytes Arrow's `ArrowWriter` writes for the same batches, but encodes the columns of
 /// each row group on [`EncoderThreads`]. Rows are encoded as they arrive, so the memory held for them
-/// does not depend on the size of a row group or of the table: at most [`IN_FLIGHT_BYTES`] (or one
-/// larger piece) with the encoders and [`PIECE_BYTES`] plus one batch waiting for them, besides the
-/// encoded pages of the row groups that are not yet in the file. [`Self::whole_row_groups`] instead
-/// holds up to one row group of rows per waiting group, plus the one being collected.
+/// does not depend on table size. The encoders hold up to [`Self::in_flight_bytes`] (default
+/// [`IN_FLIGHT_BYTES`]) or one larger piece. Closed groups are drained in order until both their
+/// count and their uncompressed input size fit the waiting limits. The open group is separate.
 pub struct ParallelParquetWriter<W: Write + Send> {
     file: SerializedFileWriter<Sink<W>>,
     factory: ArrowRowGroupWriterFactory,
@@ -739,36 +738,30 @@ mod tests {
         let schema = batch.schema();
         let batches = vec![batch; GROUPS];
         let (expected, row_groups) = arrow_writer_bytes(&schema, &[], Some(ROWS), &batches);
-        let group_bytes = ROWS * size_of::<i64>();
-        let mut writer = ParallelParquetWriter::new(
-            Vec::new(),
-            schema,
-            Compression::Zstd,
-            &[],
-            None,
-            Some(ROWS),
-            EncoderThreads::new(16).unwrap(),
-        )
-        .unwrap()
-        .in_flight_bytes(group_bytes);
-        writer.max_closed_bytes = group_bytes + group_bytes / 2;
-        for batch in &batches {
-            writer.write(batch).unwrap();
-            assert!(
-                writer.closed.len() <= 1,
-                "expected at most 1 closed group, got {}",
-                writer.closed.len()
-            );
-            assert!(writer.closed_bytes <= writer.max_closed_bytes);
-        }
-        let (actual, written) = writer.finish_counted().unwrap();
-        assert_eq!(
-            written,
-            Written {
-                rows: (ROWS * GROUPS) as u64,
-                row_groups: row_groups as u64,
+        for whole in [false, true] {
+            let mut writer = ParallelParquetWriter::new(
+                Vec::new(),
+                schema.clone(),
+                Compression::Zstd,
+                &[],
+                None,
+                Some(ROWS),
+                EncoderThreads::new(2).unwrap(),
+            )
+            .unwrap();
+            if whole {
+                writer = writer.whole_row_groups(3);
             }
-        );
-        assert_eq!(actual, expected);
+            writer.max_closed_bytes = ROWS * size_of::<i64>() - 1;
+            for batch in &batches {
+                writer.write(batch).unwrap();
+                assert_eq!(writer.groups, (writer.rows as usize) / ROWS);
+                assert_eq!(writer.closed_bytes, 0);
+            }
+            let (actual, written) = writer.finish_counted().unwrap();
+            assert_eq!(written.rows, (ROWS * GROUPS) as u64);
+            assert_eq!(written.row_groups, row_groups as u64);
+            assert_eq!(actual, expected);
+        }
     }
 }
