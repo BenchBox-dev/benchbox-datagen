@@ -403,40 +403,35 @@ fn push_general(out: &mut Vec<u8>, scratch: &mut Scratch, value: f32) {
         let exp2 = ((abs_bits >> 23) as i32) - 127;
         let mut exp10 = ((exp2 * 78_913) >> 18).clamp(-7, 5);
         let mut scaled = abs * POW10_F64[(5 - exp10) as usize];
-        if scaled >= 1_000_000.0 && exp10 < 5 {
+        if scaled >= 1_000_000.0 {
             exp10 += 1;
             scaled = abs * POW10_F64[(5 - exp10) as usize];
-        } else if scaled < 100_000.0 && exp10 > -7 {
-            exp10 -= 1;
-            scaled = abs * POW10_F64[(5 - exp10) as usize];
         }
-        if (100_000.0..1_000_000.0).contains(&scaled) {
-            let mut n = scaled.round_ties_even() as u32;
-            if n == 1_000_000 {
-                n = 100_000;
-                exp10 += 1;
-            }
-            let hi = (n / 10_000) as usize;
-            let rem = n % 10_000;
-            let mid = (rem / 100) as usize;
-            let lo = (rem % 100) as usize;
-            let digits = [
-                DEC_PAIRS[hi * 2],
-                DEC_PAIRS[hi * 2 + 1],
-                DEC_PAIRS[mid * 2],
-                DEC_PAIRS[mid * 2 + 1],
-                DEC_PAIRS[lo * 2],
-                DEC_PAIRS[lo * 2 + 1],
-            ];
-            let mut len = 6;
-            while len > 1 && digits[len - 1] == b'0' {
-                len -= 1;
-            }
-            push_general_digits(out, bits != abs_bits, &digits[..len], exp10);
-            return;
+        let mut n = scaled.round_ties_even() as u32;
+        if n == 1_000_000 {
+            n = 100_000;
+            exp10 += 1;
         }
+        let hi = (n / 10_000) as usize;
+        let rem = n % 10_000;
+        let mid = (rem / 100) as usize;
+        let lo = (rem % 100) as usize;
+        let digits = [
+            DEC_PAIRS[hi * 2],
+            DEC_PAIRS[hi * 2 + 1],
+            DEC_PAIRS[mid * 2],
+            DEC_PAIRS[mid * 2 + 1],
+            DEC_PAIRS[lo * 2],
+            DEC_PAIRS[lo * 2 + 1],
+        ];
+        let mut len = 6;
+        while len > 1 && digits[len - 1] == b'0' {
+            len -= 1;
+        }
+        push_general_digits(out, bits != abs_bits, &digits[..len], exp10);
+    } else {
+        push_general_slow(out, scratch, f64::from(value));
     }
-    push_general_slow(out, scratch, f64::from(value));
 }
 
 fn push_vector(
@@ -517,7 +512,7 @@ fn upper_bound(columns: &[Column<'_>], rows: usize, format: &TextFormat) -> usiz
             Column::Decimal(array, _)
             | Column::IntegralDecimal(array, _)
             | Column::TrimmedDecimal(array, _) => rows * (array.precision() as usize + 6),
-            Column::Vector(_, _, length) => rows * (length * 10 + 4),
+            Column::Vector(_, _, length) => rows * (length * 13 + 4),
         })
         .sum();
     values + rows * columns.len()
@@ -1053,6 +1048,9 @@ mod tests {
             9.999_995e-5,
             9.999_995e-1,
             9.999_995e5,
+            100_000.5,
+            100_001.5,
+            999_999.5,
         ];
         for base in boundaries {
             let bits = base.to_bits();

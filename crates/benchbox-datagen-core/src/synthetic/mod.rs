@@ -219,45 +219,32 @@ impl RecordBatchReader for Reader {
     }
 }
 
-pub(crate) fn write_delimited<W: Write>(
+pub(crate) fn write_delimited(
     table: &Arc<dyn Table>,
     format: &TextFormat,
     start: u64,
     end: u64,
-    sink: &mut W,
+    bytes: &mut Vec<u8>,
+    mut sink: Option<&mut dyn Write>,
 ) -> io::Result<u64> {
     let schema = table.schema();
     delimited::check(&schema)?;
-    let (mut rows, mut bytes) = (0, Vec::new());
+    let mut flush = |bytes: &mut Vec<u8>| -> io::Result<()> {
+        if let Some(writer) = &mut sink {
+            writer.write_all(bytes)?;
+            bytes.clear();
+        }
+        Ok(())
+    };
     if format.header {
-        delimited::encode_header(&schema, format, &mut bytes);
-        sink.write_all(&bytes)?;
+        delimited::encode_header(&schema, format, bytes);
+        flush(bytes)?;
     }
-    for batch in Part::new(table.clone(), start, end) {
-        bytes.clear();
-        delimited::encode(&batch, format, &mut bytes)?;
-        rows += batch.num_rows() as u64;
-        sink.write_all(&bytes)?;
-    }
-    Ok(rows)
-}
-
-pub(crate) fn encode_delimited_into(
-    table: &Arc<dyn Table>,
-    format: &TextFormat,
-    start: u64,
-    end: u64,
-    out: &mut Vec<u8>,
-) -> io::Result<u64> {
-    let schema = table.schema();
-    delimited::check(&schema)?;
     let mut rows = 0;
-    if format.header {
-        delimited::encode_header(&schema, format, out);
-    }
     for batch in Part::new(table.clone(), start, end) {
-        delimited::encode(&batch, format, out)?;
+        delimited::encode(&batch, format, bytes)?;
         rows += batch.num_rows() as u64;
+        flush(bytes)?;
     }
     Ok(rows)
 }
@@ -461,9 +448,20 @@ mod tests {
             let table: Arc<dyn Table> = Arc::new(AllTypes);
             let mut out = Vec::new();
             assert_eq!(
-                write_delimited(&table, format, 0, ROWS, &mut out).unwrap(),
+                write_delimited(&table, format, 0, ROWS, &mut out, None).unwrap(),
                 ROWS
             );
+            let mut streamed = Vec::new();
+            write_delimited(
+                &table,
+                format,
+                0,
+                ROWS,
+                &mut Vec::new(),
+                Some(&mut streamed),
+            )
+            .unwrap();
+            assert_eq!(streamed, out);
             String::from_utf8(out).unwrap()
         }
 
@@ -601,7 +599,7 @@ mod tests {
         ) -> String {
             let mut out = Vec::new();
             for slice in slices {
-                crate::generate::write_synthetic(generator, table, &slice, &mut out).unwrap();
+                crate::generate::write_synthetic(generator, table, &slice, &mut out, None).unwrap();
             }
             String::from_utf8(out).unwrap()
         }
@@ -682,7 +680,8 @@ mod tests {
             }
             let table: Arc<dyn Table> = Arc::new(Unsigned);
             let mut out = Vec::new();
-            let error = write_delimited(&table, &TextFormat::tbl(), 0, 1, &mut out).unwrap_err();
+            let error =
+                write_delimited(&table, &TextFormat::tbl(), 0, 1, &mut out, None).unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
             assert!(out.is_empty());
         }
