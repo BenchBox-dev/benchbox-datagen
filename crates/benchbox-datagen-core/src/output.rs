@@ -627,7 +627,15 @@ impl TableJob<'_> {
         wanted: &[i32],
         stats: &mut Vec<FileStats>,
     ) -> Result<(), Error> {
-        let workers = if self.bounded(table) { 1 } else { self.workers };
+        let workers = if self.bounded(table) {
+            if self.format == Format::Tbl {
+                self.buffered
+            } else {
+                1
+            }
+        } else {
+            self.workers
+        };
         let encoders = self.encoders()?;
         pipeline::ordered(
             wanted.len() as u64,
@@ -1103,8 +1111,7 @@ impl TableJob<'_> {
         let (counts, sink): (Counts, Sink) = match self.format {
             Format::Tbl => {
                 let (workers, window) = if self.bounded(table) {
-                    let bounded = self.buffered.min(2);
-                    (bounded, bounded)
+                    (self.buffered, self.buffered)
                 } else {
                     (self.workers, self.buffered * 2)
                 };
@@ -1119,7 +1126,7 @@ impl TableJob<'_> {
                     Error::worker_failure,
                     |index| {
                         let mut bytes = Vec::new();
-                        let rows = generate::write_delimited(
+                        let rows = generate::encode_delimited_into(
                             self.benchmark,
                             table,
                             self.scale_factor,

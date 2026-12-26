@@ -242,6 +242,26 @@ pub(crate) fn write_delimited<W: Write>(
     Ok(rows)
 }
 
+pub(crate) fn encode_delimited_into(
+    table: &Arc<dyn Table>,
+    format: &TextFormat,
+    start: u64,
+    end: u64,
+    out: &mut Vec<u8>,
+) -> io::Result<u64> {
+    let schema = table.schema();
+    delimited::check(&schema)?;
+    let mut rows = 0;
+    if format.header {
+        delimited::encode_header(&schema, format, out);
+    }
+    for batch in Part::new(table.clone(), start, end) {
+        delimited::encode(&batch, format, out)?;
+        rows += batch.num_rows() as u64;
+    }
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

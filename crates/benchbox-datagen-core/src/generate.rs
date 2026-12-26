@@ -72,6 +72,30 @@ pub(crate) fn write_delimited<W: Write>(
     }
 }
 
+pub(crate) fn encode_delimited_into(
+    benchmark: Benchmark,
+    table: &str,
+    scale_factor: f64,
+    slice: &Slice,
+    out: &mut Vec<u8>,
+) -> io::Result<u64> {
+    match (benchmark, slice) {
+        (
+            Benchmark::Synthetic(id),
+            Slice::Synthetic {
+                table: source,
+                rows,
+                header,
+            },
+        ) => {
+            let mut format = id.generator().text_format(table);
+            format.header &= *header;
+            synthetic::encode_delimited_into(source, &format, rows.start, rows.end, out)
+        }
+        _ => write_delimited(benchmark, table, scale_factor, slice, out),
+    }
+}
+
 pub(crate) fn delimited_extension(benchmark: Benchmark, table: &str) -> &'static str {
     match benchmark {
         Benchmark::Synthetic(id) => id.generator().text_format(table).extension,
