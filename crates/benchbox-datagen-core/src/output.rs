@@ -507,7 +507,7 @@ impl<'a> PartFiles<'a> {
             schema,
             sorting,
             row_group_rows,
-            encoders: job.encoders()?,
+            encoders: job.encoders(table)?,
             text_format: generate::text_format(job.benchmark, table),
         })
     }
@@ -726,7 +726,7 @@ impl TableJob<'_> {
         } else {
             self.workers
         };
-        let encoders = self.encoders()?;
+        let encoders = self.encoders(table)?;
         pipeline::ordered(
             wanted.len() as u64,
             workers,
@@ -782,9 +782,16 @@ impl TableJob<'_> {
             .and_then(|layout| parquet_sorting_columns(schema, &layout.effective_sort()))
     }
 
-    fn encoders(&self) -> Result<Option<Arc<EncoderThreads>>, Error> {
+    fn encoders(&self, table: &str) -> Result<Option<Arc<EncoderThreads>>, Error> {
         (self.format == Format::Parquet)
-            .then(|| EncoderThreads::new(self.workers))
+            .then(|| {
+                let threads = if self.incremental(table) {
+                    self.buffered
+                } else {
+                    self.workers
+                };
+                EncoderThreads::new(threads)
+            })
             .transpose()
             .map_err(|e| Error::Write(format!("could not start Parquet encoders: {e}")))
     }
@@ -1256,7 +1263,7 @@ impl TableJob<'_> {
                 };
                 let schema = generate::schema(self.benchmark, table, self.options);
                 let sorting = self.sorting_columns(table, &schema);
-                let encoders = self.encoders()?;
+                let encoders = self.encoders(table)?;
                 let mut writer = self
                     .parquet_writer(table, file, schema, sorting, None, encoders.as_ref())
                     .map_err(|e| writer_error(&path, e))?;

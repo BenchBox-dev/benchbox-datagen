@@ -34,8 +34,9 @@ acceptance config. The registry needs no broader dispatch changes.
    data unless the table derives values from the row number.
    For a wide table whose measured default-thread peak exceeds its budget,
    override `Generator::bounded_output(table)` for that table. Incremental Parquet
-   generation keeps at most two blocks in the pipeline. Parquet parts are written
-   one at a time, with the same row-group size and writer properties. Delimited
+   generation keeps at most two blocks in the pipeline and uses up to four
+   encoder threads. Parquet parts are written one at a time, with the same
+   row-group size and writer properties. Delimited
    output uses up to four workers, whether writing blocks or independent parts.
    Validate output identity and memory budgets before opting in an existing table.
 

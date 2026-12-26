@@ -549,7 +549,8 @@ pub(crate) fn encode_part_block(
     } else {
         (u128::from(start + 1) * parts as u128).div_ceil(u128::from(rows)) as i32
     };
-    let mut bytes = Vec::new();
+    let columns = columns(batch, format.native_tpc)?;
+    let mut bytes = Vec::with_capacity(upper_bound(&columns, batch.num_rows(), format));
     let mut cuts = Vec::new();
     let mut offset = 0;
     for part in first..parts {
@@ -558,21 +559,11 @@ pub(crate) fn encode_part_block(
             break;
         }
         let stop = (boundary - start) as usize;
-        if stop > offset {
-            encode(&batch.slice(offset, stop - offset), format, &mut bytes)?;
-        }
+        encode_rows(&columns, offset..stop, format, &mut bytes)?;
         cuts.push((bytes.len(), boundary));
         offset = stop;
     }
-    if offset == 0 {
-        encode(batch, format, &mut bytes)?;
-    } else if offset < batch.num_rows() {
-        encode(
-            &batch.slice(offset, batch.num_rows() - offset),
-            format,
-            &mut bytes,
-        )?;
-    }
+    encode_rows(&columns, offset..batch.num_rows(), format, &mut bytes)?;
     Ok(PartBlock { bytes, cuts })
 }
 
@@ -583,9 +574,18 @@ pub(crate) fn encode(
 ) -> io::Result<()> {
     let columns = columns(batch, format.native_tpc)?;
     out.reserve(upper_bound(&columns, batch.num_rows(), format));
+    encode_rows(&columns, 0..batch.num_rows(), format, out)
+}
+
+fn encode_rows(
+    columns: &[Column<'_>],
+    rows: std::ops::Range<usize>,
+    format: &TextFormat,
+    out: &mut Vec<u8>,
+) -> io::Result<()> {
     let mut digits = itoa::Buffer::new();
     let mut scratch = Scratch::new();
-    for row in 0..batch.num_rows() {
+    for row in rows {
         for (index, column) in columns.iter().enumerate() {
             if index > 0 {
                 out.push(format.delimiter);
