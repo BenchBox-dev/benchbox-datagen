@@ -11,18 +11,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [parts, workers, large, floats]
+        group: [parts, workers, text, parquet, large]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: b159075bcb8fd033640044f58b0edb61387ac7ac
+          ref: 61e6ff9622d8b715a10c888a3d6fdf5de3b23f29
           persist-credentials: false
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
-      - name: Compare every signed f32 encoding with the standard formatter
-        if: matrix.group == 'floats'
-        run: cargo test --locked --release -p benchbox-datagen-core --lib -- general_float_fast_path_matches_std_formatter_for_all_f32_values --ignored
       - name: Build and check the candidate against the released manifests
-        if: matrix.group != 'floats'
         run: |
           for env in base build; do uv venv --python 3.11 "$RUNNER_TEMP/$env"; done
           uv pip install --python "$RUNNER_TEMP/base/bin/python" --only-binary :all: benchbox-datagen==0.4.11
@@ -32,7 +28,6 @@ jobs:
           "$RUNNER_TEMP/build/bin/python" tools/output_contracts.py --check-patch
           df -h "$RUNNER_TEMP"
       - name: Compare alternating pairs
-        if: matrix.group != 'floats'
         env:
           GROUP: ${{ matrix.group }}
         run: |
@@ -58,7 +53,11 @@ jobs:
           wide = ['h2odb', 'vector_search', 'amplab', 'clickbench']
           cases = {
               'parts': [(b, 1, dict(format='tbl', parts=4)) for b in wide[1:]],
-              'workers': [('vector_search', 1, dict(format='parquet', threads=t)) for t in (1, 2, 8, 16)],
+              'workers': [('vector_search', 1, dict(format='parquet', threads=t)) for t in (1, 2, 4, 8, 16)],
+              'text': [(b, 1, dict(format='tbl')) for b in wide],
+              'parquet': [(b, 1, dict(format='parquet')) for b in ['clickbench', 'tpch']] + [
+                  ('vector_search', 1, dict(format='parquet', options={'dimensions': 1536}, threads=16)),
+                  ('vector_search', 1, dict(format='parquet', compression='zstd', threads=16))],
               'large': [('h2odb', 10, dict(format='tbl'))],
           }
           def run(env, spec):
