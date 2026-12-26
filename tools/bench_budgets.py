@@ -11,16 +11,12 @@ import time
 from pathlib import Path
 
 import synthetic_configs
+from synthetic_configs.base import load_plain_budgets
 
-BUDGETS = {
-    ("tpch", 1.0, "tbl"): (3.0, 1536),
-    ("tpch", 1.0, "parquet"): (4.0, 1536),
-    ("tpch", 10.0, "tbl"): (30.0, 2048),
-    ("tpch", 10.0, "parquet"): (40.0, 2048),
-    ("tpcds", 1.0, "tbl"): (3.0, 1024),
-    ("tpcds", 1.0, "parquet"): (4.0, 1024),
-    ("tpcds", 10.0, "tbl"): (30.0, 2048),
-    ("tpcds", 10.0, "parquet"): (40.0, 2048),
+BUDGETS: dict[tuple[str, float, str], tuple[float, int]] = {
+    (benchmark, scale, fmt): budget
+    for benchmark in ("tpch", "tpcds")
+    for (scale, fmt), budget in load_plain_budgets(benchmark).items()
 }
 
 

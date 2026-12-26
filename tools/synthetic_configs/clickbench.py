@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from unittest import mock
 
-from synthetic_configs.base import SyntheticConfig, scaled
+from synthetic_configs.base import SyntheticConfig, load_plain_budgets, scaled
 
 
 def expected_rows(scale_factor: float) -> dict[str, int]:
@@ -47,12 +47,7 @@ CONFIG = SyntheticConfig(
     queries=queries,
     legacy_generate=legacy_generate,
     benchbox_schema=benchbox_schema,
-    budgets={
-        (1.0, "tbl"): (5.0, 512),
-        (1.0, "parquet"): (6.0, 768),
-        (10.0, "tbl"): (50.0, 1024),
-        (10.0, "parquet"): (60.0, 1024),
-    },
+    budgets=load_plain_budgets("clickbench"),
     legacy_suffix="csv",
     legacy_nullstr="__NULL__",
 )

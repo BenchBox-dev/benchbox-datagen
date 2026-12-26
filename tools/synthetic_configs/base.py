@@ -5,10 +5,24 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
+BUDGETS_FILE = ROOT / "tools" / "budgets.json"
 Column = tuple[str, str]
 SEEDS = list(range(42, 47))
 EXTENDED_SEEDS = list(range(42, 72))
 BUDGET_CLASSES = ("tpch", "tpcds")
+
+
+def load_budget_spec() -> dict:
+    return json.loads(BUDGETS_FILE.read_text())
+
+
+def load_plain_budgets(benchmark: str) -> dict[tuple[float, str], tuple[float, int]]:
+    rows = load_budget_spec()["plain"][benchmark]
+    return {
+        (float(scale), fmt): (float(wall), int(rss))
+        for scale, formats in rows.items()
+        for fmt, (wall, rss) in formats.items()
+    }
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,7 @@
 import random
 from pathlib import Path
 
-from synthetic_configs.base import SharedDomain, SyntheticConfig, scaled
+from synthetic_configs.base import SharedDomain, SyntheticConfig, load_plain_budgets, scaled
 
 TABLES = [
     "kind_type",
@@ -118,12 +118,7 @@ CONFIG = SyntheticConfig(
     queries=queries,
     legacy_generate=legacy_generate,
     benchbox_schema=benchbox_schema,
-    budgets={
-        (1.0, "tbl"): (8.0, 512),
-        (1.0, "parquet"): (10.0, 512),
-        (10.0, "tbl"): (80.0, 1024),
-        (10.0, "parquet"): (100.0, 1024),
-    },
+    budgets=load_plain_budgets("joinorder_synthetic"),
     shared_domains={
         "person_info": SharedDomain(columns=["info_type_id"], filter="info_type_id BETWEEN 1 AND 24")
     },

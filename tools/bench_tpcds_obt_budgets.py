@@ -28,11 +28,9 @@ MIB = 1 << 20
 
 # (host class, scale factor) -> (wall seconds, peak RSS MiB). Hosted Linux has no SF 100 row.
 BUDGETS = {
-    ("macos-arm64", 1): (30, 1536),
-    ("macos-arm64", 10): (300, 1536),
-    ("macos-arm64", 100): (3000, 2560),
-    ("linux-x86_64", 1): (75, 1536),
-    ("linux-x86_64", 10): (750, 1536),
+    (host, int(scale)): (int(wall), int(rss))
+    for host, scales in json.loads((Path(__file__).resolve().parent / "budgets.json").read_text())["tpcds_obt"].items()
+    for scale, (wall, rss) in scales.items()
 }
 DIAGNOSTIC_SCALES = {100}
 

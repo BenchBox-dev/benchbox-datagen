@@ -2,7 +2,7 @@ import contextlib
 from pathlib import Path
 from unittest import mock
 
-from synthetic_configs.base import SyntheticConfig
+from synthetic_configs.base import SyntheticConfig, load_plain_budgets
 
 AIRLINES = 25
 AIRPORTS = 50
@@ -107,10 +107,7 @@ CONFIG = SyntheticConfig(
     scale_queries=scale_queries,
     legacy_generate=legacy_generate,
     benchbox_schema=benchbox_schema,
-    budgets={
-        (1.0, "tbl"): (45.0, 768),
-        (1.0, "parquet"): (60.0, 768),
-    },
+    budgets=load_plain_budgets("flightdata"),
     legacy_suffix="csv",
     legacy_delimiter=",",
     legacy_header=True,
