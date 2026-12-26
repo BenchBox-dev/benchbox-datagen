@@ -407,15 +407,10 @@
       "title": "Scale Vector Search row count by modeled row size so every width has similar output size"
     },
     "wide-text-output-threads-20261225": {
-      "claim": {
-        "expires_at": "2026-12-27T17:32:11Z",
-        "generation": "38993c4197244e2e867117c169330cf2",
-        "renewals": 1,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9c09cf67d6ab8af8011ee488"
-      },
+      "claim": null,
       "needs": [],
       "priority": "medium",
-      "status": "active",
+      "status": "done",
       "title": "Use all generator threads for delimited output of wide tables"
     },
     "write-part-selection": {
