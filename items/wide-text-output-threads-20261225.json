@@ -3,7 +3,7 @@
     "All released output contracts are unchanged, and output is byte-identical across thread and part counts (existing identity tests).",
     "Before and after time and peak memory on hosted Linux are recorded for the four benchmarks at SF 1 and h2odb at SF 10; vector_search SF 1 text stays within 512 MiB.",
     "Four parts of h2odb SF 1 are not slower than one part.",
-    "Pull request merged with required CI and hosted review."
+    "Pull request merged with required CI and hosted review, or the item is closed under its gate with the numbers recorded."
   ],
   "context": "Measured on the Mac with 0.4.10 by a reviewer: h2odb SF 1 2.75 s with 2 workers, 1.44 s with 4; 2.79 s for one part, 5.13 s for four. Code confirmed on main 2026-12-25: crates/benchbox-datagen-core/src/output.rs:1103-1105 (cap of 2) and :630 (one per part). Low demand: BenchBox reads Parquet directly now, so weigh this against other work.",
   "description": "Problem: delimited output for h2odb, clickbench, amplab and vector_search uses at most two generator threads, and one per part, so splitting a table into parts makes it slower. 0.4.11 fixed Parquet, Delta and Iceberg only. Outcome: text output uses the same thread budget as the other paths, with identical bytes.\nDecision gates: measure on hosted Linux first. Go ahead only if one scale 1 case gets at least 20% faster within today's memory limits; otherwise record the numbers and close. A change to any released output contract stops the work.\nGuardrails: work in a ~/Developer/worktrees/benchbox-datagen.wt-<slug> worktree; CI builds and tests; no new thread pool; no budget change; no release without the owner's approval.",
@@ -14,6 +14,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "ac2126c1b6f94c65a3d388575a62bdc1",
+      "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5dd2215c169bcd132a4e869f",
+      "at": "2026-12-26T02:23:56Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "b5b582f7f9474c40ae842d597d1ab94f",
       "session_id": "5a808ff4ff7d4234959b67c14817d7e9"
     }
   ]
