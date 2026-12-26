@@ -465,24 +465,64 @@ fn quantiles(batches: &[Keyed], count: usize) -> Vec<(Box<[u8]>, Place)> {
         .collect()
 }
 
+/// Builds sorted cuts and the byte length of the prefix shared by all cuts.
+fn build_cuts(mut raw: Vec<(Box<[u8]>, Place, bool)>) -> (Vec<Cut>, usize) {
+    raw.sort_unstable_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+    let shared = match (raw.first(), raw.last()) {
+        (Some(first), Some(last)) => first
+            .0
+            .iter()
+            .zip(last.0.iter())
+            .take_while(|(a, b)| a == b)
+            .count(),
+        _ => 0,
+    };
+    let cuts = raw
+        .into_iter()
+        .map(|(key, place, is_shared)| Cut {
+            prefix: key_prefix(&key[shared..]),
+            key,
+            place,
+            shared: is_shared,
+        })
+        .collect();
+    (cuts, shared)
+}
+
 /// The rows of one batch grouped by part: part `p` is `order[offsets[p]..offsets[p + 1]]`.
 struct Routed {
     order: Vec<u32>,
     offsets: Vec<u32>,
 }
 
-fn route(keyed: &Keyed, batch: u32, cuts: &[Cut]) -> Routed {
+fn route(keyed: &Keyed, batch: u32, cuts: &[Cut], shared: usize) -> Routed {
     let rows = keyed.batch.num_rows() as u32;
     let mut offsets = vec![0u32; cuts.len() + 2];
+    let shared_prefix = cuts.first().map_or(&[][..], |cut| &cut.key[..shared]);
     let parts: Vec<u32> = (0..rows)
         .map(|row| {
             let key = keyed.key(row);
-            let prefix = key_prefix(key);
-            let low = cuts.partition_point(|cut| cut.prefix < prefix);
-            let equal = cuts[low..].partition_point(|cut| cut.prefix == prefix);
-            let part = low
-                + cuts[low..low + equal]
-                    .partition_point(|cut| (&*cut.key, cut.place) <= (key, (batch, row)));
+            let part = if cuts.is_empty() {
+                0
+            } else if shared > 0 {
+                match key[..key.len().min(shared)].cmp(shared_prefix) {
+                    std::cmp::Ordering::Less => 0,
+                    std::cmp::Ordering::Greater => cuts.len(),
+                    std::cmp::Ordering::Equal => {
+                        let prefix = key_prefix(&key[shared..]);
+                        let low = cuts.partition_point(|cut| cut.prefix < prefix);
+                        let equal = cuts[low..].partition_point(|cut| cut.prefix == prefix);
+                        low + cuts[low..low + equal]
+                            .partition_point(|cut| (&*cut.key, cut.place) <= (key, (batch, row)))
+                    }
+                }
+            } else {
+                let prefix = key_prefix(key);
+                let low = cuts.partition_point(|cut| cut.prefix < prefix);
+                let equal = cuts[low..].partition_point(|cut| cut.prefix == prefix);
+                low + cuts[low..low + equal]
+                    .partition_point(|cut| (&*cut.key, cut.place) <= (key, (batch, row)))
+            };
             offsets[part + 1] += 1;
             part as u32
         })
@@ -508,12 +548,17 @@ struct Divided<'a> {
 }
 
 impl<'a> Divided<'a> {
-    fn new(batches: &'a [Keyed], cuts: &[Cut], context: &Context<'_>) -> Result<Self, Error> {
+    fn new(
+        batches: &'a [Keyed],
+        cuts: &[Cut],
+        shared: usize,
+        context: &Context<'_>,
+    ) -> Result<Self, Error> {
         let mut routed = Vec::with_capacity(batches.len());
         context.parallel(
             batches.len(),
             context.workers,
-            |index| Ok(route(&batches[index], index as u32, cuts)),
+            |index| Ok(route(&batches[index], index as u32, cuts, shared)),
             |batch| {
                 routed.push(batch);
                 Ok(())
@@ -684,8 +729,71 @@ impl Tickets<'_> {
     }
 }
 
+/// Admits merge ranges in strict range order while keeping active merge memory within `limit`.
+struct MergeBudget<'a> {
+    state: Mutex<MergeBudgetState>,
+    changed: Condvar,
+    limit: usize,
+    cancel: &'a AtomicBool,
+}
+
+#[derive(Default)]
+struct MergeBudgetState {
+    next_admit: usize,
+    used: usize,
+    closed: bool,
+}
+
+struct MergePermit<'a, 'b> {
+    budget: &'a MergeBudget<'b>,
+    bytes: usize,
+}
+
+impl Drop for MergePermit<'_, '_> {
+    fn drop(&mut self) {
+        let mut state = self.budget.lock();
+        state.used = state.used.saturating_sub(self.bytes);
+        self.budget.changed.notify_all();
+    }
+}
+
+impl<'a> MergeBudget<'a> {
+    fn acquire(&self, range: usize, bytes: usize) -> Option<MergePermit<'_, 'a>> {
+        let mut state = self.lock();
+        while state.next_admit != range || (state.used > 0 && state.used + bytes > self.limit) {
+            if state.closed || self.cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            state = self
+                .changed
+                .wait_timeout(state, pipeline::CANCEL_POLL)
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .0;
+        }
+        state.next_admit += 1;
+        state.used += bytes;
+        self.changed.notify_all();
+        Some(MergePermit {
+            budget: self,
+            bytes,
+        })
+    }
+
+    fn close(&self) {
+        self.lock().closed = true;
+        self.changed.notify_all();
+    }
+
+    fn lock(&self) -> MutexGuard<'_, MergeBudgetState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 struct CloseUnlessDone<'a, 'b> {
     tickets: &'a Tickets<'b>,
+    budget: &'a MergeBudget<'b>,
     done: bool,
 }
 
@@ -694,6 +802,7 @@ impl Drop for CloseUnlessDone<'_, '_> {
         if !self.done {
             self.tickets.lock().closed = true;
             self.tickets.changed.notify_all();
+            self.budget.close();
         }
     }
 }
@@ -736,29 +845,41 @@ impl Context<'_> {
     /// Sorts `batches` and appends them to the spill file as one run.
     fn spill_run(&self, batches: &[Keyed], bytes: usize, runs: &mut Runs) -> Result<(), Error> {
         let local = quantiles(batches, LOCAL_PARTS);
-        let mut cuts: Vec<Cut> = local
+        let (shared_lo, active_shared) = if runs.shared_cuts.is_empty() {
+            (0, &[][..])
+        } else {
+            let mut bounds: Option<(&[u8], &[u8])> = None;
+            for keyed in batches {
+                for row in 0..keyed.batch.num_rows() as u32 {
+                    let key = keyed.key(row);
+                    bounds = Some(match bounds {
+                        None => (key, key),
+                        Some((min, max)) => (min.min(key), max.max(key)),
+                    });
+                }
+            }
+            match bounds {
+                None => (0, &[][..]),
+                Some((min_key, max_key)) => {
+                    let lo = runs.shared_cuts.partition_point(|k| &**k <= min_key);
+                    let hi = runs.shared_cuts.partition_point(|k| &**k <= max_key);
+                    (lo, &runs.shared_cuts[lo..hi])
+                }
+            }
+        };
+        let raw_cuts: Vec<(Box<[u8]>, Place, bool)> = local
             .into_iter()
             .map(|(key, place)| (key, place, false))
-            .chain(
-                runs.shared_cuts
-                    .iter()
-                    .map(|key| (key.clone(), (0, 0), true)),
-            )
-            .map(|(key, place, shared)| Cut {
-                prefix: key_prefix(&key),
-                key,
-                place,
-                shared,
-            })
+            .chain(active_shared.iter().map(|key| (key.clone(), (0, 0), true)))
             .collect();
-        cuts.sort_unstable_by(|a, b| (&a.key, a.place).cmp(&(&b.key, b.place)));
-        let divided = Divided::new(batches, &cuts, self)?;
+        let (cuts, shared) = build_cuts(raw_cuts);
+        let divided = Divided::new(batches, &cuts, shared, self)?;
         let rows: usize = batches.iter().map(|keyed| keyed.batch.num_rows()).sum();
         let row_bytes = bytes.div_ceil(rows).max(1);
         let block_rows = (runs.limits.block_bytes / row_bytes).max(1);
         let sources: Vec<&RecordBatch> = batches.iter().map(|keyed| &keyed.batch).collect();
-        let groups: Vec<usize> = std::iter::once(0)
-            .chain(cuts.iter().scan(0, |group, cut| {
+        let groups: Vec<usize> = std::iter::once(shared_lo)
+            .chain(cuts.iter().scan(shared_lo, |group, cut| {
                 *group += usize::from(cut.shared);
                 Some(*group)
             }))
@@ -805,7 +926,7 @@ impl Context<'_> {
         let output_rows = batch_rows(&self.schema);
         let rows: usize = batches.iter().map(|keyed| keyed.batch.num_rows()).sum();
         if is_small_table(batches) {
-            let divided = Divided::new(batches, &[], self)?;
+            let divided = Divided::new(batches, &[], 0, self)?;
             let sources: Vec<&RecordBatch> = batches.iter().map(|keyed| &keyed.batch).collect();
             let sorted = gather(&sources, &divided.sorted(0))?;
             return (0..rows).step_by(output_rows).try_for_each(|start| {
@@ -820,16 +941,12 @@ impl Context<'_> {
                 .min(self.workers * 4)
                 .max(1),
         );
-        let cuts: Vec<Cut> = quantiles(batches, parts)
+        let raw_cuts: Vec<(Box<[u8]>, Place, bool)> = quantiles(batches, parts)
             .into_iter()
-            .map(|(key, place)| Cut {
-                prefix: key_prefix(&key),
-                key,
-                place,
-                shared: false,
-            })
+            .map(|(key, place)| (key, place, false))
             .collect();
-        let divided = Divided::new(batches, &cuts, self)?;
+        let (cuts, shared) = build_cuts(raw_cuts);
+        let divided = Divided::new(batches, &cuts, shared, self)?;
         let mut rows = 0;
         let starts: Vec<u64> = (0..divided.parts)
             .map(|part| {
@@ -852,11 +969,17 @@ impl Context<'_> {
         range: &Range<'_>,
         number: usize,
         tickets: &Tickets<'_>,
+        budget: &MergeBudget<'_>,
         output_rows: usize,
     ) -> Result<Vec<RecordBatch>, Error> {
         let mut guard = CloseUnlessDone {
             tickets,
+            budget,
             done: false,
+        };
+        let Some(_permit) = budget.acquire(number, range.bytes.saturating_mul(3)) else {
+            guard.done = true;
+            return Ok(Vec::new());
         };
         let mut batches = Vec::with_capacity(range.pieces.len());
         let mut places = Vec::new();
@@ -878,12 +1001,12 @@ impl Context<'_> {
             places.extend(kept.map(|row| (batch as u32, row as u32)));
             batches.push(keyed);
         }
+        let places = sort_places(&batches, places, true);
         let start = tickets.take(number, places.len());
         guard.done = true;
         let Some(start) = start else {
             return Ok(Vec::new());
         };
-        let places = sort_places(&batches, places, true);
         gather_aligned(&batches, &places, start, output_rows)
     }
 
@@ -893,18 +1016,31 @@ impl Context<'_> {
         mut emit: impl FnMut(RecordBatch) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let ranges = plan_ranges(&runs.blocks, runs.limits.range_bytes);
-        let largest = ranges.iter().map(|range| range.bytes).max().unwrap_or(0);
-        let workers = (runs.limits.merge_bytes / (3 * largest).max(1)).clamp(1, self.workers);
         let tickets = Tickets {
             state: Mutex::default(),
             changed: Condvar::new(),
             cancel: self.cancel,
         };
+        let budget = MergeBudget {
+            state: Mutex::default(),
+            changed: Condvar::new(),
+            limit: runs.limits.merge_bytes,
+            cancel: self.cancel,
+        };
         let output_rows = batch_rows(&self.schema);
         self.parallel(
             ranges.len(),
-            workers,
-            |number| self.merge_range(runs, &ranges[number], number, &tickets, output_rows),
+            self.workers,
+            |number| {
+                self.merge_range(
+                    runs,
+                    &ranges[number],
+                    number,
+                    &tickets,
+                    &budget,
+                    output_rows,
+                )
+            },
             |sorted| sorted.into_iter().try_for_each(&mut emit),
         )
     }
@@ -1547,15 +1683,46 @@ mod tests {
             changed: Condvar::new(),
             cancel: &cancel,
         };
+        let budget = MergeBudget {
+            state: Mutex::default(),
+            changed: Condvar::new(),
+            limit: 100,
+            cancel: &cancel,
+        };
         assert_eq!(tickets.take(0, 5), Some(0));
+        let permit = budget.acquire(0, 100).unwrap();
         std::thread::scope(|scope| {
-            let waiting = scope.spawn(|| tickets.take(2, 1));
+            let waiting_ticket = scope.spawn(|| tickets.take(2, 1));
+            let waiting_budget = scope.spawn(|| budget.acquire(1, 50).is_some());
             drop(CloseUnlessDone {
                 tickets: &tickets,
+                budget: &budget,
                 done: false,
             });
-            assert_eq!(waiting.join().unwrap(), None);
+            assert_eq!(waiting_ticket.join().unwrap(), None);
+            assert!(!waiting_budget.join().unwrap());
         });
+        drop(permit);
+    }
+
+    #[test]
+    fn merge_budget_admits_in_order_and_allows_an_oversized_range() {
+        let cancel = AtomicBool::new(false);
+        let budget = MergeBudget {
+            state: Mutex::default(),
+            changed: Condvar::new(),
+            limit: 100,
+            cancel: &cancel,
+        };
+        let p0 = budget.acquire(0, 40).unwrap();
+        let p1 = budget.acquire(1, 60).unwrap();
+        assert_eq!(budget.lock().used, 100);
+        drop(p0);
+        drop(p1);
+        let oversized = budget.acquire(2, 500).unwrap();
+        assert_eq!(budget.lock().used, 500);
+        drop(oversized);
+        assert_eq!(budget.lock().used, 0);
     }
 
     #[test]

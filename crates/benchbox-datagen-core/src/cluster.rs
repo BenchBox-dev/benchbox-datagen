@@ -2,9 +2,10 @@ use std::sync::Arc;
 
 use arrow::array::{
     Array, ArrayRef, BooleanArray, BooleanBuilder, Date32Array, Decimal128Array,
-    FixedSizeBinaryBuilder, Int8Array, Int16Array, Int32Array, Int64Array, StringArray,
+    FixedSizeBinaryArray, Int8Array, Int16Array, Int32Array, Int64Array, StringArray,
     TimestampMicrosecondArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
 };
+use arrow::buffer::{BooleanBuffer, Buffer};
 use arrow::datatypes::{DataType, SchemaRef, TimeUnit};
 use arrow::record_batch::RecordBatch;
 
@@ -110,96 +111,87 @@ fn encode_utf8_prefix(s: &str) -> u64 {
     u64::from_be_bytes(buf)
 }
 
-fn extract_ordered_coord(col: &ArrayRef, row: usize, col_name: &str) -> Result<Option<u64>, Error> {
-    if col.is_null(row) {
-        return Ok(None);
-    }
-    let coord = match col.data_type() {
-        DataType::Boolean => u64::from(
-            col.as_any()
-                .downcast_ref::<BooleanArray>()
-                .expect("BooleanArray")
-                .value(row),
-        ),
-        DataType::Int8 => encode_signed_64(i64::from(
-            col.as_any()
-                .downcast_ref::<Int8Array>()
-                .expect("Int8Array")
-                .value(row),
-        )),
-        DataType::Int16 => encode_signed_64(i64::from(
-            col.as_any()
-                .downcast_ref::<Int16Array>()
-                .expect("Int16Array")
-                .value(row),
-        )),
-        DataType::Int32 => encode_signed_64(i64::from(
-            col.as_any()
-                .downcast_ref::<Int32Array>()
-                .expect("Int32Array")
-                .value(row),
-        )),
-        DataType::Int64 => encode_signed_64(
-            col.as_any()
-                .downcast_ref::<Int64Array>()
-                .expect("Int64Array")
-                .value(row),
-        ),
-        DataType::UInt8 => u64::from(
-            col.as_any()
-                .downcast_ref::<UInt8Array>()
-                .expect("UInt8Array")
-                .value(row),
-        ),
-        DataType::UInt16 => u64::from(
-            col.as_any()
-                .downcast_ref::<UInt16Array>()
-                .expect("UInt16Array")
-                .value(row),
-        ),
-        DataType::UInt32 => u64::from(
-            col.as_any()
-                .downcast_ref::<UInt32Array>()
-                .expect("UInt32Array")
-                .value(row),
-        ),
-        DataType::UInt64 => col
-            .as_any()
-            .downcast_ref::<UInt64Array>()
-            .expect("UInt64Array")
-            .value(row),
-        DataType::Date32 => encode_signed_64(i64::from(
-            col.as_any()
-                .downcast_ref::<Date32Array>()
-                .expect("Date32Array")
-                .value(row),
-        )),
-        DataType::Timestamp(TimeUnit::Microsecond, _) => encode_signed_64(
-            col.as_any()
-                .downcast_ref::<TimestampMicrosecondArray>()
-                .expect("TimestampMicrosecondArray")
-                .value(row),
-        ),
-        DataType::Decimal128(precision, _) => encode_decimal128(
-            col.as_any()
-                .downcast_ref::<Decimal128Array>()
-                .expect("Decimal128Array")
-                .value(row),
-            *precision,
-        ),
-        DataType::Utf8 => encode_utf8_prefix(
-            col.as_any()
-                .downcast_ref::<StringArray>()
-                .expect("StringArray")
-                .value(row),
-        ),
-        other => {
-            return Err(Error::InvalidLayout(format!(
+enum CoordColumn<'a> {
+    Boolean(&'a BooleanArray),
+    Int8(&'a Int8Array),
+    Int16(&'a Int16Array),
+    Int32(&'a Int32Array),
+    Int64(&'a Int64Array),
+    UInt8(&'a UInt8Array),
+    UInt16(&'a UInt16Array),
+    UInt32(&'a UInt32Array),
+    UInt64(&'a UInt64Array),
+    Date32(&'a Date32Array),
+    TimestampMicros(&'a TimestampMicrosecondArray),
+    Decimal128(&'a Decimal128Array, u8),
+    Utf8(&'a StringArray),
+}
+
+impl<'a> CoordColumn<'a> {
+    fn from_array(col: &'a ArrayRef, col_name: &str) -> Result<Self, Error> {
+        let any = col.as_any();
+        match col.data_type() {
+            DataType::Boolean => Ok(Self::Boolean(any.downcast_ref().expect("BooleanArray"))),
+            DataType::Int8 => Ok(Self::Int8(any.downcast_ref().expect("Int8Array"))),
+            DataType::Int16 => Ok(Self::Int16(any.downcast_ref().expect("Int16Array"))),
+            DataType::Int32 => Ok(Self::Int32(any.downcast_ref().expect("Int32Array"))),
+            DataType::Int64 => Ok(Self::Int64(any.downcast_ref().expect("Int64Array"))),
+            DataType::UInt8 => Ok(Self::UInt8(any.downcast_ref().expect("UInt8Array"))),
+            DataType::UInt16 => Ok(Self::UInt16(any.downcast_ref().expect("UInt16Array"))),
+            DataType::UInt32 => Ok(Self::UInt32(any.downcast_ref().expect("UInt32Array"))),
+            DataType::UInt64 => Ok(Self::UInt64(any.downcast_ref().expect("UInt64Array"))),
+            DataType::Date32 => Ok(Self::Date32(any.downcast_ref().expect("Date32Array"))),
+            DataType::Timestamp(TimeUnit::Microsecond, _) => Ok(Self::TimestampMicros(
+                any.downcast_ref().expect("TimestampMicrosecondArray"),
+            )),
+            DataType::Decimal128(precision, _) => Ok(Self::Decimal128(
+                any.downcast_ref().expect("Decimal128Array"),
+                *precision,
+            )),
+            DataType::Utf8 => Ok(Self::Utf8(any.downcast_ref().expect("StringArray"))),
+            other => Err(Error::InvalidLayout(format!(
                 "unsupported clustering column type {other} for {col_name:?}"
-            )));
+            ))),
         }
-    };
-    Ok(Some(coord))
+    }
+
+    #[inline]
+    fn value(&self, row: usize) -> u64 {
+        match *self {
+            Self::Boolean(a) => u64::from(a.value(row)),
+            Self::Int8(a) => encode_signed_64(i64::from(a.value(row))),
+            Self::Int16(a) => encode_signed_64(i64::from(a.value(row))),
+            Self::Int32(a) => encode_signed_64(i64::from(a.value(row))),
+            Self::Int64(a) => encode_signed_64(a.value(row)),
+            Self::UInt8(a) => u64::from(a.value(row)),
+            Self::UInt16(a) => u64::from(a.value(row)),
+            Self::UInt32(a) => u64::from(a.value(row)),
+            Self::UInt64(a) => a.value(row),
+            Self::Date32(a) => encode_signed_64(i64::from(a.value(row))),
+            Self::TimestampMicros(a) => encode_signed_64(a.value(row)),
+            Self::Decimal128(a, precision) => encode_decimal128(a.value(row), precision),
+            Self::Utf8(a) => encode_utf8_prefix(a.value(row)),
+        }
+    }
+
+    #[inline]
+    fn is_null(&self, row: usize) -> bool {
+        match *self {
+            Self::Boolean(a) => a.is_null(row),
+            Self::Int8(a) => a.is_null(row),
+            Self::Int16(a) => a.is_null(row),
+            Self::Int32(a) => a.is_null(row),
+            Self::Int64(a) => a.is_null(row),
+            Self::UInt8(a) => a.is_null(row),
+            Self::UInt16(a) => a.is_null(row),
+            Self::UInt32(a) => a.is_null(row),
+            Self::UInt64(a) => a.is_null(row),
+            Self::Date32(a) => a.is_null(row),
+            Self::TimestampMicros(a) => a.is_null(row),
+            Self::Decimal128(a, _) => a.is_null(row),
+            Self::Utf8(a) => a.is_null(row),
+        }
+    }
 }
 
 /// Moves bit `i` of `value` to bit `2 * i`.
@@ -235,12 +227,9 @@ pub fn z_order_bytes(coords: &[u64], out: &mut [u8]) {
     }
 }
 
-/// Multi-dimensional Hilbert curve index (Skilling 2004 / Butz) for `coords.len() >= 2`
-/// with 64 bits per dimension, written big-endian into `out` (`coords.len() * 8` bytes).
-pub fn hilbert_index_bytes(coords: &[u64], out: &mut [u8]) {
-    let n = coords.len();
+fn hilbert_in_place(x: &mut [u64], out: &mut [u8]) {
+    let n = x.len();
     debug_assert_eq!(out.len(), n * 8);
-    let mut x = coords.to_vec();
     let mut q = 1_u64 << 63;
     while q > 1 {
         let p = q - 1;
@@ -266,10 +255,10 @@ pub fn hilbert_index_bytes(coords: &[u64], out: &mut [u8]) {
         }
         q >>= 1;
     }
-    for item in &mut x {
+    for item in x.iter_mut() {
         *item ^= t;
     }
-    if let &[high, low] = x.as_slice() {
+    if let &[high, low] = &*x {
         let key = spread_bits(low) | (spread_bits(high) << 1);
         out.copy_from_slice(&key.to_be_bytes());
         return;
@@ -277,12 +266,28 @@ pub fn hilbert_index_bytes(coords: &[u64], out: &mut [u8]) {
     out.fill(0);
     let mut bit_pos = 0_usize;
     for bit in (0..64).rev() {
-        for &coord in &x {
+        for &coord in x.iter() {
             if ((coord >> bit) & 1) != 0 {
                 out[bit_pos / 8] |= 1_u8 << (7 - (bit_pos % 8));
             }
             bit_pos += 1;
         }
+    }
+}
+
+/// Multi-dimensional Hilbert curve index (Skilling 2004 / Butz) for `coords.len() >= 2`
+/// with 64 bits per dimension, written big-endian into `out` (`coords.len() * 8` bytes).
+#[cfg(test)]
+pub fn hilbert_index_bytes(coords: &[u64], out: &mut [u8]) {
+    let n = coords.len();
+    debug_assert_eq!(out.len(), n * 8);
+    if n <= MAX_CLUSTERING_COLUMNS {
+        let mut stack = [0_u64; MAX_CLUSTERING_COLUMNS];
+        stack[..n].copy_from_slice(coords);
+        hilbert_in_place(&mut stack[..n], out);
+    } else {
+        let mut heap = coords.to_vec();
+        hilbert_in_place(&mut heap, out);
     }
 }
 
@@ -295,47 +300,66 @@ pub(crate) fn compute_clustering_keys(
     let dims = column_indices.len();
     let key_bytes = dims * 8;
     let schema = batch.schema();
-    let col_names: Vec<&str> = column_indices
+    let cols: Vec<CoordColumn<'_>> = column_indices
         .iter()
-        .map(|&idx| schema.field(idx).name().as_str())
-        .collect();
-    let cols: Vec<&ArrayRef> = column_indices
+        .map(|&idx| CoordColumn::from_array(batch.column(idx), schema.field(idx).name()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let any_nulls = column_indices
         .iter()
-        .map(|&idx| batch.column(idx))
-        .collect();
+        .any(|&idx| batch.column(idx).null_count() > 0);
 
-    let mut null_flags = BooleanBuilder::with_capacity(num_rows);
-    let mut key_builder = FixedSizeBinaryBuilder::with_capacity(num_rows, key_bytes as i32);
-    let mut coords = vec![0_u64; dims];
-    let mut key_buf = vec![0_u8; key_bytes];
+    let mut keys_buf = vec![0_u8; num_rows * key_bytes];
+    let mut coords_stack = [0_u64; MAX_CLUSTERING_COLUMNS];
+    let mut coords_heap = (dims > MAX_CLUSTERING_COLUMNS).then(|| vec![0_u64; dims]);
 
-    for row in 0..num_rows {
-        let mut has_null = false;
-        for (dim, (&col, &name)) in cols.iter().zip(&col_names).enumerate() {
-            match extract_ordered_coord(col, row, name)? {
-                Some(v) => coords[dim] = v,
-                None => {
+    let null_array: ArrayRef = if !any_nulls {
+        for row in 0..num_rows {
+            let coords = match &mut coords_heap {
+                Some(heap) => heap.as_mut_slice(),
+                None => &mut coords_stack[..dims],
+            };
+            for (dim, col) in cols.iter().enumerate() {
+                coords[dim] = col.value(row);
+            }
+            let out = &mut keys_buf[row * key_bytes..(row + 1) * key_bytes];
+            match method {
+                ClusteringMethod::ZOrder => z_order_bytes(coords, out),
+                ClusteringMethod::Hilbert => hilbert_in_place(coords, out),
+            }
+        }
+        Arc::new(BooleanArray::new(BooleanBuffer::new_unset(num_rows), None))
+    } else {
+        let mut null_flags = BooleanBuilder::with_capacity(num_rows);
+        for row in 0..num_rows {
+            let coords = match &mut coords_heap {
+                Some(heap) => heap.as_mut_slice(),
+                None => &mut coords_stack[..dims],
+            };
+            let mut has_null = false;
+            for (dim, col) in cols.iter().enumerate() {
+                if col.is_null(row) {
                     has_null = true;
                     coords[dim] = 0;
+                } else {
+                    coords[dim] = col.value(row);
+                }
+            }
+            null_flags.append_value(has_null);
+            if !has_null {
+                let out = &mut keys_buf[row * key_bytes..(row + 1) * key_bytes];
+                match method {
+                    ClusteringMethod::ZOrder => z_order_bytes(coords, out),
+                    ClusteringMethod::Hilbert => hilbert_in_place(coords, out),
                 }
             }
         }
-        null_flags.append_value(has_null);
-        if has_null {
-            key_buf.fill(0);
-        } else {
-            match method {
-                ClusteringMethod::ZOrder => z_order_bytes(&coords, &mut key_buf),
-                ClusteringMethod::Hilbert => hilbert_index_bytes(&coords, &mut key_buf),
-            }
-        }
-        key_builder
-            .append_value(&key_buf)
-            .map_err(|e| Error::Encode(format!("failed to append clustering key: {e}")))?;
-    }
+        Arc::new(null_flags.finish())
+    };
 
-    let null_array: ArrayRef = Arc::new(null_flags.finish());
-    let key_array: ArrayRef = Arc::new(key_builder.finish());
+    let key_array: ArrayRef = Arc::new(
+        FixedSizeBinaryArray::try_new(key_bytes as i32, Buffer::from_vec(keys_buf), None)
+            .map_err(|e| Error::Encode(format!("failed to build clustering keys: {e}")))?,
+    );
     Ok((null_array, key_array))
 }
 
@@ -419,5 +443,51 @@ mod tests {
         assert!(encode_signed_64(-1) < encode_signed_64(0));
         assert!(encode_signed_64(0) < encode_signed_64(1_704_067_200_000_000));
         assert!(encode_signed_64(1_704_067_200_000_000) < encode_signed_64(i64::MAX));
+    }
+
+    #[test]
+    fn clustering_keys_handle_non_null_and_nullable_batches_identically() {
+        use arrow::datatypes::{Field, Schema};
+
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("a", DataType::Date32, true),
+            Field::new("b", DataType::Int64, true),
+        ]));
+        let full = RecordBatch::try_new(
+            schema.clone(),
+            vec![
+                Arc::new(Date32Array::from(vec![10, 20, 30])),
+                Arc::new(Int64Array::from(vec![100, 200, 300])),
+            ],
+        )
+        .unwrap();
+        let with_null = RecordBatch::try_new(
+            schema,
+            vec![
+                Arc::new(Date32Array::from(vec![Some(10), None, Some(30)])),
+                Arc::new(Int64Array::from(vec![Some(100), Some(200), Some(300)])),
+            ],
+        )
+        .unwrap();
+        for method in [ClusteringMethod::ZOrder, ClusteringMethod::Hilbert] {
+            let (nulls_full, keys_full) = compute_clustering_keys(&full, method, &[0, 1]).unwrap();
+            let (nulls_part, keys_part) =
+                compute_clustering_keys(&with_null, method, &[0, 1]).unwrap();
+            let nf = nulls_full.as_any().downcast_ref::<BooleanArray>().unwrap();
+            let np = nulls_part.as_any().downcast_ref::<BooleanArray>().unwrap();
+            let kf = keys_full
+                .as_any()
+                .downcast_ref::<FixedSizeBinaryArray>()
+                .unwrap();
+            let kp = keys_part
+                .as_any()
+                .downcast_ref::<FixedSizeBinaryArray>()
+                .unwrap();
+            assert!(!nf.value(0) && !nf.value(1) && !nf.value(2));
+            assert!(!np.value(0) && np.value(1) && !np.value(2));
+            assert_eq!(kf.value(0), kp.value(0));
+            assert_eq!(kp.value(1), &[0_u8; 16]);
+            assert_eq!(kf.value(2), kp.value(2));
+        }
     }
 }
