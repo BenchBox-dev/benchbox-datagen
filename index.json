@@ -18,10 +18,15 @@
       "title": "Move benchbox-datagen to Theseus 0.3.14"
     },
     "adopt-theseus-0-3-15-20261226": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-28T16:34:16Z",
+        "generation": "435be634da32495290bf349433b021d0",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:dfcd744246e7a01f4e13be19"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Move the Theseus lock from 0.3.14 to 0.3.15"
     },
     "bounded-synthetic-writer-release": {
