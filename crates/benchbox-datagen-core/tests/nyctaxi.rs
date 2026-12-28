@@ -3,7 +3,9 @@ use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use arrow::array::{Array, Float64Array, Int64Array, StringArray, TimestampMicrosecondArray};
+use arrow::array::{
+    Array, Decimal128Array, Float64Array, Int64Array, StringArray, TimestampMicrosecondArray,
+};
 use arrow::record_batch::RecordBatch;
 use benchbox_datagen_core::{
     Benchmark, Error, Format, GeneratorOptions, OutputRequest, TableRequest, key_ranges,
@@ -388,8 +390,8 @@ fn metered_trips_stay_inside_the_legacy_domains() {
         let dropoff = column::<TimestampMicrosecondArray>(&data, "dropoff_datetime");
         let pickup_zone = column::<Int64Array>(&data, "pickup_location_id");
         let distance = column::<Float64Array>(&data, "trip_distance");
-        let fare = column::<Float64Array>(&data, "fare_amount");
-        let total = column::<Float64Array>(&data, "total_amount");
+        let fare = column::<Decimal128Array>(&data, "fare_amount");
+        let total = column::<Decimal128Array>(&data, "total_amount");
         for row in 0..data.num_rows() {
             assert!((START_2019..END_2019).contains(&pickup.value(row)));
             let hour = pickup.value(row).rem_euclid(MICROS_PER_DAY) / 3_600_000_000;
@@ -402,7 +404,7 @@ fn metered_trips_stay_inside_the_legacy_domains() {
                 assert!((1..=265).contains(&pickup_zone.value(row)));
             }
             assert!(distance.value(row) >= 0.1);
-            assert!(fare.value(row) >= 2.5);
+            assert!(fare.value(row) >= 250);
             assert!(total.value(row) >= fare.value(row));
         }
     }
@@ -416,8 +418,8 @@ fn hvfhv_trips_start_in_february_and_follow_the_fee_rules() {
     let pickup = column::<TimestampMicrosecondArray>(&data, "pickup_datetime");
     let dropoff = column::<TimestampMicrosecondArray>(&data, "dropoff_datetime");
     let seconds = column::<Int64Array>(&data, "trip_time");
-    let fare = column::<Float64Array>(&data, "base_passenger_fare");
-    let pay = column::<Float64Array>(&data, "driver_pay");
+    let fare = column::<Decimal128Array>(&data, "base_passenger_fare");
+    let pay = column::<Decimal128Array>(&data, "driver_pay");
     let license = column::<StringArray>(&data, "hvfhs_license_num");
     let dispatching = column::<StringArray>(&data, "dispatching_base_num");
     let originating = column::<StringArray>(&data, "originating_base_num");
@@ -431,7 +433,7 @@ fn hvfhv_trips_start_in_february_and_follow_the_fee_rules() {
             dropoff.value(row) - pickup.value(row),
             seconds.value(row) * 1_000_000
         );
-        assert!((pay.value(row) - fare.value(row) * 0.6).abs() <= 0.02);
+        assert!((pay.value(row) * 5 - fare.value(row) * 3).abs() <= 10);
         assert_eq!(dispatching.value(row), originating.value(row));
         assert!(dispatching.value(row).starts_with('B'));
         *counts.entry(license.value(row)).or_insert(0_usize) += 1;
