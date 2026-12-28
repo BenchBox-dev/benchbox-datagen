@@ -11,6 +11,7 @@ use super::rng::{PROJECT_SEED, PdgfDefaultRandom, table_seed};
 use super::update::{Action, GrowingOffsetPermutation, Upd, UpdateBlackBox};
 use super::{
     AUDIT_HEADER, Counters, Dir, TpcdiError, Workers, WrittenFile, encode, run_chunks, write_file,
+    write_history_file,
 };
 
 /// PDGF's `GrowingCrossProductLong`: the pairs of `left` and `right` ids that exist after each
@@ -273,12 +274,7 @@ pub(super) fn write_watch_history(
             Ok(counters)
         })?;
         let dir = batch_dir(batch as usize)?;
-        written.push(write_file(
-            &dir,
-            batch as usize,
-            "WatchHistory.txt",
-            chunks,
-        )?);
+        write_history_file(&dir, batch as usize, "WatchHistory", chunks, written)?;
         let audit = format!(
             "{AUDIT_HEADER}\r\nFactWatches,{batch},,WH_ACTIVE,{},\r\nFactWatches,{batch},,WH_RECORDS,{},\r\n",
             counters.counts[0],

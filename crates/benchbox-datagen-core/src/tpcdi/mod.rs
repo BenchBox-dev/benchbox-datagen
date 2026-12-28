@@ -27,6 +27,7 @@ mod watch;
 
 use std::fs::{self, File};
 use std::io::{self, Write};
+use std::num::NonZeroUsize;
 use std::ops::AddAssign;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -85,6 +86,8 @@ pub(crate) struct Workers<'a> {
 struct Dir {
     path: Option<PathBuf>,
     writer: Option<WriteQueue>,
+    /// The number of files asked for each large Batch 1 table (see [`write_history_file`]).
+    parts: Option<NonZeroUsize>,
 }
 
 /// A file for the writer thread: where it goes and its chunks in order.
@@ -140,6 +143,8 @@ pub(crate) struct WrittenFile {
     /// Newline-terminated lines in the file.
     pub(crate) rows: u64,
     pub(crate) bytes: u64,
+    /// The table of a numbered part file, whose name does not say it.
+    pub(crate) part_of: Option<&'static str>,
 }
 
 /// Counts the audit files keep, summed over chunks.
@@ -229,13 +234,15 @@ fn definitions() -> [&'static TableDef; 18] {
 /// files in `Batch1`, `Batch2` and `Batch3`, then `Batch<n>_audit.csv`, `Generator_audit.csv`
 /// and `digen_report.txt` (see [`report`] for how the report differs from DIGen's).
 /// `digen_scale` is DIGen's `-sf`; `workers` sets the number of generator threads (the output
-/// does not depend on it). Returns every file written, the report last.
+/// does not depend on it). `parts` above 1 splits each large Batch 1 table into that many files
+/// (see [`write_history_file`]). Returns every file written, the report last.
 pub(crate) fn write_tpcdi(
     out_dir: &Path,
     digen_scale: u32,
+    parts: Option<NonZeroUsize>,
     workers: Workers<'_>,
 ) -> Result<Vec<WrittenFile>, TpcdiError> {
-    generate_tree(Some(out_dir), digen_scale, workers)
+    generate_tree(Some(out_dir), digen_scale, parts, workers)
 }
 
 /// The files [`write_tpcdi`] would write with their line and byte counts, without writing any.
@@ -243,12 +250,13 @@ pub(crate) fn count_tpcdi(
     digen_scale: u32,
     workers: Workers<'_>,
 ) -> Result<Vec<WrittenFile>, TpcdiError> {
-    generate_tree(None, digen_scale, workers)
+    generate_tree(None, digen_scale, None, workers)
 }
 
 fn generate_tree(
     out_dir: Option<&Path>,
     digen_scale: u32,
+    parts: Option<NonZeroUsize>,
     workers: Workers<'_>,
 ) -> Result<Vec<WrittenFile>, TpcdiError> {
     let start_millis = report::now_millis();
@@ -256,7 +264,7 @@ fn generate_tree(
         return Err(TpcdiError::ScaleFactor(digen_scale));
     }
     let props = Props::new(f64::from(digen_scale) * PDGF_SCALE_PER_DIGEN_SCALE);
-    let (mut written, customer_mgmt_actions) = write_tables(out_dir, &props, workers)?;
+    let (mut written, customer_mgmt_actions) = write_tables(out_dir, &props, parts, workers)?;
     for batch in 1..=report::BATCHES {
         written.push(write_root_file(
             out_dir,
@@ -291,10 +299,11 @@ fn generate_tree(
 fn write_tables(
     out_dir: Option<&Path>,
     props: &Props,
+    parts: Option<NonZeroUsize>,
     workers: Workers<'_>,
 ) -> Result<(Vec<WrittenFile>, u64), TpcdiError> {
     if out_dir.is_none() {
-        return generate_tables(None, props, workers, None);
+        return generate_tables(None, props, parts, workers, None);
     }
     thread::scope(|scope| {
         let (jobs, incoming) = mpsc::channel();
@@ -307,7 +316,7 @@ fn write_tables(
         };
         let backlog = Arc::clone(&queue.backlog);
         let writer = scope.spawn(move || drain_files(&incoming, &backlog));
-        let generated = generate_tables(out_dir, props, workers, Some(queue));
+        let generated = generate_tables(out_dir, props, parts, workers, Some(queue));
         let written = writer
             .join()
             .unwrap_or_else(|_| Err(io::Error::other("the file writer panicked")));
@@ -349,6 +358,7 @@ fn write_chunks(path: &Path, chunks: &[Vec<u8>]) -> io::Result<()> {
 fn generate_tables(
     out_dir: Option<&Path>,
     props: &Props,
+    parts: Option<NonZeroUsize>,
     workers: Workers<'_>,
     writer: Option<WriteQueue>,
 ) -> Result<(Vec<WrittenFile>, u64), TpcdiError> {
@@ -359,6 +369,7 @@ fn generate_tables(
             return Ok(Dir {
                 path: None,
                 writer: None,
+                parts,
             });
         };
         let dir = root.join(format!("Batch{batch}"));
@@ -366,6 +377,7 @@ fn generate_tables(
         Ok(Dir {
             path: Some(dir),
             writer: writer.clone(),
+            parts,
         })
     };
     for output in batch1_outputs() {
@@ -888,6 +900,67 @@ fn write_file(
     write_at(dir, name, format!("Batch{batch}/{name}"), chunks)
 }
 
+/// Writes the `.txt` file of one of the six large row tables (`Trade`, `TradeHistory`,
+/// `CashTransaction`, `HoldingHistory`, `WatchHistory`, `DailyMarket`). In Batch 1, when more
+/// than one part is asked for, the file is `<table>_00.txt`, `<table>_01.txt`, ... instead:
+/// consecutive whole records of near-equal bytes, which concatenate to the plain file.
+fn write_history_file(
+    dir: &Dir,
+    batch: usize,
+    table: &'static str,
+    chunks: Vec<Vec<u8>>,
+    written: &mut Vec<WrittenFile>,
+) -> Result<(), TpcdiError> {
+    let parts = dir.parts.map_or(1, NonZeroUsize::get);
+    if batch != 1 || parts == 1 {
+        written.push(write_file(dir, batch, &format!("{table}.txt"), chunks)?);
+        return Ok(());
+    }
+    let files = split_records(chunks, parts);
+    let width = (files.len() - 1).to_string().len().max(2);
+    for (index, chunks) in files.into_iter().enumerate() {
+        let name = format!("{table}_{index:0width$}.txt");
+        let mut file = write_file(dir, batch, &name, chunks)?;
+        file.part_of = Some(table);
+        written.push(file);
+    }
+    Ok(())
+}
+
+/// Cuts a file's chunks into at most `parts` files of consecutive whole lines: part `n` ends at
+/// the first line end at or after `n / parts` of the bytes that follows the previous cut. No
+/// part is empty, so there are fewer files than `parts` when there are too few lines.
+fn split_records(chunks: Vec<Vec<u8>>, parts: usize) -> Vec<Vec<Vec<u8>>> {
+    let total: usize = chunks.iter().map(Vec::len).sum();
+    let target = |n: usize| (total as u128 * n as u128 / parts as u128) as usize;
+    let mut files = Vec::new();
+    let mut current = Vec::new();
+    // Bytes in the files and chunks before `chunk`.
+    let mut before = 0;
+    let mut cuts = 1;
+    for mut chunk in chunks {
+        while cuts < parts && !chunk.is_empty() && before + chunk.len() >= target(cuts) {
+            let from = target(cuts).saturating_sub(before + 1);
+            let Some(newline) = chunk[from..].iter().position(|&byte| byte == b'\n') else {
+                break;
+            };
+            let rest = chunk.split_off(from + newline + 1);
+            before += chunk.len();
+            current.push(std::mem::replace(&mut chunk, rest));
+            files.push(std::mem::take(&mut current));
+            cuts += 1;
+        }
+        if !chunk.is_empty() {
+            before += chunk.len();
+            current.push(chunk);
+        }
+    }
+    if !current.is_empty() || files.is_empty() {
+        files.push(current);
+    }
+    files
+}
+
 /// A file directly under the output directory.
 fn write_root_file(
     out_dir: Option<&Path>,
@@ -897,6 +970,7 @@ fn write_root_file(
     let dir = Dir {
         path: out_dir.map(Path::to_path_buf),
         writer: None,
+        parts: None,
     };
     write_at(&dir, name, name.to_owned(), vec![bytes])
 }
@@ -925,7 +999,12 @@ fn write_at(
             None => write_chunks(&target, &chunks)?,
         }
     }
-    Ok(WrittenFile { path, rows, bytes })
+    Ok(WrittenFile {
+        path,
+        rows,
+        bytes,
+        part_of: None,
+    })
 }
 
 #[cfg(test)]

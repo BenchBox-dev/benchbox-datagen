@@ -116,3 +116,21 @@ def test_tpcds_obt_is_not_a_table_benchmark():
         benchbox_datagen.row_counts("tpcds_obt", 1)
     with pytest.raises(ValueError, match="takes no options"):
         benchbox_datagen.write_source_files("tpcdi", 3, "unused", options={"format": "dat"})
+
+
+def test_requested_parts_are_listed_in_order_and_hold_every_row(tmp_path):
+    options = {"dimension_mode": "minimal"}
+    stats = benchbox_datagen.write_source_files("tpcds_obt", 0.01, tmp_path, options=options, parts=3)
+    data = stats[:-1]
+    assert [Path(s.path).name for s in data] == [f"{TABLE}.{n}.parquet" for n in (1, 2, 3)]
+    assert [pq.read_metadata(s.path).num_rows for s in data] == [s.rows for s in data]
+    assert sum(s.rows for s in data) == goldens()["minimal"]["rows_total"]
+    manifest = json.loads((tmp_path / f"{TABLE}_manifest.json").read_text())
+    assert [(f["file"], f["rows"]) for f in manifest["output_files"]] == [(Path(s.path).name, s.rows) for s in data]
+    with pytest.raises(ValueError, match="parts must be at least 1"):
+        benchbox_datagen.write_source_files("tpcds_obt", 0.01, tmp_path, parts=0)
+    (tmp_path / "used").mkdir()
+    (tmp_path / "used" / f"{TABLE}.1.parquet").write_text("mine")
+    with pytest.raises(OSError, match="empty output directory"):
+        benchbox_datagen.write_source_files("tpcds_obt", 0.01, tmp_path / "used", options=options, parts=2)
+    assert [(p.name, p.read_text()) for p in (tmp_path / "used").iterdir()] == [(f"{TABLE}.1.parquet", "mine")]

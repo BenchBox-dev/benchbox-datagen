@@ -14,6 +14,7 @@ use super::model::Props;
 use super::update::Upd;
 use super::{
     AUDIT_HEADER, Dir, LINE_END, TpcdiError, Workers, WrittenFile, run_chunks_n, write_file,
+    write_history_file,
 };
 
 const MILLIS_PER_DAY: i64 = super::java::MILLIS_PER_DAY;
@@ -639,18 +640,19 @@ pub(super) fn write_trade_source(
     for batch in 0..batches {
         let dir = batch_dir(batch + 1)?;
         let number = batch + 1;
-        let files: &[(&str, usize)] = &[
+        let files: &[(&'static str, usize)] = &[
             ("Trade", TRADE_SLOT + batch),
             ("CashTransaction", CASH_SLOT + batch),
             ("HoldingHistory", HOLDING_SLOT + batch),
         ];
         for &(name, slot) in files {
-            written.push(write_file(
+            write_history_file(
                 &dir,
                 number,
-                &format!("{name}.txt"),
+                name,
                 std::mem::take(&mut outputs[slot]),
-            )?);
+                written,
+            )?;
             written.push(write_file(
                 &dir,
                 number,
@@ -659,12 +661,13 @@ pub(super) fn write_trade_source(
             )?);
         }
         if batch == 0 {
-            written.push(write_file(
+            write_history_file(
                 &dir,
                 1,
-                "TradeHistory.txt",
+                "TradeHistory",
                 std::mem::take(&mut outputs[HISTORY_SLOT]),
-            )?);
+                written,
+            )?;
             written.push(write_file(
                 &dir,
                 1,

@@ -226,7 +226,9 @@ pub(super) fn batch_records(written: &[WrittenFile], customer_mgmt_actions: u64)
         else {
             continue;
         };
-        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+        let stem = file
+            .part_of
+            .unwrap_or_else(|| name.rsplit_once('.').map_or(name, |(stem, _)| stem));
         let audited = written
             .iter()
             .any(|other| other.path == format!("{dir}/{stem}_audit.csv"));

@@ -10,6 +10,7 @@ use super::model::Props;
 use super::update::{Action, Upd, UpdateBlackBox};
 use super::{
     AUDIT_HEADER, Counters, Dir, TpcdiError, Workers, WrittenFile, encode, run_chunks, write_file,
+    write_history_file,
 };
 
 /// For each day `0..=last_day` after `first_day`, the update of `FINWIRE-sec` that covers it
@@ -98,7 +99,7 @@ pub(super) fn write_daily_market(
             Ok(Counters::default())
         })?;
         let dir = batch_dir(batch as usize)?;
-        written.push(write_file(&dir, batch as usize, "DailyMarket.txt", chunks)?);
+        write_history_file(&dir, batch as usize, "DailyMarket", chunks, written)?;
         let audit = format!(
             "{AUDIT_HEADER}\r\nFactMarketHistory,{batch},,DM_RECORDS,{},\r\n",
             rows.len()

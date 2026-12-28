@@ -299,6 +299,11 @@ where
         Ok(self.current.as_mut().expect("the part was just opened"))
     }
 
+    /// Ends the open part, if any; the next row written starts a new one.
+    pub fn next_part(&mut self) -> Result<(), Error> {
+        self.close_part()
+    }
+
     fn close_part(&mut self) -> Result<(), Error> {
         if let Some(writer) = self.current.take() {
             let (sink, written) = writer.finish_counted()?;

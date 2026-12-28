@@ -26,7 +26,8 @@ use self::dims::Dimensions;
 use self::job::{Chunk, Context, Data};
 use self::plan::{CHANNELS, Plan};
 use crate::{
-    Benchmark, Error, GeneratorOptions, SourceFile, pipeline, tpcds, validate_scale_factor,
+    Benchmark, Error, GeneratorOptions, SourceFile, pipeline, require_empty_dir, tpcds,
+    validate_scale_factor,
 };
 
 /// The name of the benchmark whose source files are the OBT.
@@ -166,7 +167,12 @@ type ClosePart = Box<dyn FnMut(Sink, u64) -> Result<Part, WriterError>>;
 
 enum Output {
     Parquet(Box<PartedParquetWriter<Sink, Part, OpenPart, ClosePart>>),
-    Delimited(Sink),
+    Delimited {
+        sink: Sink,
+        /// Rows written to `sink`.
+        rows: u64,
+        closed: Vec<Part>,
+    },
 }
 
 #[derive(Default, Clone, Copy)]
@@ -179,10 +185,16 @@ struct ChannelTotals {
 /// `tpcds_sales_returns_obt.parquet` (written as `.parquet.1`, `.parquet.2`, ... of [`PART_ROW_GROUPS`] row groups
 /// each when it needs more than one file), and `tpcds_sales_returns_obt_manifest.json`. The content and the part
 /// boundaries do not depend on `threads`.
+///
+/// `parts` above 1 asks for that many files of consecutive source rows (tickets or orders) of near-equal count, at
+/// most one per source row. Several files are named `tpcds_sales_returns_obt.1.<format>`, `.2.<format>`, ...; a
+/// Parquet part that reaches [`PART_ROW_GROUPS`] row groups still rotates, so there can be more files than asked for.
+/// Such a run writes only into an absent or empty `output_dir`.
 pub(crate) fn write(
     scale_factor: f64,
     output_dir: &Path,
     options: &TpcdsObtOptions,
+    parts: Option<NonZeroUsize>,
     threads: usize,
     cancel: &AtomicBool,
 ) -> Result<Vec<SourceFile>, Error> {
@@ -223,32 +235,60 @@ pub(crate) fn write(
         requested = (0..CHANNELS.len()).collect();
     }
 
+    let parts = parts.filter(|parts| parts.get() > 1);
+    if parts.is_some() && !options.discard_output {
+        require_empty_dir(output_dir)?;
+    }
+
     let threads = threads.max(1);
     let plan = Plan::new(&mode);
     let dims = Dimensions::build(&plan, scale_factor, threads, cancel)?;
 
-    let mut chunks = Vec::new();
-    for &channel in &requested {
+    let source_rows = |channel: usize| {
         let sales = &plan.tables[plan.channels[channel].sales].name;
-        let total = tpcds::source_rows(sales, scale_factor);
+        tpcds::source_rows(sales, scale_factor)
+    };
+    let total_rows: u64 = requested.iter().map(|&channel| source_rows(channel)).sum();
+    let requested_parts = parts.map_or(1, |parts| (parts.get() as u64).min(total_rows).max(1));
+    // Source rows before the part that starts at the `n`-th cut, counted across the channels.
+    let cut =
+        |n: u64| (u128::from(total_rows) * u128::from(n) / u128::from(requested_parts)) as u64;
+    let mut chunks = Vec::new();
+    let (mut before, mut cuts) = (0, 1);
+    for &channel in &requested {
+        let total = source_rows(channel);
         let mut start = 1;
         while start <= total {
-            let end = (start + CHUNK_SOURCE_ROWS - 1).min(total);
+            let starts_part = before == cut(cuts) && before < total_rows;
+            if starts_part {
+                cuts += 1;
+            }
+            let end = (start + CHUNK_SOURCE_ROWS - 1)
+                .min(total)
+                .min(start + (cut(cuts) - before) - 1);
             chunks.push(Chunk {
                 channel,
                 range: start..=end,
+                starts_part,
             });
+            before += end - start + 1;
             start = end + 1;
         }
     }
 
-    let data_name = format!("{OBT_TABLE_NAME}.{}", options.format.name());
+    let naming = PartNaming {
+        format: options.format,
+        explicit: parts.is_some(),
+    };
+    let data_name = naming.plain();
+    // Delimited output in one file is written to the plain name directly, which may be a named pipe.
+    let numbered = options.format == ObtFormat::Parquet || requested_parts > 1;
     let manifest_path = output_dir.join(format!("{OBT_TABLE_NAME}_manifest.json"));
     if !options.discard_output {
         fs::create_dir_all(output_dir).map_err(|error| io_error(output_dir, error))?;
         // The numbered parts of an earlier, larger run must not survive beside this one. The plain file is left
         // alone: creating it truncates it, and it may be a named pipe a caller reads the delimited output from.
-        remove_parts(output_dir, &data_name);
+        remove_parts(output_dir, naming);
     }
     let result = generate(
         &plan,
@@ -258,7 +298,8 @@ pub(crate) fn write(
         &requested,
         &chunks,
         output_dir,
-        &data_name,
+        naming,
+        numbered,
         threads,
         cancel,
     );
@@ -266,23 +307,22 @@ pub(crate) fn write(
         Ok(done) => done,
         Err(error) => {
             if !options.discard_output {
-                remove_outputs(output_dir, &data_name);
+                remove_outputs(output_dir, naming);
             }
             return Err(error);
         }
     };
 
-    // One part keeps the plain name; several are `<name>.1`, `<name>.2`, ... as the library names the parts of
-    // every other split table.
+    // One part keeps the plain name; several are numbered.
     let single = parts.len() == 1;
-    if options.format == ObtFormat::Parquet && !options.discard_output {
+    if numbered && !options.discard_output {
         let plain = output_dir.join(&data_name);
         if single {
-            if let Err(error) = fs::rename(output_dir.join(part_name(&data_name, 1)), &plain) {
-                remove_outputs(output_dir, &data_name);
+            if let Err(error) = fs::rename(output_dir.join(naming.part(1)), &plain) {
+                remove_outputs(output_dir, naming);
                 return Err(io_error(&plain, error));
             }
-        } else {
+        } else if options.format == ObtFormat::Parquet {
             // The plain name of an earlier single-part run must not survive beside the parts.
             let _ = fs::remove_file(&plain);
         }
@@ -294,7 +334,7 @@ pub(crate) fn write(
             path: if single {
                 data_name.clone()
             } else {
-                part_name(&data_name, index + 1)
+                naming.part(index + 1)
             }
             .into(),
             table: OBT_TABLE_NAME.to_owned(),
@@ -325,24 +365,44 @@ pub(crate) fn write(
     Ok(files)
 }
 
-/// The name of part `index` (1-based) of a table written as several files.
-fn part_name(data_name: &str, index: usize) -> String {
-    format!("{data_name}.{index}")
+/// How the data files are named.
+#[derive(Clone, Copy)]
+struct PartNaming {
+    format: ObtFormat,
+    /// Parts were asked for, so the number goes before the extension.
+    explicit: bool,
 }
 
-/// Removes every numbered part of a table.
-fn remove_parts(dir: &Path, data_name: &str) {
+impl PartNaming {
+    /// The name of the single file, `<table>.<format>`.
+    fn plain(self) -> String {
+        format!("{OBT_TABLE_NAME}.{}", self.format.name())
+    }
+
+    /// The name of part `index` (1-based) of several: `<table>.<index>.<format>` when parts were asked for, else
+    /// `<table>.<format>.<index>`, as the library names the parts of every other split table.
+    fn part(self, index: usize) -> String {
+        if self.explicit {
+            format!("{OBT_TABLE_NAME}.{index}.{}", self.format.name())
+        } else {
+            format!("{}.{index}", self.plain())
+        }
+    }
+}
+
+/// Removes every numbered part of the table.
+fn remove_parts(dir: &Path, naming: PartNaming) {
     for index in 1.. {
-        if fs::remove_file(dir.join(part_name(data_name, index))).is_err() {
+        if fs::remove_file(dir.join(naming.part(index))).is_err() {
             break;
         }
     }
 }
 
-/// Removes the data file of a table and every numbered part of it.
-fn remove_outputs(dir: &Path, data_name: &str) {
-    let _ = fs::remove_file(dir.join(data_name));
-    remove_parts(dir, data_name);
+/// Removes the data file of the table and every numbered part of it.
+fn remove_outputs(dir: &Path, naming: PartNaming) {
+    let _ = fs::remove_file(dir.join(naming.plain()));
+    remove_parts(dir, naming);
 }
 
 struct CoverageReport {
@@ -360,7 +420,8 @@ fn generate(
     requested: &[usize],
     chunks: &[Chunk],
     output_dir: &Path,
-    data_name: &str,
+    naming: PartNaming,
+    numbered: bool,
     threads: usize,
     cancel: &AtomicBool,
 ) -> Result<(Vec<Part>, [ChannelTotals; 3], CoverageReport), Error> {
@@ -372,13 +433,24 @@ fn generate(
         scale_factor,
         delimited: options.format == ObtFormat::Delimited,
     };
-    let data_path = output_dir.join(data_name);
+    let data_path = output_dir.join(naming.plain());
     let discard = options.discard_output;
+    let text_path = |index: usize| {
+        if numbered {
+            output_dir.join(naming.part(index))
+        } else {
+            data_path.clone()
+        }
+    };
+    let text_sink = |index: usize| {
+        let path = text_path(index);
+        Sink::create(&path, discard).map_err(|error| io_error(&path, error))
+    };
     let mut output = match options.format {
         ObtFormat::Parquet => {
-            let (dir, name) = (output_dir.to_owned(), data_name.to_owned());
+            let dir = output_dir.to_owned();
             let open: OpenPart = Box::new(move |index| {
-                Sink::create(&dir.join(part_name(&name, index)), discard).map_err(WriterError::Io)
+                Sink::create(&dir.join(naming.part(index)), discard).map_err(WriterError::Io)
             });
             let close: ClosePart = Box::new(|mut sink, rows| {
                 sink.flush()?;
@@ -398,10 +470,13 @@ fn generate(
                 close,
             )))
         }
-        ObtFormat::Delimited => Output::Delimited(
-            Sink::create(&data_path, discard).map_err(|error| io_error(&data_path, error))?,
-        ),
+        ObtFormat::Delimited => Output::Delimited {
+            sink: text_sink(1)?,
+            rows: 0,
+            closed: Vec::new(),
+        },
     };
+    let mut next_chunk = 0;
     let mut totals = [ChannelTotals::default(); 3];
     let dates = dims.table(plan.coverage.date_dim);
     let items = dims.table(plan.coverage.item);
@@ -426,13 +501,34 @@ fn generate(
                     *all |= part;
                 }
             }
+            // Results come in chunk order.
+            let starts_part = chunks[next_chunk].starts_part;
+            next_chunk += 1;
             match (&mut output, done.data) {
-                (Output::Parquet(writer), Data::Batch(batch)) => writer
-                    .write(&batch)
-                    .map_err(|error| writer_error(&data_path, error)),
-                (Output::Delimited(sink), Data::Text(bytes)) => sink
-                    .write_all(&bytes)
-                    .map_err(|error| io_error(&data_path, error)),
+                (Output::Parquet(writer), Data::Batch(batch)) => {
+                    if starts_part {
+                        writer
+                            .next_part()
+                            .map_err(|error| writer_error(&data_path, error))?;
+                    }
+                    writer
+                        .write(&batch)
+                        .map_err(|error| writer_error(&data_path, error))
+                }
+                (Output::Delimited { sink, rows, closed }, Data::Text(bytes)) => {
+                    if starts_part {
+                        sink.flush()
+                            .map_err(|error| io_error(&text_path(closed.len() + 1), error))?;
+                        closed.push(Part {
+                            rows: std::mem::take(rows),
+                            bytes: sink.bytes,
+                        });
+                        *sink = text_sink(closed.len() + 1)?;
+                    }
+                    *rows += done.rows;
+                    sink.write_all(&bytes)
+                        .map_err(|error| io_error(&text_path(closed.len() + 1), error))
+                }
                 _ => unreachable!("jobs build the data of the output format"),
             }
         },
@@ -441,12 +537,18 @@ fn generate(
         Output::Parquet(writer) => writer
             .finish()
             .map_err(|error| writer_error(&data_path, error))?,
-        Output::Delimited(mut sink) => {
-            sink.flush().map_err(|error| io_error(&data_path, error))?;
-            vec![Part {
-                rows: totals.iter().map(|channel| channel.rows).sum(),
+        Output::Delimited {
+            mut sink,
+            rows,
+            mut closed,
+        } => {
+            sink.flush()
+                .map_err(|error| io_error(&text_path(closed.len() + 1), error))?;
+            closed.push(Part {
+                rows,
                 bytes: sink.bytes,
-            }]
+            });
+            closed
         }
     };
     let coverage = check_coverage(

@@ -1,5 +1,8 @@
 use std::sync::atomic::AtomicBool;
 
+use arrow::array::RecordBatch;
+use arrow::compute::concat_batches;
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use sha2::{Digest, Sha256};
 
 use super::*;
@@ -14,6 +17,7 @@ fn generate(
         scale_factor,
         dir.path(),
         options,
+        None,
         threads,
         &AtomicBool::new(false),
     )
@@ -114,7 +118,7 @@ fn a_table_that_fits_one_part_keeps_the_plain_name_and_the_manifest_lists_it() {
             files[0].bytes,
             fs::metadata(dir.path().join(&name)).unwrap().len()
         );
-        assert!(!dir.path().join(part_name(&name, 1)).exists());
+        assert!(!dir.path().join(format!("{name}.1")).exists());
         let manifest: serde_json::Value = serde_json::from_slice(
             &fs::read(dir.path().join(format!("{OBT_TABLE_NAME}_manifest.json"))).unwrap(),
         )
@@ -133,17 +137,17 @@ fn parts_of_an_earlier_run_do_not_survive_a_new_one() {
     let dir = tempfile::tempdir().unwrap();
     let name = format!("{OBT_TABLE_NAME}.parquet");
     for index in 1..=3 {
-        fs::write(dir.path().join(part_name(&name, index)), b"stale").unwrap();
+        fs::write(dir.path().join(format!("{name}.{index}")), b"stale").unwrap();
     }
     let options = TpcdsObtOptions {
         dimension_mode: "minimal".to_owned(),
         channels: vec!["web".to_owned()],
         ..TpcdsObtOptions::default()
     };
-    write(0.01, dir.path(), &options, 2, &AtomicBool::new(false)).unwrap();
+    write(0.01, dir.path(), &options, None, 2, &AtomicBool::new(false)).unwrap();
     assert!(dir.path().join(&name).exists());
     for index in 1..=3 {
-        assert!(!dir.path().join(part_name(&name, index)).exists());
+        assert!(!dir.path().join(format!("{name}.{index}")).exists());
     }
 }
 
@@ -190,4 +194,117 @@ fn default_workers_are_capped_and_explicit_workers_are_not() {
     assert!((1..=MAX_DEFAULT_THREADS).contains(&default));
     assert_eq!(default_threads(NonZeroUsize::new(64)), 64);
     assert_eq!(default_threads(NonZeroUsize::new(1)), 1);
+}
+
+fn read_parquet(path: &Path) -> (Vec<RecordBatch>, u64) {
+    let reader = ParquetRecordBatchReaderBuilder::try_new(File::open(path).unwrap()).unwrap();
+    let rows = reader.metadata().file_metadata().num_rows() as u64;
+    (reader.build().unwrap().map(Result::unwrap).collect(), rows)
+}
+
+fn split(dir: &Path, options: &TpcdsObtOptions, parts: usize) -> Vec<SourceFile> {
+    let parts = NonZeroUsize::new(parts);
+    let mut files = write(0.01, dir, options, parts, 3, &AtomicBool::new(false)).unwrap();
+    files.pop();
+    files
+}
+
+fn names(files: &[SourceFile]) -> Vec<String> {
+    files
+        .iter()
+        .map(|file| file.path.to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn requested_parts_hold_the_rows_of_the_single_file_in_order() {
+    for format in [ObtFormat::Delimited, ObtFormat::Parquet] {
+        let extension = format.name();
+        let options = TpcdsObtOptions {
+            format,
+            ..delimited("minimal", &[])
+        };
+        let (whole, single) = generate(0.01, &options, 2);
+        let whole = whole.path().join(&single[0].path);
+        let dir = tempfile::tempdir().unwrap();
+        let files = split(dir.path(), &options, 4);
+        let expected: Vec<_> = (1..=4)
+            .map(|n| format!("{OBT_TABLE_NAME}.{n}.{extension}"))
+            .collect();
+        assert_eq!(names(&files), expected);
+        let paths: Vec<_> = files.iter().map(|f| dir.path().join(&f.path)).collect();
+        if format == ObtFormat::Delimited {
+            let mut joined = Vec::new();
+            for (file, path) in files.iter().zip(&paths) {
+                let bytes = fs::read(path).unwrap();
+                assert_eq!(bytes.len() as u64, file.bytes);
+                let lines = bytes.iter().filter(|&&b| b == b'\n').count() as u64;
+                assert!(lines > 0 && lines == file.rows);
+                joined.extend(bytes);
+            }
+            assert!(joined == fs::read(&whole).unwrap());
+        } else {
+            let mut batches = Vec::new();
+            for (file, path) in files.iter().zip(&paths) {
+                let (read, rows) = read_parquet(path);
+                assert!(rows > 0 && rows == file.rows);
+                batches.extend(read);
+            }
+            let whole = read_parquet(&whole).0;
+            let schema = whole[0].schema();
+            assert!(
+                concat_batches(&schema, &batches).unwrap()
+                    == concat_batches(&schema, &whole).unwrap()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_split_run_refuses_a_used_directory_and_a_default_run_leaves_other_files() {
+    for format in [ObtFormat::Delimited, ObtFormat::Parquet] {
+        let options = TpcdsObtOptions {
+            format,
+            ..delimited("minimal", &["web"])
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let unrelated = [
+            format!("{OBT_TABLE_NAME}.1.{}", format.name()),
+            "notes_00.txt".to_owned(),
+        ];
+        for name in &unrelated {
+            fs::write(dir.path().join(name), "mine").unwrap();
+        }
+        let untouched = || {
+            for name in &unrelated {
+                assert_eq!(fs::read_to_string(dir.path().join(name)).unwrap(), "mine");
+            }
+        };
+
+        let refused = write(
+            0.01,
+            dir.path(),
+            &options,
+            NonZeroUsize::new(2),
+            2,
+            &AtomicBool::new(false),
+        );
+        assert!(matches!(refused, Err(Error::Write(_))));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), unrelated.len());
+        untouched();
+
+        write(0.01, dir.path(), &options, None, 2, &AtomicBool::new(false)).unwrap();
+        untouched();
+    }
+}
+
+#[test]
+fn more_parts_than_a_chunk_count_still_split_by_source_row() {
+    let options = delimited("minimal", &["web"]);
+    let dir = tempfile::tempdir().unwrap();
+    let rows = tpcds::source_rows("web_sales", 0.01);
+    let asked = rows.div_ceil(CHUNK_SOURCE_ROWS) as usize + 2;
+    let files = split(dir.path(), &options, asked);
+    assert_eq!(files.len(), asked);
+    assert!(files.iter().all(|file| file.rows > 0));
 }

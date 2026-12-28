@@ -329,15 +329,34 @@ pub struct SourceFile {
 impl From<tpcdi::WrittenFile> for SourceFile {
     fn from(file: tpcdi::WrittenFile) -> Self {
         let path = PathBuf::from(file.path);
+        let table = file.part_of.map_or_else(
+            || {
+                path.file_stem()
+                    .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
+            },
+            str::to_owned,
+        );
         Self {
-            table: path
-                .file_stem()
-                .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned()),
+            table,
             path,
             rows: file.rows,
             bytes: file.bytes,
         }
     }
+}
+
+/// Refuses a directory holding anything, so that a split run cannot overwrite a file or leave one
+/// to be read beside its parts.
+fn require_empty_dir(dir: &Path) -> Result<(), Error> {
+    let message = match std::fs::read_dir(dir) {
+        Ok(mut entries) => match entries.next() {
+            None => return Ok(()),
+            Some(_) => "parts above 1 need an absent or empty output directory".to_owned(),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => error.to_string(),
+    };
+    Err(Error::Write(format!("{}: {message}", dir.display())))
 }
 
 fn tpcdi_scale(scale_factor: f64) -> Result<u32, Error> {
@@ -380,8 +399,26 @@ pub fn write_tpcdi_source_files(
     threads: Option<NonZeroUsize>,
     cancel: &AtomicBool,
 ) -> Result<Vec<SourceFile>, Error> {
+    write_tpcdi_source_files_in_parts(scale_factor, output_dir, None, threads, cancel)
+}
+
+/// [`write_tpcdi_source_files`], with `parts` above 1 writing each large Batch 1 table (`Trade`,
+/// `TradeHistory`, `CashTransaction`, `HoldingHistory`, `WatchHistory`, `DailyMarket`) as that
+/// many `<table>_00.txt`, `_01`, ... files of consecutive whole records instead of
+/// `<table>.txt`; everything else is unchanged. Such a run writes only into an absent or empty
+/// `output_dir`.
+pub fn write_tpcdi_source_files_in_parts(
+    scale_factor: f64,
+    output_dir: &Path,
+    parts: Option<NonZeroUsize>,
+    threads: Option<NonZeroUsize>,
+    cancel: &AtomicBool,
+) -> Result<Vec<SourceFile>, Error> {
     let scale = tpcdi_scale(scale_factor)?;
-    tpcdi::write_tpcdi(output_dir, scale, tpcdi_workers(threads, cancel))
+    if parts.is_some_and(|parts| parts.get() > 1) {
+        require_empty_dir(output_dir)?;
+    }
+    tpcdi::write_tpcdi(output_dir, scale, parts, tpcdi_workers(threads, cancel))
         .map(|files| files.into_iter().map(SourceFile::from).collect())
         .map_err(tpcdi_error)
 }
@@ -397,10 +434,27 @@ pub fn write_tpcds_obt_source_files(
     threads: Option<NonZeroUsize>,
     cancel: &AtomicBool,
 ) -> Result<Vec<SourceFile>, Error> {
+    write_tpcds_obt_source_files_in_parts(scale_factor, output_dir, options, None, threads, cancel)
+}
+
+/// [`write_tpcds_obt_source_files`], with `parts` above 1 splitting the table into that many files
+/// of consecutive source rows, `<table>.1.<format>`, `.2`, ..., at most one per source row;
+/// Parquet parts still rotate at the row-group cap, so there can be more. The returned list holds
+/// the data files in order, then the manifest. Such a run writes only into an absent or empty
+/// `output_dir`.
+pub fn write_tpcds_obt_source_files_in_parts(
+    scale_factor: f64,
+    output_dir: &Path,
+    options: &TpcdsObtOptions,
+    parts: Option<NonZeroUsize>,
+    threads: Option<NonZeroUsize>,
+    cancel: &AtomicBool,
+) -> Result<Vec<SourceFile>, Error> {
     tpcds_obt::write(
         scale_factor,
         output_dir,
         options,
+        parts,
         tpcds_obt::default_threads(threads),
         cancel,
     )

@@ -47,6 +47,21 @@ Scale factors are workload-specific: the same number does not imply the same num
   <a name="flightdata"></a>[FlightData](https://benchbox.dev/docs/datagen/generators/flightdata.html) and <a name="tsbs-devops"></a>[TSBS DevOps](https://benchbox.dev/docs/datagen/generators/tsbs-devops.html).
 - **Similarity search:** <a name="vector_search"></a>[Vector Search](https://benchbox.dev/docs/datagen/generators/vector-search.html) generates embeddings and query vectors.
 
+## Writing source files in parts
+
+Use a new or empty directory for a split. For example:
+
+```python
+from benchbox_datagen import write_source_files
+
+files = write_source_files("tpcds_obt", 0.01, "obt", options={"dimension_mode": "minimal"}, parts=3)
+```
+
+The last OBT result is the manifest. Read the data files in its `output_files` order rather than
+scanning the directory. Parquet can rotate sooner to bound memory. For TPC-DI, `parts` splits the six
+large historical row files in Batch1, without changing the incremental batches or audit totals.
+Omit `parts` to keep the default output.
+
 ## Guides
 
 - <a name="python"></a>[Select tables or stream Arrow batches](https://benchbox.dev/docs/datagen/generating-data.html). For files, choose [compression](https://benchbox.dev/docs/datagen/output-formats.html) and [sorting, clustering or partitioning](https://benchbox.dev/docs/datagen/data-layout.html).

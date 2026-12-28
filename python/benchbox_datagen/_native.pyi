@@ -146,6 +146,8 @@ def write_source_files(
     scale_factor: float,
     output_dir: str | PathLike[str],
     threads: int | None = None,
+    *,
+    parts: int | None = None,
 ) -> list[FileStat]: ...
 @overload
 def write_source_files(
@@ -154,6 +156,8 @@ def write_source_files(
     output_dir: str | PathLike[str],
     threads: int | None = None,
     options: ObtOptions | None = None,
+    *,
+    parts: int | None = None,
 ) -> list[FileStat]: ...
 @overload
 def generate_query(

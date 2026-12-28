@@ -20,8 +20,8 @@ use benchbox_datagen_core::{
     output_contract_manifest as core_manifest, output_contracts, part_ranges, record_batches,
     released_output_contracts as core_released, row_counts_cancellable, source_files_benchmark,
     table_scales, tpcdi_row_counts, write_benchmark_cancellable, write_parts_cancellable,
-    write_refresh_sets, write_tables_cancellable, write_tpcdi_source_files,
-    write_tpcds_obt_source_files,
+    write_refresh_sets, write_tables_cancellable, write_tpcdi_source_files_in_parts,
+    write_tpcds_obt_source_files_in_parts,
 };
 use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -908,6 +908,15 @@ fn part_selection(part: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<i32>>>
         .map_err(|_| PyTypeError::new_err("part must be an int or a sequence of ints"))
 }
 
+fn non_zero_parts(parts: Option<usize>) -> PyResult<Option<NonZeroUsize>> {
+    parts
+        .map(|count| {
+            NonZeroUsize::new(count)
+                .ok_or_else(|| PyValueError::new_err("parts must be at least 1"))
+        })
+        .transpose()
+}
+
 fn non_zero_threads(threads: Option<usize>) -> PyResult<Option<NonZeroUsize>> {
     threads
         .map(|count| {
@@ -1036,7 +1045,7 @@ enum SourceFilesJob {
 }
 
 #[pyfunction]
-#[pyo3(signature = (benchmark, scale_factor, output_dir, threads = None, options = None))]
+#[pyo3(signature = (benchmark, scale_factor, output_dir, threads = None, options = None, *, parts = None))]
 fn write_source_files(
     py: Python<'_>,
     benchmark: &str,
@@ -1044,6 +1053,7 @@ fn write_source_files(
     output_dir: PathBuf,
     threads: Option<usize>,
     options: Option<&Bound<'_, PyDict>>,
+    parts: Option<usize>,
 ) -> PyResult<Vec<FileStat>> {
     let Some(name) = source_files_benchmark(benchmark) else {
         return Err(PyValueError::new_err(format!(
@@ -1058,18 +1068,28 @@ fn write_source_files(
     } else {
         return Err(PyValueError::new_err("tpcdi takes no options"));
     };
+    let parts = non_zero_parts(parts)?;
     let threads = non_zero_threads(threads)?;
     let cancel = Arc::new(AtomicBool::new(false));
     let worker = {
         let cancel = Arc::clone(&cancel);
         let output_dir = output_dir.clone();
         thread::spawn(move || match job {
-            SourceFilesJob::Tpcdi => {
-                write_tpcdi_source_files(scale_factor, &output_dir, threads, &cancel)
-            }
-            SourceFilesJob::TpcdsObt(options) => {
-                write_tpcds_obt_source_files(scale_factor, &output_dir, &options, threads, &cancel)
-            }
+            SourceFilesJob::Tpcdi => write_tpcdi_source_files_in_parts(
+                scale_factor,
+                &output_dir,
+                parts,
+                threads,
+                &cancel,
+            ),
+            SourceFilesJob::TpcdsObt(options) => write_tpcds_obt_source_files_in_parts(
+                scale_factor,
+                &output_dir,
+                &options,
+                parts,
+                threads,
+                &cancel,
+            ),
         })
     };
     while !worker.is_finished() {

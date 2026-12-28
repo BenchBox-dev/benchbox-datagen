@@ -83,3 +83,15 @@ def test_tpcdi_is_not_a_table_benchmark():
     ):
         with pytest.raises(ValueError, match="generated as source files"):
             call()
+
+
+def test_parts_are_reported_under_their_logical_table(tmp_path):
+    stats = benchbox_datagen.write_source_files("tpcdi", 3, tmp_path, parts=2)
+    trade = [s for s in stats if s.table == "Trade"]
+    assert [Path(s.path).relative_to(tmp_path).as_posix() for s in trade][:2] == [
+        "Batch1/Trade_00.txt",
+        "Batch1/Trade_01.txt",
+    ]
+    assert sum(s.rows for s in trade[:2]) == golden("3")["Batch1/Trade.txt"]["rows"]
+    with pytest.raises(OSError, match="empty output directory"):
+        benchbox_datagen.write_source_files("tpcdi", 3, tmp_path, parts=2)
