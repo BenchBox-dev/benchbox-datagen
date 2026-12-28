@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.csv
 import pyarrow.parquet as pq
 import pytest
 
@@ -11,6 +12,12 @@ import benchbox_datagen
 DATA = Path(__file__).parent / "data"
 TABLES = ["taxi_zones", "trips", "green_trips", "hvfhv_trips", "fhv_trips"]
 TRIP_TABLES = TABLES[1:]
+MONEY = {
+    "trips": "fare_amount extra mta_tax tip_amount tolls_amount improvement_surcharge congestion_surcharge airport_fee total_amount",
+    "green_trips": "fare_amount extra mta_tax tip_amount tolls_amount ehail_fee improvement_surcharge congestion_surcharge total_amount",
+    "hvfhv_trips": "base_passenger_fare tolls bcf sales_tax congestion_surcharge airport_fee tips driver_pay",
+}
+MONEY_TYPE = pa.decimal128(10, 2)
 
 
 def sha256(path: str) -> str:
@@ -41,6 +48,40 @@ def test_stream_and_parquet_schemas_equal_the_benchbox_converter_schemas(tmp_pat
     for stat in benchbox_datagen.write_tables("nyctaxi", 0.01, tmp_path, format="parquet"):
         schema = pq.read_schema(stat.path)
         assert [[f.name, str(f.type), f.nullable] for f in schema] == expected[stat.table]
+
+
+@pytest.mark.parametrize("arrangement", ["plain", "sorted", "partitioned"])
+def test_parquet_money_is_decimal_and_equals_the_csv_cents(tmp_path, arrangement):
+    layout = text_layout = None
+    if arrangement == "sorted":
+        layout = text_layout = {
+            table: {"sort": [{"column": columns.split()[0], "direction": "desc"}]} for table, columns in MONEY.items()
+        }
+    elif arrangement == "partitioned":
+        keys = {"trips": "payment_type", "green_trips": "vendor_id", "hvfhv_trips": "hvfhs_license_num"}
+        layout = {table: {"partition_by": [key], "hive_partitioning": True} for table, key in keys.items()}
+    parquet = benchbox_datagen.write_tables(
+        "nyctaxi", 0.01, tmp_path / "parquet", tables=list(MONEY), format="parquet", layout=layout
+    )
+    text = benchbox_datagen.write_tables(
+        "nyctaxi", 0.01, tmp_path / "text", tables=list(MONEY), format="tbl", layout=text_layout
+    )
+    for delimited in text:
+        columns = MONEY[delimited.table].split()
+        data = pa.concat_tables(
+            pq.ParquetFile(stat.path).read(columns=["trip_id", *columns])
+            for stat in parquet
+            if stat.table == delimited.table
+        ).replace_schema_metadata(None)
+        assert [data.schema.field(name).type for name in columns] == [MONEY_TYPE] * len(columns), delimited.table
+        # Parsing a third decimal place into scale 2 raises, so this also checks the text holds whole cents.
+        options = pyarrow.csv.ConvertOptions(
+            include_columns=["trip_id", *columns], column_types=dict.fromkeys(columns, MONEY_TYPE)
+        )
+        expected = pyarrow.csv.read_csv(delimited.path, convert_options=options)
+        if arrangement == "partitioned":
+            data, expected = data.sort_by("trip_id"), expected.sort_by("trip_id")
+        assert data.equals(expected), delimited.table
 
 
 def test_key_ranges_cover_the_zone_and_trip_ids():

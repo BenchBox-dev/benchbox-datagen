@@ -36,6 +36,17 @@ def actions(table):
     return (result if isinstance(result, pa.Table) else pa.table(result)).to_pylist()
 
 
+@pytest.mark.parametrize(
+    "table, column", [("trips", "total_amount"), ("green_trips", "ehail_fee"), ("hvfhv_trips", "driver_pay")]
+)
+def test_nyctaxi_money_is_declared_as_decimal(tmp_path, table, column):
+    commit(tmp_path, [stage(tmp_path, table=table, benchmark="nyctaxi")], expected_version=-1)
+    published = deltalake.DeltaTable(tmp_path)
+    types = {field.name: str(field.type) for field in published.schema().fields}
+    assert types[column] == 'PrimitiveType("decimal(10,2)")'
+    assert rows(published.to_pyarrow_table(), "trip_id") == rows(source(table, "nyctaxi"), "trip_id")
+
+
 def test_complete_rows_files_and_exact_statistics(tmp_path):
     receipt = stage(tmp_path, parts=3)
     result = commit(tmp_path, [receipt], expected_version=-1)

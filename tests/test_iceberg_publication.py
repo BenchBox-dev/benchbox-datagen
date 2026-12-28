@@ -32,6 +32,15 @@ def multiset(table):
     return Counter(repr(row) for row in zip(*(table.column(n).to_pylist() for n in sorted(table.column_names)), strict=True))
 
 
+@pytest.mark.parametrize(
+    "table, column", [("trips", "total_amount"), ("green_trips", "ehail_fee"), ("hvfhv_trips", "driver_pay")]
+)
+def test_nyctaxi_money_is_declared_as_decimal(tmp_path, table, column):
+    published = load(commit(tmp_path, [stage(tmp_path, table=table, benchmark="nyctaxi")], expected_version=-1))
+    assert str(published.schema().find_field(column).field_type) == "decimal(10, 2)"
+    assert multiset(published.scan().to_arrow()) == multiset(source(table, "nyctaxi"))
+
+
 def receipt_rows(root, receipt, ordinals=None):
     parsed = json.loads(receipt)
     files = parsed["files"]

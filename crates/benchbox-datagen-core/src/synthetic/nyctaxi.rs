@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::{Arc, LazyLock};
 
-use arrow::array::{ArrayRef, Float64Array, Int64Array, StringBuilder, TimestampMicrosecondArray};
+use arrow::array::{
+    ArrayRef, Decimal128Array, Float64Array, Int64Array, StringBuilder, TimestampMicrosecondArray,
+};
 use arrow::datatypes::SchemaRef;
 use arrow::record_batch::RecordBatch;
 
@@ -12,9 +14,11 @@ use super::rng::{Draw, Stream, Weighted};
 use super::{BLOCK_ROWS, Generator, Table, block_len};
 use crate::GeneratorOptions;
 use crate::generate::{KeyRange, key};
-use crate::schema::{self, Column, Fixed, Int, Text, Timestamp};
+use crate::schema::{self, Column, Fixed, Int, Kind, Text, Timestamp};
 
 const BENCHMARK: &str = "nyctaxi";
+const MONEY_PRECISION: u8 = 10;
+const MONEY: Kind = Kind::Decimal128(MONEY_PRECISION, 2);
 const YEAR: i64 = 2019;
 const SAMPLE_DIVISOR: f64 = 10.0;
 const ZONES_CSV: &str = include_str!("nyctaxi_data/taxi_zones.csv");
@@ -54,15 +58,15 @@ const TRIPS_COLUMNS: [Column; 20] = [
     ("rate_code_id", Fixed(0), true),
     ("store_and_fwd_flag", Text, true),
     ("payment_type", Int, true),
-    ("fare_amount", Fixed(2), true),
-    ("extra", Fixed(2), true),
-    ("mta_tax", Fixed(2), true),
-    ("tip_amount", Fixed(2), true),
-    ("tolls_amount", Fixed(2), true),
-    ("improvement_surcharge", Fixed(2), true),
-    ("congestion_surcharge", Fixed(2), true),
-    ("airport_fee", Fixed(2), true),
-    ("total_amount", Fixed(2), true),
+    ("fare_amount", MONEY, true),
+    ("extra", MONEY, true),
+    ("mta_tax", MONEY, true),
+    ("tip_amount", MONEY, true),
+    ("tolls_amount", MONEY, true),
+    ("improvement_surcharge", MONEY, true),
+    ("congestion_surcharge", MONEY, true),
+    ("airport_fee", MONEY, true),
+    ("total_amount", MONEY, true),
 ];
 
 const GREEN_COLUMNS: [Column; 21] = [
@@ -76,17 +80,17 @@ const GREEN_COLUMNS: [Column; 21] = [
     ("dropoff_location_id", Int, true),
     ("passenger_count", Fixed(0), true),
     ("trip_distance", Fixed(2), true),
-    ("fare_amount", Fixed(2), true),
-    ("extra", Fixed(2), true),
-    ("mta_tax", Fixed(2), true),
-    ("tip_amount", Fixed(2), true),
-    ("tolls_amount", Fixed(2), true),
-    ("ehail_fee", Fixed(2), true),
-    ("improvement_surcharge", Fixed(2), true),
-    ("total_amount", Fixed(2), true),
+    ("fare_amount", MONEY, true),
+    ("extra", MONEY, true),
+    ("mta_tax", MONEY, true),
+    ("tip_amount", MONEY, true),
+    ("tolls_amount", MONEY, true),
+    ("ehail_fee", MONEY, true),
+    ("improvement_surcharge", MONEY, true),
+    ("total_amount", MONEY, true),
     ("payment_type", Int, true),
     ("trip_type", Int, true),
-    ("congestion_surcharge", Fixed(2), true),
+    ("congestion_surcharge", MONEY, true),
 ];
 
 const HVFHV_COLUMNS: [Column; 25] = [
@@ -102,14 +106,14 @@ const HVFHV_COLUMNS: [Column; 25] = [
     ("dropoff_location_id", Int, true),
     ("trip_miles", Fixed(2), true),
     ("trip_time", Int, true),
-    ("base_passenger_fare", Fixed(2), true),
-    ("tolls", Fixed(2), true),
-    ("bcf", Fixed(2), true),
-    ("sales_tax", Fixed(2), true),
-    ("congestion_surcharge", Fixed(2), true),
-    ("airport_fee", Fixed(2), true),
-    ("tips", Fixed(2), true),
-    ("driver_pay", Fixed(2), true),
+    ("base_passenger_fare", MONEY, true),
+    ("tolls", MONEY, true),
+    ("bcf", MONEY, true),
+    ("sales_tax", MONEY, true),
+    ("congestion_surcharge", MONEY, true),
+    ("airport_fee", MONEY, true),
+    ("tips", MONEY, true),
+    ("driver_pay", MONEY, true),
     ("shared_request_flag", Text, true),
     ("shared_match_flag", Text, true),
     ("access_a_ride_flag", Text, true),
@@ -338,6 +342,21 @@ fn hundredths(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
 
+/// An amount in whole cents: the two decimal places the delimited text prints.
+fn cents(value: f64) -> i128 {
+    (value * 100.0).round() as i128
+}
+
+fn money(cents: Vec<i128>) -> ArrayRef {
+    let array = Decimal128Array::from(cents)
+        .with_precision_and_scale(MONEY_PRECISION, 2)
+        .expect("decimal(10,2) is a valid type");
+    array
+        .validate_decimal_precision(MONEY_PRECISION)
+        .expect("generated money fits decimal(10,2)");
+    Arc::new(array)
+}
+
 fn exponential(draw: &mut Draw, scale: f64) -> f64 {
     -scale * libm::log(1.0 - draw.unit_f64())
 }
@@ -456,24 +475,24 @@ impl Table for Metered {
             distance.push(hundredths(miles));
             pickup_zone.push(*draw.pick(zones));
             dropoff_zone.push(*draw.pick(zones));
-            extra.push(hundredths(draw.unit_f64() * extra_scale));
+            extra.push(cents(draw.unit_f64() * extra_scale));
             tip.push(if draw.unit_f64() > tip_threshold {
-                hundredths(metered * 0.15)
+                cents(metered * 0.15)
             } else {
-                0.0
+                0
             });
             tolls.push(if draw.unit_f64() > 0.9 {
-                hundredths(draw.unit_f64() * toll_scale)
+                cents(draw.unit_f64() * toll_scale)
             } else {
-                0.0
+                0
             });
-            fare.push(hundredths(metered));
-            total.push(hundredths(metered * total_factor));
+            fare.push(cents(metered));
+            total.push(cents(metered * total_factor));
             payment.push(*draw.pick(&PAYMENTS));
             if !yellow {
                 trip_type.push(*draw.pick(&TRIP_TYPES));
             }
-            congestion.push(if draw.unit_f64() > 0.5 { 2.5 } else { 0.0 });
+            congestion.push(if draw.unit_f64() > 0.5 { 250 } else { 0 });
         }
         let flags = constant_text("N", rows);
         let schema = self.schema();
@@ -492,15 +511,15 @@ impl Table for Metered {
                     constant(1.0, rows),
                     flags,
                     int(payment),
-                    float(fare),
-                    float(extra),
-                    constant(0.5, rows),
-                    float(tip),
-                    float(tolls),
-                    constant(0.3, rows),
-                    float(congestion),
-                    constant(0.0, rows),
-                    float(total),
+                    money(fare),
+                    money(extra),
+                    money(vec![50; rows]),
+                    money(tip),
+                    money(tolls),
+                    money(vec![30; rows]),
+                    money(congestion),
+                    money(vec![0; rows]),
+                    money(total),
                 ],
             )
         } else {
@@ -517,17 +536,17 @@ impl Table for Metered {
                     int(dropoff_zone),
                     float(passenger),
                     float(distance),
-                    float(fare),
-                    float(extra),
-                    constant(0.5, rows),
-                    float(tip),
-                    float(tolls),
-                    constant(0.0, rows),
-                    constant(0.3, rows),
-                    float(total),
+                    money(fare),
+                    money(extra),
+                    money(vec![50; rows]),
+                    money(tip),
+                    money(tolls),
+                    money(vec![0; rows]),
+                    money(vec![30; rows]),
+                    money(total),
                     int(payment),
                     int(trip_type),
-                    float(congestion),
+                    money(congestion),
                 ],
             )
         }
@@ -597,21 +616,21 @@ impl Table for Hvfhv {
             dropoff_zone.push(zone(&mut draw));
             miles.push(hundredths(distance));
             trip_time.push(minutes * 60);
-            fare.push(hundredths(base_fare));
+            fare.push(cents(base_fare));
             tolls.push(if draw.unit_f64() > 0.9 {
-                hundredths(draw.unit_f64() * 4.0)
+                cents(draw.unit_f64() * 4.0)
             } else {
-                0.0
+                0
             });
-            bcf.push(hundredths(base_fare * 0.025));
-            tax.push(hundredths(base_fare * 0.089));
-            congestion.push(if draw.unit_f64() > 0.5 { 2.75 } else { 0.0 });
+            bcf.push(cents(base_fare * 0.025));
+            tax.push(cents(base_fare * 0.089));
+            congestion.push(if draw.unit_f64() > 0.5 { 275 } else { 0 });
             tips.push(if draw.unit_f64() > 0.55 {
-                hundredths(base_fare * 0.2)
+                cents(base_fare * 0.2)
             } else {
-                0.0
+                0
             });
-            pay.push(hundredths(base_fare * 0.6));
+            pay.push(cents(base_fare * 0.6));
             shared_request.append_value(if shared { "Y" } else { "N" });
             shared_match.append_value(if shared && draw.unit_f64() > 0.5 {
                 "Y"
@@ -638,14 +657,14 @@ impl Table for Hvfhv {
                 int(dropoff_zone),
                 float(miles),
                 int(trip_time),
-                float(fare),
-                float(tolls),
-                float(bcf),
-                float(tax),
-                float(congestion),
-                constant(0.0, rows),
-                float(tips),
-                float(pay),
+                money(fare),
+                money(tolls),
+                money(bcf),
+                money(tax),
+                money(congestion),
+                money(vec![0; rows]),
+                money(tips),
+                money(pay),
                 text(shared_request),
                 text(shared_match),
                 constant_text("N", rows),
