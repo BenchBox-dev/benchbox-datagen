@@ -105,6 +105,7 @@ fn the_native_delimited_output_is_the_reference_export_in_both_modes() {
             dir.path(),
             &options,
             None,
+            None,
             &AtomicBool::new(false),
         )
         .unwrap();

@@ -329,10 +329,15 @@ pub struct SourceFile {
 impl From<tpcdi::WrittenFile> for SourceFile {
     fn from(file: tpcdi::WrittenFile) -> Self {
         let path = PathBuf::from(file.path);
+        let table = file.part_of.map_or_else(
+            || {
+                path.file_stem()
+                    .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
+            },
+            str::to_owned,
+        );
         Self {
-            table: path
-                .file_stem()
-                .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned()),
+            table,
             path,
             rows: file.rows,
             bytes: file.bytes,
@@ -374,14 +379,19 @@ fn tpcdi_workers(threads: Option<NonZeroUsize>, cancel: &AtomicBool) -> tpcdi::W
 /// files at the same scale factor (`Batch1`, `Batch2` and `Batch3` with their audit files, the
 /// batch and generator audits and `digen_report.txt`). The scale factor is DIGen's `-sf`: a whole
 /// number of at least [`TPCDI_MIN_SCALE_FACTOR`]. The output does not depend on `threads`.
+///
+/// `parts` above 1 writes each large Batch 1 table (`Trade`, `TradeHistory`, `CashTransaction`,
+/// `HoldingHistory`, `WatchHistory`, `DailyMarket`) as that many `<table>_00.txt`, `_01`, ...
+/// files of consecutive whole records instead of `<table>.txt`; everything else is unchanged.
 pub fn write_tpcdi_source_files(
     scale_factor: f64,
     output_dir: &Path,
+    parts: Option<NonZeroUsize>,
     threads: Option<NonZeroUsize>,
     cancel: &AtomicBool,
 ) -> Result<Vec<SourceFile>, Error> {
     let scale = tpcdi_scale(scale_factor)?;
-    tpcdi::write_tpcdi(output_dir, scale, tpcdi_workers(threads, cancel))
+    tpcdi::write_tpcdi(output_dir, scale, parts, tpcdi_workers(threads, cancel))
         .map(|files| files.into_iter().map(SourceFile::from).collect())
         .map_err(tpcdi_error)
 }
@@ -390,10 +400,15 @@ pub fn write_tpcdi_source_files(
 /// directly from the TPC-DS generators with the dimension tables held in memory; see [`TpcdsObtOptions`].
 /// The scale factor is a TPC-DS scale factor: a positive number, a whole number from 1 up. The content does not
 /// depend on `threads`.
+///
+/// `parts` splits the table into that many files of consecutive source rows, `<table>.1.<format>`,
+/// `.2`, ..., at most one per source row; Parquet parts still rotate at the row-group cap, so there
+/// can be more. The returned list holds the data files in order, then the manifest.
 pub fn write_tpcds_obt_source_files(
     scale_factor: f64,
     output_dir: &Path,
     options: &TpcdsObtOptions,
+    parts: Option<NonZeroUsize>,
     threads: Option<NonZeroUsize>,
     cancel: &AtomicBool,
 ) -> Result<Vec<SourceFile>, Error> {
@@ -401,6 +416,7 @@ pub fn write_tpcds_obt_source_files(
         scale_factor,
         output_dir,
         options,
+        parts,
         tpcds_obt::default_threads(threads),
         cancel,
     )

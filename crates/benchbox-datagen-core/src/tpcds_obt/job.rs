@@ -30,6 +30,8 @@ pub(crate) struct Context<'a> {
 pub(crate) struct Chunk {
     pub channel: usize,
     pub range: RangeInclusive<u64>,
+    /// The first chunk of a requested part other than the first.
+    pub starts_part: bool,
 }
 
 pub(crate) enum Data {

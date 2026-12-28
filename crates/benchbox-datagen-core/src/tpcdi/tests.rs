@@ -4,13 +4,17 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Read;
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::thread;
 
 use sha2::{Digest, Sha256};
 
-use super::{Workers, WrittenFile, count_tpcdi, write_tpcdi};
+use super::{
+    Dir, Workers, WrittenFile, count_tpcdi, split_records, write_file, write_history_file,
+    write_tpcdi,
+};
 
 static NOT_CANCELLED: AtomicBool = AtomicBool::new(false);
 
@@ -131,7 +135,7 @@ fn golden(scale: u32) -> BTreeMap<String, (String, u64)> {
 
 fn generate(scale: u32, threads: usize) -> (tempfile::TempDir, Vec<WrittenFile>) {
     let dir = tempfile::tempdir().unwrap();
-    let written = write_tpcdi(dir.path(), scale, workers(threads)).unwrap();
+    let written = write_tpcdi(dir.path(), scale, None, workers(threads)).unwrap();
     (dir, written)
 }
 
@@ -253,7 +257,7 @@ fn sf100_matches_digen() {
 #[test]
 fn scale_factors_below_three_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(write_tpcdi(dir.path(), 2, workers(1)).is_err());
+    assert!(write_tpcdi(dir.path(), 2, None, workers(1)).is_err());
     assert!(count_tpcdi(2, workers(1)).is_err());
 }
 
@@ -280,7 +284,7 @@ fn generation_stops_when_cancelled() {
         cancel: &cancel,
     };
     assert!(matches!(
-        write_tpcdi(dir.path(), 3, workers),
+        write_tpcdi(dir.path(), 3, None, workers),
         Err(super::TpcdiError::Cancelled)
     ));
 }
@@ -293,4 +297,128 @@ fn report_names_this_generator_instead_of_pdgf_and_java() {
     assert!(!report.contains("PDGF Version:"));
     assert!(!report.contains("Java version:"));
     assert!(report.contains("DIGen Version: 1.1.0\nScale Factor: 3\n"));
+}
+
+fn joined(files: &[Vec<Vec<u8>>]) -> Vec<String> {
+    files
+        .iter()
+        .map(|chunks| String::from_utf8(chunks.concat()).unwrap())
+        .collect()
+}
+
+#[test]
+fn records_split_whole_and_in_order_without_empty_parts() {
+    let chunks = || -> Vec<Vec<u8>> {
+        ["", "a|1\r\nb|2\r\n", "", "c|3\r\nd|4\r\ne|5\r\nf|6\r\n", ""]
+            .map(|chunk| chunk.as_bytes().to_vec())
+            .to_vec()
+    };
+    let whole = String::from_utf8(chunks().concat()).unwrap();
+    for (parts, expected) in [(2, 2), (3, 3), (6, 6), (20, 6)] {
+        let files = joined(&split_records(chunks(), parts));
+        assert_eq!(files.len(), expected, "{parts} parts");
+        assert_eq!(files.concat(), whole);
+        assert!(files.iter().all(|file| file.ends_with("\r\n")));
+    }
+    // One chunk is cut inside, so a file that never filled a second chunk still splits.
+    let one = vec![b"a\r\nb\r\nc\r\nd\r\n".to_vec()];
+    assert_eq!(joined(&split_records(one, 2)), ["a\r\nb\r\n", "c\r\nd\r\n"]);
+}
+
+#[test]
+fn split_history_files_keep_their_table_and_replace_the_plain_file() {
+    let root = tempfile::tempdir().unwrap();
+    let batch = root.path().join("Batch1");
+    fs::create_dir(&batch).unwrap();
+    fs::write(batch.join("Trade_notes.txt"), "mine").unwrap();
+    let write = |parts: usize, number: usize| {
+        let dir = Dir {
+            path: Some(batch.clone()),
+            writer: None,
+            parts: NonZeroUsize::new(parts),
+        };
+        let mut written = Vec::new();
+        let chunks = vec![b"1\r\n2\r\n3\r\n4\r\n".to_vec()];
+        write_history_file(&dir, number, "Trade", chunks, &mut written).unwrap();
+        written
+    };
+    let listed = |prefix: &str| {
+        let mut names: Vec<_> = fs::read_dir(&batch)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.starts_with(prefix))
+            .collect();
+        names.sort();
+        names
+    };
+
+    write(1, 1);
+    let mut written = write(3, 1);
+    assert_eq!(
+        listed("Trade"),
+        [
+            "Trade_00.txt",
+            "Trade_01.txt",
+            "Trade_02.txt",
+            "Trade_notes.txt"
+        ]
+    );
+    assert_eq!(written.iter().map(|file| file.rows).sum::<u64>(), 4);
+    let audit = write_file(
+        &Dir {
+            path: None,
+            writer: None,
+            parts: None,
+        },
+        1,
+        "Trade_audit.csv",
+        vec![Vec::new()],
+    )
+    .unwrap();
+    written.push(audit);
+    assert_eq!(super::report::batch_records(&written, 0)[0], 4);
+    for file in written.into_iter().take(3) {
+        assert_eq!(crate::SourceFile::from(file).table, "Trade");
+    }
+
+    write(1, 1);
+    assert_eq!(listed("Trade"), ["Trade.txt", "Trade_notes.txt"]);
+    // Incremental batches are never split.
+    assert_eq!(write(3, 2)[0].path, "Batch2/Trade.txt");
+}
+
+#[test]
+fn sf3_split_parts_concatenate_to_the_digen_files_and_keep_the_report() {
+    let expected = golden(3);
+    let dir = tempfile::tempdir().unwrap();
+    let written = write_tpcdi(dir.path(), 3, NonZeroUsize::new(3), workers(4)).unwrap();
+    let mut split = Vec::new();
+    for table in [
+        "Trade",
+        "TradeHistory",
+        "CashTransaction",
+        "HoldingHistory",
+        "WatchHistory",
+        "DailyMarket",
+    ] {
+        let plain = format!("Batch1/{table}.txt");
+        assert!(!dir.path().join(&plain).exists(), "{plain}");
+        let mut bytes = Vec::new();
+        let mut rows = 0;
+        for index in 0..3 {
+            let part = format!("Batch1/{table}_{index:02}.txt");
+            let file = written.iter().find(|file| file.path == part).unwrap();
+            assert!(file.rows > 0, "{part}");
+            rows += file.rows;
+            bytes.extend(fs::read(dir.path().join(&part)).unwrap());
+        }
+        fs::write(dir.path().join(&plain), bytes).unwrap();
+        assert_eq!(rows, expected[&plain].1, "{plain}");
+        split.push(plain);
+    }
+    // Every other file, the report and its totals included, is the DIGen file.
+    assert_eq!(written.len(), expected.len() + 2 * split.len());
+    for (name, (sha, _)) in &expected {
+        assert_eq!(&digest(dir.path(), name), sha, "{name}");
+    }
 }
