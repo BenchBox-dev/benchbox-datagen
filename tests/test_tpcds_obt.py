@@ -129,3 +129,8 @@ def test_requested_parts_are_listed_in_order_and_hold_every_row(tmp_path):
     assert [(f["file"], f["rows"]) for f in manifest["output_files"]] == [(Path(s.path).name, s.rows) for s in data]
     with pytest.raises(ValueError, match="parts must be at least 1"):
         benchbox_datagen.write_source_files("tpcds_obt", 0.01, tmp_path, parts=0)
+    (tmp_path / "used").mkdir()
+    (tmp_path / "used" / f"{TABLE}.1.parquet").write_text("mine")
+    with pytest.raises(OSError, match="empty output directory"):
+        benchbox_datagen.write_source_files("tpcds_obt", 0.01, tmp_path / "used", options=options, parts=2)
+    assert [(p.name, p.read_text()) for p in (tmp_path / "used").iterdir()] == [(f"{TABLE}.1.parquet", "mine")]

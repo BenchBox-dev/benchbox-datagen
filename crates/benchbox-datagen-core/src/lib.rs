@@ -345,6 +345,20 @@ impl From<tpcdi::WrittenFile> for SourceFile {
     }
 }
 
+/// Refuses a directory holding anything, so that a split run cannot overwrite a file or leave one
+/// to be read beside its parts.
+fn require_empty_dir(dir: &Path) -> Result<(), Error> {
+    let message = match std::fs::read_dir(dir) {
+        Ok(mut entries) => match entries.next() {
+            None => return Ok(()),
+            Some(_) => "parts above 1 need an absent or empty output directory".to_owned(),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => error.to_string(),
+    };
+    Err(Error::Write(format!("{}: {message}", dir.display())))
+}
+
 fn tpcdi_scale(scale_factor: f64) -> Result<u32, Error> {
     if !scale_factor.is_finite() || scale_factor <= 0.0 {
         return Err(Error::InvalidScaleFactor(scale_factor));
@@ -379,11 +393,21 @@ fn tpcdi_workers(threads: Option<NonZeroUsize>, cancel: &AtomicBool) -> tpcdi::W
 /// files at the same scale factor (`Batch1`, `Batch2` and `Batch3` with their audit files, the
 /// batch and generator audits and `digen_report.txt`). The scale factor is DIGen's `-sf`: a whole
 /// number of at least [`TPCDI_MIN_SCALE_FACTOR`]. The output does not depend on `threads`.
-///
-/// `parts` above 1 writes each large Batch 1 table (`Trade`, `TradeHistory`, `CashTransaction`,
-/// `HoldingHistory`, `WatchHistory`, `DailyMarket`) as that many `<table>_00.txt`, `_01`, ...
-/// files of consecutive whole records instead of `<table>.txt`; everything else is unchanged.
 pub fn write_tpcdi_source_files(
+    scale_factor: f64,
+    output_dir: &Path,
+    threads: Option<NonZeroUsize>,
+    cancel: &AtomicBool,
+) -> Result<Vec<SourceFile>, Error> {
+    write_tpcdi_source_files_in_parts(scale_factor, output_dir, None, threads, cancel)
+}
+
+/// [`write_tpcdi_source_files`], with `parts` above 1 writing each large Batch 1 table (`Trade`,
+/// `TradeHistory`, `CashTransaction`, `HoldingHistory`, `WatchHistory`, `DailyMarket`) as that
+/// many `<table>_00.txt`, `_01`, ... files of consecutive whole records instead of
+/// `<table>.txt`; everything else is unchanged. Such a run writes only into an absent or empty
+/// `output_dir`.
+pub fn write_tpcdi_source_files_in_parts(
     scale_factor: f64,
     output_dir: &Path,
     parts: Option<NonZeroUsize>,
@@ -391,6 +415,9 @@ pub fn write_tpcdi_source_files(
     cancel: &AtomicBool,
 ) -> Result<Vec<SourceFile>, Error> {
     let scale = tpcdi_scale(scale_factor)?;
+    if parts.is_some_and(|parts| parts.get() > 1) {
+        require_empty_dir(output_dir)?;
+    }
     tpcdi::write_tpcdi(output_dir, scale, parts, tpcdi_workers(threads, cancel))
         .map(|files| files.into_iter().map(SourceFile::from).collect())
         .map_err(tpcdi_error)
@@ -400,11 +427,22 @@ pub fn write_tpcdi_source_files(
 /// directly from the TPC-DS generators with the dimension tables held in memory; see [`TpcdsObtOptions`].
 /// The scale factor is a TPC-DS scale factor: a positive number, a whole number from 1 up. The content does not
 /// depend on `threads`.
-///
-/// `parts` splits the table into that many files of consecutive source rows, `<table>.1.<format>`,
-/// `.2`, ..., at most one per source row; Parquet parts still rotate at the row-group cap, so there
-/// can be more. The returned list holds the data files in order, then the manifest.
 pub fn write_tpcds_obt_source_files(
+    scale_factor: f64,
+    output_dir: &Path,
+    options: &TpcdsObtOptions,
+    threads: Option<NonZeroUsize>,
+    cancel: &AtomicBool,
+) -> Result<Vec<SourceFile>, Error> {
+    write_tpcds_obt_source_files_in_parts(scale_factor, output_dir, options, None, threads, cancel)
+}
+
+/// [`write_tpcds_obt_source_files`], with `parts` above 1 splitting the table into that many files
+/// of consecutive source rows, `<table>.1.<format>`, `.2`, ..., at most one per source row;
+/// Parquet parts still rotate at the row-group cap, so there can be more. The returned list holds
+/// the data files in order, then the manifest. Such a run writes only into an absent or empty
+/// `output_dir`.
+pub fn write_tpcds_obt_source_files_in_parts(
     scale_factor: f64,
     output_dir: &Path,
     options: &TpcdsObtOptions,

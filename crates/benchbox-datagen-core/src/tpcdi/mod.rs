@@ -911,25 +911,10 @@ fn write_history_file(
     chunks: Vec<Vec<u8>>,
     written: &mut Vec<WrittenFile>,
 ) -> Result<(), TpcdiError> {
-    let plain = format!("{table}.txt");
-    if batch != 1 {
-        written.push(write_file(dir, batch, &plain, chunks)?);
-        return Ok(());
-    }
-    if let Some(root) = &dir.path {
-        remove_part_files(root, table);
-    }
     let parts = dir.parts.map_or(1, NonZeroUsize::get);
-    if parts == 1 {
-        written.push(write_file(dir, batch, &plain, chunks)?);
+    if batch != 1 || parts == 1 {
+        written.push(write_file(dir, batch, &format!("{table}.txt"), chunks)?);
         return Ok(());
-    }
-    // The plain file of an earlier run must not be read beside the parts.
-    if let Some(root) = &dir.path
-        && let Err(error) = fs::remove_file(root.join(&plain))
-        && error.kind() != io::ErrorKind::NotFound
-    {
-        return Err(error.into());
     }
     let files = split_records(chunks, parts);
     let width = (files.len() - 1).to_string().len().max(2);
@@ -940,18 +925,6 @@ fn write_history_file(
         written.push(file);
     }
     Ok(())
-}
-
-/// Removes the numbered part files of a table left by an earlier run.
-fn remove_part_files(dir: &Path, table: &str) {
-    // The number of digits depends on the number of parts of that run.
-    for width in 2..=9 {
-        for index in 0.. {
-            if fs::remove_file(dir.join(format!("{table}_{index:0width$}.txt"))).is_err() {
-                break;
-            }
-        }
-    }
 }
 
 /// Cuts a file's chunks into at most `parts` files of consecutive whole lines: part `n` ends at

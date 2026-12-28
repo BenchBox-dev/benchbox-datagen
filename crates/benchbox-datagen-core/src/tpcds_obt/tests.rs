@@ -257,14 +257,44 @@ fn requested_parts_hold_the_rows_of_the_single_file_in_order() {
                     == concat_batches(&schema, &whole).unwrap()
             );
         }
+    }
+}
 
-        // A later run without parts leaves only the plain file, and a split run only the parts.
-        split(dir.path(), &options, 2);
-        assert!(!paths[2].exists());
+#[test]
+fn a_split_run_refuses_a_used_directory_and_a_default_run_leaves_other_files() {
+    for format in [ObtFormat::Delimited, ObtFormat::Parquet] {
+        let options = TpcdsObtOptions {
+            format,
+            ..delimited("minimal", &["web"])
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let unrelated = [
+            format!("{OBT_TABLE_NAME}.1.{}", format.name()),
+            "notes_00.txt".to_owned(),
+        ];
+        for name in &unrelated {
+            fs::write(dir.path().join(name), "mine").unwrap();
+        }
+        let untouched = || {
+            for name in &unrelated {
+                assert_eq!(fs::read_to_string(dir.path().join(name)).unwrap(), "mine");
+            }
+        };
+
+        let refused = write(
+            0.01,
+            dir.path(),
+            &options,
+            NonZeroUsize::new(2),
+            2,
+            &AtomicBool::new(false),
+        );
+        assert!(matches!(refused, Err(Error::Write(_))));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), unrelated.len());
+        untouched();
+
         write(0.01, dir.path(), &options, None, 2, &AtomicBool::new(false)).unwrap();
-        assert!(!paths[0].exists() && !paths[1].exists());
-        split(dir.path(), &options, 2);
-        assert!(!dir.path().join(&single[0].path).exists());
+        untouched();
     }
 }
 

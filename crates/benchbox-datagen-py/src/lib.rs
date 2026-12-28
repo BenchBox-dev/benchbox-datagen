@@ -20,8 +20,8 @@ use benchbox_datagen_core::{
     output_contract_manifest as core_manifest, output_contracts, part_ranges, record_batches,
     released_output_contracts as core_released, row_counts_cancellable, source_files_benchmark,
     table_scales, tpcdi_row_counts, write_benchmark_cancellable, write_parts_cancellable,
-    write_refresh_sets, write_tables_cancellable, write_tpcdi_source_files,
-    write_tpcds_obt_source_files,
+    write_refresh_sets, write_tables_cancellable, write_tpcdi_source_files_in_parts,
+    write_tpcds_obt_source_files_in_parts,
 };
 use pyo3::exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -1075,10 +1075,14 @@ fn write_source_files(
         let cancel = Arc::clone(&cancel);
         let output_dir = output_dir.clone();
         thread::spawn(move || match job {
-            SourceFilesJob::Tpcdi => {
-                write_tpcdi_source_files(scale_factor, &output_dir, parts, threads, &cancel)
-            }
-            SourceFilesJob::TpcdsObt(options) => write_tpcds_obt_source_files(
+            SourceFilesJob::Tpcdi => write_tpcdi_source_files_in_parts(
+                scale_factor,
+                &output_dir,
+                parts,
+                threads,
+                &cancel,
+            ),
+            SourceFilesJob::TpcdsObt(options) => write_tpcds_obt_source_files_in_parts(
                 scale_factor,
                 &output_dir,
                 &options,

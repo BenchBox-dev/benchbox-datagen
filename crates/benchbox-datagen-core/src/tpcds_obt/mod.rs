@@ -26,7 +26,8 @@ use self::dims::Dimensions;
 use self::job::{Chunk, Context, Data};
 use self::plan::{CHANNELS, Plan};
 use crate::{
-    Benchmark, Error, GeneratorOptions, SourceFile, pipeline, tpcds, validate_scale_factor,
+    Benchmark, Error, GeneratorOptions, SourceFile, pipeline, require_empty_dir, tpcds,
+    validate_scale_factor,
 };
 
 /// The name of the benchmark whose source files are the OBT.
@@ -185,9 +186,10 @@ struct ChannelTotals {
 /// each when it needs more than one file), and `tpcds_sales_returns_obt_manifest.json`. The content and the part
 /// boundaries do not depend on `threads`.
 ///
-/// `parts` asks for that many files of consecutive source rows (tickets or orders) of near-equal count, at most one
-/// per source row. Several files are named `tpcds_sales_returns_obt.1.<format>`, `.2.<format>`, ...; a Parquet part
-/// that reaches [`PART_ROW_GROUPS`] row groups still rotates, so there can be more files than asked for.
+/// `parts` above 1 asks for that many files of consecutive source rows (tickets or orders) of near-equal count, at
+/// most one per source row. Several files are named `tpcds_sales_returns_obt.1.<format>`, `.2.<format>`, ...; a
+/// Parquet part that reaches [`PART_ROW_GROUPS`] row groups still rotates, so there can be more files than asked for.
+/// Such a run writes only into an absent or empty `output_dir`.
 pub(crate) fn write(
     scale_factor: f64,
     output_dir: &Path,
@@ -231,6 +233,11 @@ pub(crate) fn write(
     }
     if requested.is_empty() {
         requested = (0..CHANNELS.len()).collect();
+    }
+
+    let parts = parts.filter(|parts| parts.get() > 1);
+    if parts.is_some() && !options.discard_output {
+        require_empty_dir(output_dir)?;
     }
 
     let threads = threads.max(1);
@@ -315,7 +322,7 @@ pub(crate) fn write(
                 remove_outputs(output_dir, naming);
                 return Err(io_error(&plain, error));
             }
-        } else if options.format == ObtFormat::Parquet || plain.is_file() {
+        } else if options.format == ObtFormat::Parquet {
             // The plain name of an earlier single-part run must not survive beside the parts.
             let _ = fs::remove_file(&plain);
         }
@@ -372,33 +379,22 @@ impl PartNaming {
         format!("{OBT_TABLE_NAME}.{}", self.format.name())
     }
 
-    /// The name of part `index` (1-based) of several.
+    /// The name of part `index` (1-based) of several: `<table>.<index>.<format>` when parts were asked for, else
+    /// `<table>.<format>.<index>`, as the library names the parts of every other split table.
     fn part(self, index: usize) -> String {
         if self.explicit {
-            self.numbered_stem(index)
+            format!("{OBT_TABLE_NAME}.{index}.{}", self.format.name())
         } else {
-            self.suffixed(index)
+            format!("{}.{index}", self.plain())
         }
-    }
-
-    /// `<table>.<format>.<index>`, as the library names the parts of every other split table.
-    fn suffixed(self, index: usize) -> String {
-        format!("{}.{index}", self.plain())
-    }
-
-    /// `<table>.<index>.<format>`.
-    fn numbered_stem(self, index: usize) -> String {
-        format!("{OBT_TABLE_NAME}.{index}.{}", self.format.name())
     }
 }
 
-/// Removes every numbered part of the table, under either naming.
+/// Removes every numbered part of the table.
 fn remove_parts(dir: &Path, naming: PartNaming) {
-    for name in [PartNaming::suffixed, PartNaming::numbered_stem] {
-        for index in 1.. {
-            if fs::remove_file(dir.join(name(naming, index))).is_err() {
-                break;
-            }
+    for index in 1.. {
+        if fs::remove_file(dir.join(naming.part(index))).is_err() {
+            break;
         }
     }
 }

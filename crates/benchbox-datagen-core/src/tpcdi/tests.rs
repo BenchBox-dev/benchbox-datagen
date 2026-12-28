@@ -180,16 +180,24 @@ fn digest(dir: &Path, rel: &str) -> String {
         let text = fs::read_to_string(dir.join(rel)).unwrap();
         hasher.update(normalise_report(&text).as_bytes());
     } else {
-        let mut file = File::open(dir.join(rel)).unwrap();
-        let mut buffer = vec![0; 1 << 20];
-        loop {
-            let read = file.read(&mut buffer).unwrap();
-            if read == 0 {
-                break;
-            }
-            hasher.update(&buffer[..read]);
-        }
+        hash_file(&mut hasher, &dir.join(rel));
     }
+    hex(hasher)
+}
+
+fn hash_file(hasher: &mut Sha256, path: &Path) {
+    let mut file = File::open(path).unwrap();
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        let read = file.read(&mut buffer).unwrap();
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+}
+
+fn hex(hasher: Sha256) -> String {
     hasher
         .finalize()
         .iter()
@@ -326,14 +334,11 @@ fn records_split_whole_and_in_order_without_empty_parts() {
 }
 
 #[test]
-fn split_history_files_keep_their_table_and_replace_the_plain_file() {
+fn split_history_files_keep_their_table() {
     let root = tempfile::tempdir().unwrap();
-    let batch = root.path().join("Batch1");
-    fs::create_dir(&batch).unwrap();
-    fs::write(batch.join("Trade_notes.txt"), "mine").unwrap();
     let write = |parts: usize, number: usize| {
         let dir = Dir {
-            path: Some(batch.clone()),
+            path: Some(root.path().to_path_buf()),
             writer: None,
             parts: NonZeroUsize::new(parts),
         };
@@ -342,25 +347,15 @@ fn split_history_files_keep_their_table_and_replace_the_plain_file() {
         write_history_file(&dir, number, "Trade", chunks, &mut written).unwrap();
         written
     };
-    let listed = |prefix: &str| {
-        let mut names: Vec<_> = fs::read_dir(&batch)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .filter(|name| name.starts_with(prefix))
-            .collect();
-        names.sort();
-        names
-    };
 
-    write(1, 1);
     let mut written = write(3, 1);
+    let paths: Vec<_> = written.iter().map(|file| file.path.as_str()).collect();
     assert_eq!(
-        listed("Trade"),
+        paths,
         [
-            "Trade_00.txt",
-            "Trade_01.txt",
-            "Trade_02.txt",
-            "Trade_notes.txt"
+            "Batch1/Trade_00.txt",
+            "Batch1/Trade_01.txt",
+            "Batch1/Trade_02.txt"
         ]
     );
     assert_eq!(written.iter().map(|file| file.rows).sum::<u64>(), 4);
@@ -381,10 +376,37 @@ fn split_history_files_keep_their_table_and_replace_the_plain_file() {
         assert_eq!(crate::SourceFile::from(file).table, "Trade");
     }
 
-    write(1, 1);
-    assert_eq!(listed("Trade"), ["Trade.txt", "Trade_notes.txt"]);
-    // Incremental batches are never split.
+    // A run without parts leaves a file that only looks like a part, and batches after the
+    // first are never split.
+    fs::write(root.path().join("Trade_00.txt"), "mine").unwrap();
+    assert_eq!(write(1, 1)[0].path, "Batch1/Trade.txt");
     assert_eq!(write(3, 2)[0].path, "Batch2/Trade.txt");
+    assert_eq!(
+        fs::read_to_string(root.path().join("Trade_00.txt")).unwrap(),
+        "mine"
+    );
+}
+
+#[test]
+fn a_split_run_refuses_a_used_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let batch = dir.path().join("Batch1");
+    fs::create_dir(&batch).unwrap();
+    fs::write(batch.join("Trade_00.txt"), "mine").unwrap();
+    let refused = crate::write_tpcdi_source_files_in_parts(
+        3.0,
+        dir.path(),
+        NonZeroUsize::new(2),
+        None,
+        &AtomicBool::new(false),
+    );
+    assert!(matches!(refused, Err(crate::Error::Write(_))));
+    assert_eq!(fs::read_dir(&batch).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    assert_eq!(
+        fs::read_to_string(batch.join("Trade_00.txt")).unwrap(),
+        "mine"
+    );
 }
 
 #[test]
@@ -392,33 +414,35 @@ fn sf3_split_parts_concatenate_to_the_digen_files_and_keep_the_report() {
     let expected = golden(3);
     let dir = tempfile::tempdir().unwrap();
     let written = write_tpcdi(dir.path(), 3, NonZeroUsize::new(3), workers(4)).unwrap();
-    let mut split = Vec::new();
-    for table in [
+    let tables = [
         "Trade",
         "TradeHistory",
         "CashTransaction",
         "HoldingHistory",
         "WatchHistory",
         "DailyMarket",
-    ] {
+    ];
+    for table in tables {
         let plain = format!("Batch1/{table}.txt");
         assert!(!dir.path().join(&plain).exists(), "{plain}");
-        let mut bytes = Vec::new();
+        let mut hasher = Sha256::new();
         let mut rows = 0;
         for index in 0..3 {
             let part = format!("Batch1/{table}_{index:02}.txt");
             let file = written.iter().find(|file| file.path == part).unwrap();
             assert!(file.rows > 0, "{part}");
             rows += file.rows;
-            bytes.extend(fs::read(dir.path().join(&part)).unwrap());
+            hash_file(&mut hasher, &dir.path().join(&part));
         }
-        fs::write(dir.path().join(&plain), bytes).unwrap();
-        assert_eq!(rows, expected[&plain].1, "{plain}");
-        split.push(plain);
+        let (sha, whole_rows) = &expected[&plain];
+        assert_eq!(rows, *whole_rows, "{plain}");
+        assert_eq!(&hex(hasher), sha, "{plain}");
     }
     // Every other file, the report and its totals included, is the DIGen file.
-    assert_eq!(written.len(), expected.len() + 2 * split.len());
+    assert_eq!(written.len(), expected.len() + 2 * tables.len());
     for (name, (sha, _)) in &expected {
-        assert_eq!(&digest(dir.path(), name), sha, "{name}");
+        if dir.path().join(name).exists() {
+            assert_eq!(&digest(dir.path(), name), sha, "{name}");
+        }
     }
 }
