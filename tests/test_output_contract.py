@@ -161,7 +161,7 @@ def test_the_manifest_regenerates_at_a_tag():
     assert all(entries[name] for name in BENCHMARKS)
 
 
-def test_every_release_since_0_4_0_is_recorded_and_only_vector_search_changed_between_them():
+def test_every_release_since_0_4_0_is_recorded_and_only_known_outputs_changed_between_them():
     released = benchbox_datagen.released_output_contracts()
     versions = sorted(released, key=output_contracts.version_key)
     assert versions[:5] == ["0.4.0", "0.4.1", "0.4.2", "0.4.3", "0.4.4"]
@@ -171,7 +171,11 @@ def test_every_release_since_0_4_0_is_recorded_and_only_vector_search_changed_be
             diff = output_contracts.diff_manifests(released[old][name], released[new][name])
             if diff["changed"] or diff["removed"]:
                 changed.add((old, new, name))
-    assert changed == {("0.4.2", "0.4.3", "vector_search"), ("0.4.3", "0.4.4", "vector_search")}
+    assert changed == {
+        ("0.4.2", "0.4.3", "vector_search"),
+        ("0.4.3", "0.4.4", "vector_search"),
+        ("0.4.11", "0.5.0", "nyctaxi"),
+    }
 
 
 PART_BOUNDARY_BENCHMARKS = {"tpch", "tpcds", *synthetic_configs.names()}
