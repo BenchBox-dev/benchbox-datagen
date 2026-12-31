@@ -11,6 +11,17 @@
     "Guardrail: change only the secret names in the two callers and their tests or documents. Finish before Theseus removes the fallback."
   ],
   "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks; Theseus gate, policy, workflow and lock changes also need a recorded independent review of that head. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Commit as Joe Harris with no agent trailers. Put no credentials, raw logs or host configuration in the tracker or pull requests. If the first real fix does not hold, stop and ask the owner.\n\n2026-12-31: the owner approved this change and gave explicit permission for an agent to store REVIEW_CLIENT_ID in the review environment; it was stored at 14:29 UTC without being displayed. #128 merged at 14:52 UTC as a386e04b65cec3a80015325c16ca28080c93215d. Seen on main at that commit: gate sweep 52985377633 and review sweep 52985377532, both minting the App token. No pull request was open, so neither posted a status. Remaining: one ordinary review whose Install omp step ran, and theseus infra status including the client ID. The old REVIEW_APP_ID secret is still present.\n\n31 December: PR 128 merged as a386e04b65ce. On main, gate sweep 52985377633 and review sweep 52985377532 minted a token with client-id and no app-id warning. Still to be seen: one ordinary review whose Install omp step ran.\ntheseus infra status exits 1. The other eight secrets are current; REVIEW_CLIENT_ID is set in the review environment but 'not in the store' and 'stale', because it was stored with gh instead of theseus infra. No infra section for this repository is committed, so the check used a temporary config with every secret as source: store, and a copy of the state file. Nothing was changed. Clearing it needs the owner's approval to put the value in the Keychain store and deliver it with infra setup --only REVIEW_CLIENT_ID.",
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5589915a619cc8bb608eedad",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-31T14:59:59Z",
+      "session": "a31a5f98af39406faaea00fd165a656a",
+      "source": "Joe Harris, BenchBox 0.6.1 release coordination session, 2026-12-31, answer 'Yes, and you store the secret without displaying it' to a blocking question form",
+      "text": "Joe approved switching the review workflows to REVIEW_CLIENT_ID and merging that change, and gave the release session explicit permission to store the secret in the review environment without displaying it. This covers that one storing only; storing it again or anywhere else needs a new answer."
+    }
+  ],
   "description": "benchbox-datagen's review callers pass REVIEW_APP_ID, which Theseus accepts only as a temporary fallback for REVIEW_CLIENT_ID. When Theseus removes it (remove-review-app-id-fallback-20261224 in the Theseus tracker), every review here would stop.",
   "sessions": [
     {
@@ -36,6 +47,14 @@
       "op": "update",
       "op_id": "db4c162ba6ad70913f1e4bb5454dccea",
       "session_id": "679e3c10b2ad4e0ab5f08f2efae8d37d"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5589915a619cc8bb608eedad",
+      "at": "2026-12-31T14:59:59Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "b356e6bb5abcad9956d0da15e1692e17",
+      "session_id": "a31a5f98af39406faaea00fd165a656a"
     }
   ]
 }
