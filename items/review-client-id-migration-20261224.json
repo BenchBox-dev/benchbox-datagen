@@ -20,6 +20,15 @@
       "session": "a31a5f98af39406faaea00fd165a656a",
       "source": "Joe Harris, BenchBox 0.6.1 release coordination session, 2026-12-31, answer 'Yes, and you store the secret without displaying it' to a blocking question form",
       "text": "Joe approved switching the review workflows to REVIEW_CLIENT_ID and merging that change, and gave the release session explicit permission to store the secret in the review environment without displaying it. This covers that one storing only; storing it again or anywhere else needs a new answer."
+    },
+    {
+      "actor": "omp-app-client-id-migration",
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-31T15:54:10Z",
+      "session": "679e3c10b2ad4e0ab5f08f2efae8d37d",
+      "source": "Owner answer to the approval form in the client-ID migration session, 2026-12-31",
+      "text": "Approved: add REVIEW_CLIENT_ID for benchbox-datagen to the owner's Keychain store and deliver it again with theseus infra setup --only REVIEW_CLIENT_ID."
     }
   ],
   "description": "benchbox-datagen's review callers pass REVIEW_APP_ID, which Theseus accepts only as a temporary fallback for REVIEW_CLIENT_ID. When Theseus removes it (remove-review-app-id-fallback-20261224 in the Theseus tracker), every review here would stop.",
@@ -55,6 +64,14 @@
       "op": "decide",
       "op_id": "b356e6bb5abcad9956d0da15e1692e17",
       "session_id": "a31a5f98af39406faaea00fd165a656a"
+    },
+    {
+      "actor": "omp-app-client-id-migration",
+      "at": "2026-12-31T15:54:10Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "8856b3ff30ac216674643ed77b898d81",
+      "session_id": "679e3c10b2ad4e0ab5f08f2efae8d37d"
     }
   ]
 }
