@@ -23,6 +23,16 @@
       "recorded_at": "2027-01-01T22:02:35Z",
       "session": "679e3c10b2ad4e0ab5f08f2efae8d37d",
       "text": "May the agent put datagen's own gateway token (the host file datagen-client.token) into the owner's Keychain store and deliver it again with theseus infra setup --only REVIEW_GATEWAY_TOKEN, without displaying it? The store still holds the token from 2 December; the GitHub secret was replaced on 11 December."
+    },
+    {
+      "actor": "omp-app-client-id-migration",
+      "answers": 2,
+      "id": 3,
+      "kind": "decision",
+      "recorded_at": "2027-01-01T23:31:31Z",
+      "session": "679e3c10b2ad4e0ab5f08f2efae8d37d",
+      "source": "Owner answer in the approval form, 2027-01-01",
+      "text": "Approved: put datagen's own gateway token into the Keychain store and deliver it again, without displaying it and without changing another secret."
     }
   ],
   "description": "## Problem\n.github/review.yml has no `infra:` section on any branch, although the other three Theseus consumers have one. The nine secrets of the `review` environment were set up from a configuration that was never committed. So `theseus infra status`, `setup` and `rotate` cannot run from this repository: status exits 2.\nOn 2026-12-31 the client ID was stored with gh instead. The mismatch was found only with a hand-written temporary configuration.\n\n## Change\nAdd the `infra:` section to .github/review.yml. Use the repository BenchBox-dev/benchbox-datagen, the environment `review` and the branch policy `main`. benchbox-sqlglot has the closest example.\n\n## Guardrails\nNo secret value is read, printed or changed. Reviews do not read this section.",
@@ -61,6 +71,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "79305ded01269b5aa3a39b78bf8d689b",
+      "session_id": "679e3c10b2ad4e0ab5f08f2efae8d37d"
+    },
+    {
+      "actor": "omp-app-client-id-migration",
+      "at": "2027-01-01T23:31:31Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "fd75cdb22da5f76ab25cd8c34b0d3cd2",
       "session_id": "679e3c10b2ad4e0ab5f08f2efae8d37d"
     }
   ]
