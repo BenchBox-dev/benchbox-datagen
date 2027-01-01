@@ -332,6 +332,13 @@
       "status": "done",
       "title": "Verify hosted review policy and genuine verdict on library releases"
     },
+    "review-infra-section-20270101": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Commit the infra section for this repository's review secrets"
+    },
     "theseus-lock-0-3-10-20261222": {
       "claim": null,
       "needs": [],
