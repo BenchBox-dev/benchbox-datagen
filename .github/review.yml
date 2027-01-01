@@ -153,3 +153,19 @@ promotion:
   gate_login: theseus-review
   verify_first_parent_range: true
   dependencies: {}
+infra:
+  store: {backend: keychain}
+  github:
+    repository: BenchBox-dev/benchbox-datagen
+    environment: review
+    branch_policies: [main]
+  secrets:
+    REVIEW_CLIENT_ID: {source: store, rotator: owner}
+    REVIEW_APP_ID: {source: literal, value: "5201041"}
+    REVIEW_APP_PRIVATE_KEY: {source: store, rotator: owner}
+    REVIEW_GATEWAY_TOKEN: {source: store, rotator: owner}
+    REVIEW_GATEWAY_URL: {source: store, rotator: owner}
+    TS_OAUTH_CI_CLIENT_ID: {source: store, rotator: owner}
+    TS_OAUTH_CI_SECRET: {source: store, rotator: owner}
+    OPENAI_API_KEY: {source: store, rotator: owner}
+    TYPESAFE_API_KEY: {source: store, rotator: typesafe}
