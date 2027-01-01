@@ -333,10 +333,15 @@
       "title": "Verify hosted review policy and genuine verdict on library releases"
     },
     "review-infra-section-20270101": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2027-01-02T21:54:45Z",
+        "generation": "c89ef933536e442290e9a322402c3303",
+        "renewals": 0,
+        "worker": "omp-app-client-id-migration"
+      },
       "needs": [],
       "priority": "low",
-      "status": "open",
+      "status": "active",
       "title": "Commit the infra section for this repository's review secrets"
     },
     "theseus-lock-0-3-10-20261222": {
