@@ -6,6 +6,17 @@
     "Verify: the first review after the merge succeeds."
   ],
   "context": "2027-01-01: on 2026-12-31 a temporary configuration listed all nine secrets as `source: store, rotator: owner`; status exited 0 and setup planned nothing. Those values are a working start, not a decision about rotation. A change to .github/review.yml can hold a review that is already running, so merge it when none is.",
+  "decisions": [
+    {
+      "actor": "omp-app-client-id-migration",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2027-01-01T21:54:31Z",
+      "session": "679e3c10b2ad4e0ab5f08f2efae8d37d",
+      "source": "Owner answers in the delivery form, 2027-01-01",
+      "text": "Use the same rotators as benchbox-sqlglot: the owner rotates the secrets by hand, and TYPESAFE_API_KEY uses rotator typesafe. Deliver this item now."
+    }
+  ],
   "description": "## Problem\n.github/review.yml has no `infra:` section on any branch, although the other three Theseus consumers have one. The nine secrets of the `review` environment were set up from a configuration that was never committed. So `theseus infra status`, `setup` and `rotate` cannot run from this repository: status exits 2.\nOn 2026-12-31 the client ID was stored with gh instead. The mismatch was found only with a hand-written temporary configuration.\n\n## Change\nAdd the `infra:` section to .github/review.yml. Use the repository BenchBox-dev/benchbox-datagen, the environment `review` and the branch policy `main`. benchbox-sqlglot has the closest example.\n\n## Guardrails\nNo secret value is read, printed or changed. Reviews do not read this section.",
   "links": [
     "https://github.com/BenchBox-dev/benchbox-datagen/pull/128"
@@ -17,6 +28,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "318ab17264e597365a93cf778ee4df22",
+      "session_id": "679e3c10b2ad4e0ab5f08f2efae8d37d"
+    },
+    {
+      "actor": "omp-app-client-id-migration",
+      "at": "2027-01-01T21:54:31Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "ca43fc3ea48b7182940ee63552822c6f",
       "session_id": "679e3c10b2ad4e0ab5f08f2efae8d37d"
     }
   ]
