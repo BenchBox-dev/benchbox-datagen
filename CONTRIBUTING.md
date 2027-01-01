@@ -40,3 +40,23 @@ For the tests that replay upstream fixtures, set `BENCHBOX_CHECKOUT` to a BenchB
 checkout at the `BENCHBOX_REF` pin from [CI](.github/workflows/ci.yml). See the
 [validation guide](docs/validation-and-goldens.md) for targeted checks and the opt-in
 oracle jobs. Run the licence check for changes affecting attribution or dependencies.
+
+## Worktree cleanup
+
+Remove a linked worktree when its work has merged or been abandoned. Keep its branch.
+First check that all three of these hold:
+
+- `git -C <path> status --porcelain --ignored` lists only output that can be rebuilt,
+  such as `target/` or `.venv/`.
+- No process uses the folder (`lsof -a -d cwd | grep <path>`).
+- This command prints nothing:
+
+  ```bash
+  git -C <path> rev-list $(git -C <path> log -g --format=%H HEAD) --not --branches --tags --remotes
+  ```
+
+Git deletes the worktree's own `HEAD` history with the folder. The command lists the
+commits that only this history may still hold, for example commits made on a detached
+`HEAD` or replaced by an amend. Put any commit you need on a branch before you continue.
+
+Then run `git worktree remove <path>`, without `--force`.
