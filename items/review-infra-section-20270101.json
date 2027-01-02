@@ -5,7 +5,12 @@
     "Verify: `theseus infra setup --config .github/review.yml` without --apply plans nothing.",
     "Verify: the first review after the merge succeeds."
   ],
-  "context": "2027-01-01: on 2026-12-31 a temporary configuration listed all nine secrets as `source: store, rotator: owner`; status exited 0 and setup planned nothing. Those values are a working start, not a decision about rotation. A change to .github/review.yml can hold a review that is already running, so merge it when none is.",
+  "acceptance_met": [
+    "Decision gate: the owner confirms the source and rotator of each secret, in particular the App private key and OPENAI_API_KEY.",
+    "Verify: `theseus infra status --config .github/review.yml` exits 0 with all nine secrets current.",
+    "Verify: `theseus infra setup --config .github/review.yml` without --apply plans nothing."
+  ],
+  "context": "2027-01-01: on 2026-12-31 a temporary configuration listed all nine secrets as `source: store, rotator: owner`; status exited 0 and setup planned nothing. Those values are a working start, not a decision about rotation. A change to .github/review.yml can hold a review that is already running, so merge it when none is.\n\nPR #132 merged as 417b9a6c92a0. The approved gateway token correction changed only REVIEW_GATEWAY_TOKEN. Infra status exited 0 with all nine current and the dry run planned nothing. The first gate and review sweeps after the merge (53218308988 and 53218308841) succeeded, but no post-merge review with Install omp has run yet.",
   "decisions": [
     {
       "actor": "omp-app-client-id-migration",
@@ -79,6 +84,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "fd75cdb22da5f76ab25cd8c34b0d3cd2",
+      "session_id": "679e3c10b2ad4e0ab5f08f2efae8d37d"
+    },
+    {
+      "actor": "omp-app-client-id-migration",
+      "at": "2027-01-02T13:48:28Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "286339b34f9c6eeaf68db401bc34c418",
       "session_id": "679e3c10b2ad4e0ab5f08f2efae8d37d"
     }
   ]
