@@ -334,9 +334,9 @@
     },
     "review-infra-section-20270101": {
       "claim": {
-        "expires_at": "2027-01-02T21:54:45Z",
-        "generation": "c89ef933536e442290e9a322402c3303",
-        "renewals": 0,
+        "expires_at": "2027-01-03T14:11:54Z",
+        "generation": "d75c2f8cd1364e379c57974136ab9e1a",
+        "renewals": 1,
         "worker": "omp-app-client-id-migration"
       },
       "needs": [],
